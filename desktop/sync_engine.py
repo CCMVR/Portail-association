@@ -1,0 +1,606 @@
+# ==============================================================================
+# MOTEUR DE SYNCHRONISATION AUTOMATIQUE ANTI-CONFLITS (SUPABASE -> DOSSIER)
+# Communauté de Communes Marches du Velay Rochebaron (CCMVR)
+# ==============================================================================
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import hashlib
+import html
+import io
+import json
+import os
+import re
+import socket
+import time
+import urllib.parse
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+SUPABASE_URL = "https://fnudhgwtgqznstnmzdfp.supabase.co"
+SUPABASE_ANON_KEY = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+    "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZudWRoZ3d0Z3F6bnN0bm16ZGZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2ODY4NjUsImV4cCI6MjA5MjI2Mjg2NX0."
+    "KfZ0U0sM62bEoCLZVgETorMuHrlODXVjIyXg_ro1nAY"
+)
+
+LOCK_FILENAME = ".ccmvr-sync.lock"
+MANIFEST_FILENAME = ".ccmvr-sync-manifest.json"
+LOCK_TTL_SECONDS = 180
+
+
+def get_default_config_path() -> Path:
+    appdata = os.environ.get("APPDATA") or str(Path.home())
+    cfg_dir = Path(appdata) / "CCMVR_Portail"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    return cfg_dir / "sync_config.json"
+
+
+def load_sync_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
+    path = config_path or get_default_config_path()
+    default_cfg: Dict[str, Any] = {
+        "target_dir": "",
+        "layout_mode": "ANNEE_POLE",  # "ANNEE_POLE" (defaut) | "POLE_ANNEE"
+        "auto_sync_enabled": True,
+        "interval_minutes": 5,
+        "years": "ALL",
+        "last_sync_at": None,
+        "last_sync_summary": None,
+    }
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                default_cfg.update(data)
+        except Exception:
+            pass
+    return default_cfg
+
+
+def save_sync_config(cfg: Dict[str, Any], config_path: Optional[Path] = None) -> Dict[str, Any]:
+    path = config_path or get_default_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    merged = load_sync_config(path)
+    merged.update(cfg or {})
+    if merged.get("layout_mode") not in ("ANNEE_POLE", "POLE_ANNEE"):
+        merged["layout_mode"] = "ANNEE_POLE"
+    merged["interval_minutes"] = max(1, min(120, int(merged.get("interval_minutes") or 5)))
+    tmp_path = path.with_suffix(".tmp")
+    tmp_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_path, path)
+    return merged
+
+
+def sanitize_name(raw: str, max_len: int = 55) -> str:
+    txt = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", str(raw or "").strip())
+    txt = re.sub(r"\s+", " ", txt).strip(" .")
+    if not txt:
+        txt = "Element"
+    return txt[:max_len].strip(" .")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def atomic_write_bytes(dest: Path, data: bytes) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, dest)
+
+
+class SyncLockError(RuntimeError):
+    """Levée lorsqu'une autre instance synchronise déjà ce dossier partagé."""
+
+
+class DistributedFolderLock:
+    """Verrou atomique sur fichier partagé (.ccmvr-sync.lock) avec expiration anti-blocage."""
+
+    def __init__(self, target_dir: Path, ttl_seconds: int = LOCK_TTL_SECONDS):
+        self.lock_path = target_dir / LOCK_FILENAME
+        self.ttl_seconds = ttl_seconds
+        self.acquired = False
+
+    def acquire(self) -> None:
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in range(2):
+            try:
+                fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                meta = {
+                    "host": socket.gethostname(),
+                    "user": os.environ.get("USERNAME") or os.environ.get("USER") or "agent",
+                    "pid": os.getpid(),
+                    "created_at": time.time(),
+                    "created_iso": dt.datetime.now().isoformat(timespec="seconds"),
+                }
+                os.write(fd, json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+                os.close(fd)
+                self.acquired = True
+                return
+            except FileExistsError:
+                if attempt == 0 and self._is_stale():
+                    try:
+                        self.lock_path.unlink(missing_ok=True)
+                        continue
+                    except OSError:
+                        pass
+                info = self._read_lock_info()
+                holder = f"{info.get('user', '?')}@{info.get('host', '?')}" if info else "un autre poste"
+                raise SyncLockError(
+                    f"Synchronisation déjà en cours par {holder} (verrou {LOCK_FILENAME} actif)."
+                )
+
+    def _read_lock_info(self) -> Dict[str, Any]:
+        try:
+            return json.loads(self.lock_path.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _is_stale(self) -> bool:
+        info = self._read_lock_info()
+        created = float(info.get("created_at") or 0)
+        if created <= 0:
+            try:
+                created = self.lock_path.stat().st_mtime
+            except OSError:
+                return False
+        return (time.time() - created) > self.ttl_seconds
+
+    def release(self) -> None:
+        if self.acquired:
+            try:
+                self.lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.acquired = False
+
+    def __enter__(self) -> "DistributedFolderLock":
+        self.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.release()
+
+
+class SupabaseSyncClient:
+    """Client REST léger pour lire les tables Supabase sans dépendance SDK lourde."""
+
+    def __init__(self, url: str = SUPABASE_URL, anon_key: str = SUPABASE_ANON_KEY, timeout: int = 20):
+        self.url = url.rstrip("/")
+        self.anon_key = anon_key
+        self.timeout = timeout
+        self.headers = {
+            "apikey": anon_key,
+            "Authorization": f"Bearer {anon_key}",
+            "Content-Type": "application/json",
+        }
+
+    def fetch_table(self, table: str, select: str = "*", optional: bool = False) -> List[Dict[str, Any]]:
+        endpoint = f"{self.url}/rest/v1/{table}?select={urllib.parse.quote(select)}"
+        resp = requests.get(endpoint, headers=self.headers, timeout=self.timeout)
+        if resp.status_code in (404, 400) and optional:
+            return []
+        resp.raise_for_status()
+        data = resp.json()
+        return data if isinstance(data, list) else []
+
+    def list_storage_files(self, bucket: str = "justificatifs-subventions") -> List[Dict[str, Any]]:
+        endpoint = f"{self.url}/storage/v1/object/list/{bucket}"
+        try:
+            resp = requests.post(
+                endpoint,
+                headers=self.headers,
+                json={"prefix": "", "limit": 1000},
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                return []
+            data = resp.json()
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def download_storage_file(self, bucket: str, file_path: str) -> Optional[bytes]:
+        encoded = "/".join(urllib.parse.quote(part) for part in file_path.split("/"))
+        endpoint = f"{self.url}/storage/v1/object/public/{bucket}/{encoded}"
+        try:
+            resp = requests.get(endpoint, timeout=self.timeout)
+            if resp.status_code == 200:
+                return resp.content
+        except Exception:
+            pass
+        return None
+
+
+def build_dossier_html(dossier: Dict[str, Any], struct: Dict[str, Any], pole: Dict[str, Any]) -> bytes:
+    code_hex = html.escape(str(dossier.get("code_hex") or ""))
+    annee = html.escape(str(dossier.get("annee") or ""))
+    pole_code = html.escape(str(pole.get("code") or "AUTRE"))
+    pole_lib = html.escape(str(pole.get("libelle") or pole_code))
+    nom_asso = html.escape(str(struct.get("nom_officiel") or "Association"))
+    siret = html.escape(str(struct.get("siret") or ""))
+    rna = html.escape(str(struct.get("rna") or ""))
+    adresse = html.escape(
+        f"{struct.get('adresse_siege') or ''}, {struct.get('code_postal') or ''} {struct.get('ville') or ''}".strip(" ,")
+    )
+    intitule = html.escape(str(dossier.get("intitule_projet") or ""))
+    statut = html.escape(str(dossier.get("statut_workflow") or ""))
+    m_dem = float(dossier.get("montant_demande") or 0)
+    m_prop = float(dossier.get("montant_propose_pole") or 0)
+    m_vote = float(dossier.get("montant_vote") or 0)
+    desc = html.escape(str(dossier.get("description_projet") or ""))
+
+    doc = f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>Fiche Dossier #{code_hex} — {nom_asso}</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; margin: 28px; color: #0f172a; font-size: 13px; }}
+  .head {{ border-bottom: 3px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; }}
+  .badge {{ display:inline-block; padding:3px 9px; border-radius:6px; background:#dbeafe; color:#1e3a8a; font-weight:800; font-size:11px; }}
+  .grid {{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:18px; }}
+  .card {{ background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:14px; }}
+  table {{ width:100%; border-collapse:collapse; margin-top:8px; }}
+  td {{ padding:6px 4px; border-bottom:1px solid #e2e8f0; }}
+  .amt {{ text-align:right; font-family:monospace; font-weight:700; }}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <span class="badge">{pole_lib} • EXERCICE {annee}</span>
+      <h1 style="margin:6px 0 2px;font-size:18px;">Dossier de Subvention #{code_hex}</h1>
+      <div style="color:#64748b;font-size:12px;">Communauté de Communes Marches du Velay Rochebaron (CCMVR)</div>
+    </div>
+    <div style="text-align:right;font-size:12px;">
+      <div>Statut : <strong>{statut}</strong></div>
+      <div style="color:#64748b;">Généré par CCMVR Sync</div>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:12px;text-transform:uppercase;color:#475569;">Structure</h3>
+      <strong>{nom_asso}</strong><br/>
+      SIRET : {siret} • RNA : {rna}<br/>
+      Siège : {adresse}<br/>
+      Contact : {html.escape(str(struct.get('email_contact') or ''))}
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:12px;text-transform:uppercase;color:#475569;">Synthèse Financière</h3>
+      <div><strong>{intitule}</strong></div>
+      <table>
+        <tr><td>Demandé</td><td class="amt">{m_dem:,.2f} €</td></tr>
+        <tr><td>Proposé Pôle</td><td class="amt">{m_prop:,.2f} €</td></tr>
+        <tr style="background:#ecfdf5;"><td><strong>Voté Conseil</strong></td><td class="amt" style="color:#065f46;">{m_vote:,.2f} €</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin:0 0 8px;font-size:12px;text-transform:uppercase;color:#475569;">Objet / Description</h3>
+    <div style="white-space:pre-line;">{desc or '—'}</div>
+  </div>
+</body>
+</html>"""
+    return doc.encode("utf-8")
+
+
+def build_convention_html(conv: Dict[str, Any], struct: Dict[str, Any], pole: Dict[str, Any]) -> bytes:
+    code_hex = html.escape(str(conv.get("code_hex") or ""))
+    nom_asso = html.escape(str(struct.get("nom_officiel") or "Association"))
+    type_c = html.escape(str(conv.get("type_convention") or "CONVENTION"))
+    statut = html.escape(str(conv.get("statut_signature") or ""))
+    pole_lib = html.escape(str(pole.get("libelle") or "CCMVR"))
+    doc = f"""<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"/><title>Acte #{code_hex} — {nom_asso}</title></head>
+<body style="font-family:Segoe UI,Arial,sans-serif;margin:28px;color:#0f172a;">
+  <h1 style="font-size:18px;border-bottom:2px solid #0f172a;padding-bottom:8px;">Acte Conventionnel #{code_hex} ({type_c})</h1>
+  <p><strong>Association :</strong> {nom_asso} (SIRET : {html.escape(str(struct.get('siret') or ''))})</p>
+  <p><strong>Pôle instructeur :</strong> {pole_lib}</p>
+  <p><strong>Période :</strong> du {html.escape(str(conv.get('date_debut') or ''))} au {html.escape(str(conv.get('date_fin') or ''))}</p>
+  <p><strong>Statut de signature :</strong> {statut}</p>
+  <p><strong>Signature Association :</strong> {html.escape(str(conv.get('date_signature_asso') or 'En attente'))}</p>
+  <p><strong>Signature CCMVR :</strong> {html.escape(str(conv.get('date_signature_ccmvr') or 'En attente'))}</p>
+</body>
+</html>"""
+    return doc.encode("utf-8")
+
+
+def build_attestation_nature_html(struct: Dict[str, Any], annee: int, lines: List[Dict[str, Any]]) -> bytes:
+    nom_asso = html.escape(str(struct.get("nom_officiel") or "Association"))
+    total = sum(float(l.get("montant") or 0) for l in lines)
+    rows = "".join(
+        f"<tr><td style='padding:6px;border:1px solid #cbd5e1;'>{html.escape(str(l['date']))}</td>"
+        f"<td style='padding:6px;border:1px solid #cbd5e1;'>{html.escape(str(l['libelle']))}</td>"
+        f"<td style='padding:6px;border:1px solid #cbd5e1;text-align:right;'>{html.escape(str(l['qte']))}</td>"
+        f"<td style='padding:6px;border:1px solid #cbd5e1;text-align:right;font-weight:700;'>{float(l['montant']):,.2f} €</td></tr>"
+        for l in lines
+    )
+    doc = f"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"/><title>Attestation L.2313-1 — {nom_asso} ({annee})</title></head>
+<body style="font-family:Segoe UI,Arial,sans-serif;margin:28px;color:#0f172a;">
+  <h1 style="font-size:18px;">Attestation Valorisée des Concours en Nature — Exercice {annee}</h1>
+  <p><strong>Structure :</strong> {nom_asso} (SIRET : {html.escape(str(struct.get('siret') or ''))})</p>
+  <table style="width:100%;border-collapse:collapse;margin-top:14px;">
+    <thead><tr style="background:#0f172a;color:#fff;">
+      <th style="padding:8px;text-align:left;">Date</th><th style="padding:8px;text-align:left;">Prestation / Intervention</th>
+      <th style="padding:8px;text-align:right;">Volume</th><th style="padding:8px;text-align:right;">Valorisation</th>
+    </tr></thead>
+    <tbody>{rows}</tbody>
+    <tfoot><tr style="background:#ecfdf5;"><td colspan="3" style="padding:8px;text-align:right;font-weight:800;">TOTAL {annee}</td>
+      <td style="padding:8px;text-align:right;font-weight:900;color:#065f46;">{total:,.2f} €</td></tr></tfoot>
+  </table>
+</body></html>"""
+    return doc.encode("utf-8")
+
+
+def build_csv_bytes(headers: List[str], rows: List[List[Any]]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    writer.writerow(headers)
+    for r in rows:
+        writer.writerow(["" if v is None else str(v).replace("\r", " ").replace("\n", " ") for v in r])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+def compute_sync_plan(
+    dataset: Dict[str, List[Dict[str, Any]]],
+    layout_mode: str = "ANNEE_POLE",
+    storage_blobs: Optional[Dict[str, bytes]] = None,
+) -> Dict[str, bytes]:
+    """Construit la carte complète {chemin_relatif_posix: contenu_octets} à synchroniser."""
+    files: Dict[str, bytes] = {}
+    poles_by_id = {p["id"]: p for p in dataset.get("poles", []) if p.get("id")}
+    structs_by_id = {s["id"]: s for s in dataset.get("structures", []) if s.get("id")}
+    convs_by_dossier = {}
+    for c in dataset.get("conventions", []):
+        if c.get("dossier_id"):
+            convs_by_dossier.setdefault(c["dossier_id"], []).append(c)
+
+    def folder_prefix(annee_str: str, pole_code: str) -> str:
+        if layout_mode == "POLE_ANNEE":
+            return f"{pole_code}/{annee_str}"
+        return f"{annee_str}/{pole_code}"
+
+    # 1. Dossiers de subventions + conventions associées + synthèse CSV
+    dossiers_by_year: Dict[str, List[List[Any]]] = {}
+    for d in dataset.get("dossiers_subventions", []):
+        annee_str = str(d.get("annee") or "2027")
+        pole = poles_by_id.get(d.get("pole_id") or "", {})
+        pole_code = sanitize_name(pole.get("code") or "AUTRE", 30)
+        struct = structs_by_id.get(d.get("structure_id") or "", {})
+        nom_asso = sanitize_name(struct.get("nom_officiel") or "Association", 45)
+        code_hex = sanitize_name(d.get("code_hex") or d.get("id", "DOS")[:8], 24)
+
+        base_dir = f"{folder_prefix(annee_str, pole_code)}/{nom_asso}_{code_hex}"
+        files[f"{base_dir}/01_Fiche_Dossier_{code_hex}.html"] = build_dossier_html(d, struct, pole)
+
+        for conv in convs_by_dossier.get(d.get("id"), []):
+            c_hex = sanitize_name(conv.get("code_hex") or code_hex, 28)
+            files[f"{base_dir}/02_Convention_{c_hex}.html"] = build_convention_html(conv, struct, pole)
+
+        dossiers_by_year.setdefault(annee_str, []).append([
+            code_hex,
+            pole_code,
+            struct.get("nom_officiel") or "",
+            struct.get("siret") or "",
+            d.get("intitule_projet") or "",
+            d.get("statut_workflow") or "",
+            d.get("montant_demande") or 0,
+            d.get("montant_propose_pole") or "",
+            d.get("montant_vote") or "",
+            d.get("date_depot") or "",
+        ])
+
+    # Conventions autonomes sans dossier (ex. Minibus / Locaux attribués d'office)
+    for conv in dataset.get("conventions", []):
+        if conv.get("dossier_id"):
+            continue
+        annee_str = str((conv.get("date_debut") or "2027")[:4])
+        pole = poles_by_id.get(conv.get("pole_id") or "", {})
+        pole_code = sanitize_name(pole.get("code") or "CONVENTIONS", 30)
+        struct = structs_by_id.get(conv.get("structure_id") or "", {})
+        nom_asso = sanitize_name(struct.get("nom_officiel") or "Association", 45)
+        c_hex = sanitize_name(conv.get("code_hex") or "ACT", 28)
+        base_dir = f"{folder_prefix(annee_str, pole_code)}/{nom_asso}_{c_hex}"
+        files[f"{base_dir}/02_Convention_{c_hex}.html"] = build_convention_html(conv, struct, pole)
+
+    for annee_str, rows in dossiers_by_year.items():
+        headers = [
+            "Code_Hex", "Pole", "Association", "SIRET", "Intitule_Projet",
+            "Statut", "Montant_Demande", "Montant_Propose", "Montant_Vote", "Date_Depot"
+        ]
+        files[f"{annee_str}/00_Synthese_Subventions_{annee_str}.csv"] = build_csv_bytes(headers, rows)
+
+    # 2. Suivi Services Techniques (CSV annuel + attestations par structure)
+    interventions_by_year: Dict[str, List[List[Any]]] = {}
+    nature_by_struct_year: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+
+    for it in dataset.get("interventions_techniques", []):
+        yr = str(it.get("annee") or (it.get("date_intervention") or "2027")[:4])
+        ag_list = it.get("agents_presents") or []
+        ag_str = ", ".join(str(a.get("nom") if isinstance(a, dict) else a) for a in ag_list) or str(it.get("agent_declarant_nom") or "")
+        interventions_by_year.setdefault(yr, []).append([
+            it.get("statut") or "",
+            it.get("date_intervention") or "",
+            it.get("structure_nom") or "",
+            it.get("commune") or "",
+            it.get("pole_code") or "",
+            it.get("heure_arrivee") or "",
+            it.get("heure_depart") or "",
+            it.get("duree_heures") or 0,
+            it.get("nb_agents") or 1,
+            it.get("heures_agents_total") or 0,
+            ag_str,
+            it.get("detail_intervention") or "",
+            it.get("tarif_horaire_applique") or 0,
+            it.get("cout_main_oeuvre") or 0,
+            it.get("achat_materiel_montant") or 0,
+            it.get("achat_materiel_detail") or "",
+            it.get("cout_total") or 0,
+        ])
+        if it.get("statut") == "REALISE" and it.get("structure_id"):
+            nature_by_struct_year.setdefault((it["structure_id"], int(yr)), []).append({
+                "date": it.get("date_intervention") or "",
+                "libelle": f"Intervention Services Techniques : {it.get('detail_intervention') or ''}",
+                "qte": f"{it.get('heures_agents_total') or 0} h-agent",
+                "montant": float(it.get("cout_total") or 0),
+            })
+
+    for p in dataset.get("prestations_nature_consommees", []):
+        if p.get("structure_id") and p.get("annee"):
+            nature_by_struct_year.setdefault((p["structure_id"], int(p["annee"])), []).append({
+                "date": str(p.get("date_debut") or "")[:10],
+                "libelle": p.get("observations") or "Prestation en nature CCMVR",
+                "qte": p.get("quantite") or 0,
+                "montant": float(p.get("montant_total_valorise") or (float(p.get("quantite") or 0) * float(p.get("tarif_unitaire_applique") or 0))),
+            })
+
+    for yr, rows in interventions_by_year.items():
+        st_headers = [
+            "Statut", "Date", "Structure_Site", "Commune", "Pole",
+            "Heure_Arrivee", "Heure_Depart", "Duree_h", "Nb_Agents", "Heures_Agents_Total",
+            "Agents_Presents", "Detail_Intervention", "Tarif_Horaire_EUR",
+            "Cout_Main_Oeuvre_EUR", "Achat_Materiel_EUR", "Detail_Materiel", "Cout_Total_EUR"
+        ]
+        st_prefix = f"TECHNIQUE/{yr}" if layout_mode == "POLE_ANNEE" else f"{yr}/Services_Techniques"
+        files[f"{st_prefix}/Suivi_Interventions_Techniques_{yr}.csv"] = build_csv_bytes(st_headers, rows)
+
+    for (sid, yr_int), lines in nature_by_struct_year.items():
+        struct = structs_by_id.get(sid)
+        if not struct:
+            continue
+        nom_asso = sanitize_name(struct.get("nom_officiel") or "Association", 45)
+        nat_prefix = f"AIDES_NATURE/{yr_int}" if layout_mode == "POLE_ANNEE" else f"{yr_int}/Aides_En_Nature"
+        files[f"{nat_prefix}/{nom_asso}/Attestation_Aides_Nature_{yr_int}.html"] = build_attestation_nature_html(struct, yr_int, lines)
+
+    # 3. Pièces justificatives distantes (Supabase Storage)
+    if storage_blobs:
+        for rel_name, content in storage_blobs.items():
+            safe_rel = "/".join(sanitize_name(part, 80) for part in rel_name.split("/") if part)
+            if safe_rel:
+                files[f"Justificatifs_Storage/{safe_rel}"] = content
+
+    return files
+
+
+def sync_folder(
+    target_dir: str | Path,
+    layout_mode: str = "ANNEE_POLE",
+    client: Optional[SupabaseSyncClient] = None,
+    dataset: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    download_storage: bool = True,
+) -> Dict[str, Any]:
+    """
+    Synchronise le dossier local/réseau de manière atomique et non destructive.
+    - Ne touche JAMAIS aux fichiers ou dossiers ajoutés manuellement par les fonctionnaires.
+    - Supprime uniquement les anciens fichiers gérés qui ne figurent plus dans le nouveau plan
+      (ex. lors d'une bascule ANNEE_POLE <-> POLE_ANNEE).
+    """
+    root = Path(target_dir).expanduser().resolve()
+    if not str(target_dir).strip():
+        raise ValueError("Aucun dossier cible configuré.")
+    root.mkdir(parents=True, exist_ok=True)
+
+    with DistributedFolderLock(root):
+        manifest_path = root / MANIFEST_FILENAME
+        old_manifest: Dict[str, Any] = {"layout_mode": layout_mode, "managed_files": {}}
+        if manifest_path.exists():
+            try:
+                loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    old_manifest = loaded
+            except Exception:
+                pass
+
+        old_managed: Dict[str, str] = dict(old_manifest.get("managed_files") or {})
+
+        if dataset is None:
+            api = client or SupabaseSyncClient()
+            dataset = {
+                "poles": api.fetch_table("poles"),
+                "structures": api.fetch_table("structures"),
+                "dossiers_subventions": api.fetch_table("dossiers_subventions"),
+                "conventions": api.fetch_table("conventions"),
+                "prestations_nature_consommees": api.fetch_table("prestations_nature_consommees"),
+                "interventions_techniques": api.fetch_table("interventions_techniques", optional=True),
+            }
+            storage_blobs: Dict[str, bytes] = {}
+            if download_storage:
+                for obj in api.list_storage_files():
+                    name = obj.get("name")
+                    if name:
+                        blob = api.download_storage_file("justificatifs-subventions", name)
+                        if blob is not None:
+                            storage_blobs[name] = blob
+        else:
+            storage_blobs = {}
+
+        desired_files = compute_sync_plan(dataset, layout_mode=layout_mode, storage_blobs=storage_blobs)
+
+        written = 0
+        skipped = 0
+        removed = 0
+        new_managed: Dict[str, str] = {}
+
+        # Écriture atomique uniquement si le hash SHA-256 diffère
+        for rel_posix, content in desired_files.items():
+            dest = root.joinpath(*rel_posix.split("/"))
+            digest = sha256_bytes(content)
+            new_managed[rel_posix] = digest
+            if dest.exists() and old_managed.get(rel_posix) == digest:
+                skipped += 1
+                continue
+            atomic_write_bytes(dest, content)
+            written += 1
+
+        # Suppression des seuls anciens fichiers gérés qui n'existent plus dans le nouveau plan
+        for old_rel in sorted(old_managed.keys(), reverse=True):
+            if old_rel not in new_managed:
+                old_path = root.joinpath(*old_rel.split("/"))
+                if old_path.is_file():
+                    try:
+                        old_path.unlink()
+                        removed += 1
+                    except OSError:
+                        pass
+                # Nettoyer les dossiers parents devenus vides (uniquement s'ils sont vides)
+                parent = old_path.parent
+                while parent != root and parent.exists():
+                    try:
+                        next(parent.iterdir())
+                        break
+                    except StopIteration:
+                        try:
+                            parent.rmdir()
+                        except OSError:
+                            break
+                        parent = parent.parent
+
+        new_manifest = {
+            "layout_mode": layout_mode,
+            "updated_at": dt.datetime.now().isoformat(timespec="seconds"),
+            "host": socket.gethostname(),
+            "managed_files": new_managed,
+        }
+        atomic_write_bytes(manifest_path, json.dumps(new_manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+
+        return {
+            "status": "ok",
+            "target_dir": str(root),
+            "layout_mode": layout_mode,
+            "total_managed": len(new_managed),
+            "written": written,
+            "skipped": skipped,
+            "removed": removed,
+            "synced_at": new_manifest["updated_at"],
+        }

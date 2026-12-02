@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 2 décembre 2026 (v3.2 — Réorganisation racine, archivage documentaire & désactivation du module Checker provisoire)*
+*Dernière mise à jour : 2 décembre 2026 (v4.0 — Services Techniques Mobile/PWA + Hors-Ligne + Agenda Partagé + Dossier Automatique Anti-Conflits & Logiciel Desktop Windows)*
 
 ---
 
@@ -68,27 +68,48 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
 11. **Module Provisoire « Checker une association » (désactivé en production) :**
     * Piloté par le drapeau `ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` dans `js/config.js` (masqué en version finale).
 
+12. **Module Services Techniques Mobile (PWA Installable, Hors-Ligne & Agenda Partagé) :**
+    * **Application installable (PWA)** sur Android & iPhone (`manifest.webmanifest`, `sw.js`, session persistante « Rester connecté »).
+    * **Saisie terrain rapide** : Structure & Commune (14 communes CCMVR + équipements ajoutables par Pôles/CDG), Date, Arrivée/Départ, Détail, Achat matériel (€ + détail), Agent(s) présents (1 seule déclaration pour toute l'équipe).
+    * **Mode hors-ligne résilient** : file d'attente `localStorage` auto-synchronisée dès le retour réseau.
+    * **Agenda partagé bidirectionnel** : les Pôles/CDG/Chef planifient en *Prévisionnel*, l'Agent transforme en 1 clic en *Réalisé*.
+    * **Migration SQL requise sur Supabase :** exécuter `supabase_migration_services_techniques.sql` dans le SQL Editor.
+
+13. **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`) :**
+    * Synchronisation descendante vers un dossier local ou réseau (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association` en 1 clic).
+    * Verrou atomique `.ccmvr-sync.lock`, écriture atomique SHA-256 et manifeste `.ccmvr-sync-manifest.json` préservant intégralement les fichiers personnels ajoutés manuellement.
+    * Encapsulation Windows légère (`desktop/ccmvr_desktop.py` + `desktop/build_exe.ps1`) + mode secours Web Chrome/Edge (`js/app-sync.js`).
+
 ---
 
 ## 🏗️ Architecture Modulaire des Fichiers
 
 ```text
 Portail-association/ (Racine du dépôt & de l'application web)
-├── index.html                      # Point d'entrée SPA responsive (Tailwind CSS + Lucide Icons)
+├── index.html                      # Point d'entrée SPA & PWA (manifest, service worker, mobile nav)
+├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
+├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA
-├── schema_supabase.sql             # Schéma PostgreSQL 15+ pour Supabase (tables, CASCADE, RLS)
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v4.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v4.0)
+├── schema_supabase.sql             # Schéma PostgreSQL 15+ complet (tables, CASCADE, RLS)
+├── supabase_migration_services_techniques.sql  # Script SQL idempotent à exécuter dans Supabase
 ├── README.md                       # Ce fichier de présentation
-├── .gitignore                      # Exclusion des archives locales et builds non publiés
+├── .gitignore                      # Exclusion des archives locales (Archives/) et builds (.exe)
+├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
-│   └── styles.css                  # Styles métier, impression A4 (@page, marges 24mm) et feedback visuel
+│   └── styles.css                  # Styles métier, mobile terrain & impression A4
 ├── docs/
 │   ├── charte_de_bonne_conduite.md          # Charte opposable aux associations et services instructeurs
 │   ├── modele_convention_cadre_ccmvr.md     # Tronc commun institutionnel verrouillé (12 articles juridiques)
 │   └── sample_official_document.pdf         # Spécimen PDF de référence
 ├── scripts/
 │   └── Archivage_Subventions_Serveur.ps1    # Script PowerShell d'archivage local des conventions
+├── desktop/                        # Logiciel Desktop Windows & moteur de synchro anti-conflits
+│   ├── sync_engine.py              # Moteur Python (verrou .lock, manifeste SHA-256, ANNEE_POLE/POLE_ANNEE)
+│   ├── ccmvr_desktop.py            # Application Windows WebView2 avec synchro auto en arrière-plan
+│   ├── requirements.txt            # Dépendances Python (requests, pywebview, pyinstaller)
+│   └── build_exe.ps1               # Script de compilation CCMVR_Portail_Desktop.exe
 ├── supabase/
 │   └── functions/
 │       ├── proxy-api-entreprise/index.ts    # Edge Function : relai API Entreprise & PDF binaires
@@ -96,17 +117,19 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── Archives/                       # [Non suivi par Git] Présentations, anciens modèles PDF/Excel, audit & scripts dev
 └── js/
     ├── pdf-lib.min.js              # Moteur PDF-Lib pour extraction chirurgicale de la dernière page scannée
-    ├── config.js                   # Paramètres, clés Supabase, drapeau ENABLE_TEMP_PUBLIC_CHECK_ASSO, rôles, seuils, 12 articles
+    ├── config.js                   # Paramètres, clés Supabase, 14 communes CCMVR, rôles, seuils, 12 articles
     ├── api-entreprise-cache.js     # Cache statique JSON API Entreprise des 14 associations
     ├── official-sample-pdf.js      # Spécimen PDF binaire Base64 pour prévisualisation hors-ligne
     ├── finance-engine.js           # Ratios financiers, barème, IBAN, API Gouv / INSEE
     ├── doc-generator.js            # Moteur HTML/A4 des conventions, avenants, feuille de clôture & export Word
-    ├── store.js                    # Store réactif, Auth, synchro Supabase, cumul 23k€, multi-signataires & CASCADE
+    ├── store.js                    # Store réactif, Auth persistante, file hors-ligne, CRUD Services Techniques
     ├── notification-service.js     # Notifications e-mail transactionnelles Brevo (via Edge Function send-email)
-    ├── app-core.js                 # Layout, auth, inscription SIRET + OTP, reset MDP & RBAC
+    ├── app-core.js                 # Layout, auth Portail + Agent Tech, bouton PWA, navigation mobile
     ├── app-cdg.js                  # Cockpit Contrôle de Gestion 360°, registre filtrable, annuaire & rôles admin
     ├── app-pole.js                 # Instruction par pôle (Sport, Culture, Tourisme, Enfance, Éco), commission, FAQ
-    ├── app-regie.js                # Calendrier minibus, locaux, pointage agents techniques & états des lieux
+    ├── app-regie.js                # Calendrier minibus, locaux, pointage & états des lieux
+    ├── app-technique.js            # Saisie mobile terrain, agenda partagé, journal CSV & admin agents/tarif
+    ├── app-sync.js                 # Interface Dossier Automatique (Desktop pywebview ou Web File System Access)
     ├── app-asso.js                 # Extranet association : multi-signataires, budget simplifié/PCG, mode nature
     ├── modals-dossier.js           # Modales d'instruction 360°, transitions workflow, double note & suivi signatures
     ├── modals-convention.js        # Modales de conventions, avenants, scan Présidente & signature OTP eIDAS
@@ -128,6 +151,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
   * `economie@ccmvr.fr` : Pôle Développement Économique (`role = 'pole_metier'`, `pole_code = 'ECONOMIE'`)
   * `accueil@ccmvr.fr` : Service Accueil Minibus (`role = 'pole_accueil'`, `pole_code = 'ACCUEIL'`)
   * `batiments@ccmvr.fr` : Pôle Bâtiments & Logistique (`role = 'pole_batiments'`, `pole_code = 'BATIMENTS'`)
+  * `technique@ccmvr.fr` : Chef des Services Techniques (`role = 'service_technique'`, `pole_code = 'TECHNIQUE'`)
+  * **Agents Techniques terrain (`role = 'agent_technique'`)** : créés directement depuis l'interface *Équipe Tech, Sites & Tarif* avec identifiant court + code (sans e-mail requis)
   * `contact@usmfoot.fr` : Compte Association Démo (US Monistrol Football)
 
 *Pour ajouter un nouvel accès (ex. compte nominatif pour la DGS ou un second instructeur au Service Sport), il suffit de créer l'utilisateur dans Supabase Authentication et d'associer son adresse e-mail au `role` et `pole_code` souhaités dans la table `public.profiles` ou directement depuis le Cockpit Rôles du CDG.*

@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 2 décembre 2026 (v3.2 — Application à la racine, archivage dans `Archives/`, Checker désactivé)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 2 décembre 2026 (v4.0 — Services Techniques Mobile/PWA, Agenda Partagé, Synchro Dossier Automatique & Logiciel Desktop Windows)*
 
 ---
 
@@ -15,21 +15,30 @@
 
 ```text
 Portail-association/ (Racine du projet & du déploiement GitHub Pages)
-├── index.html                                   # Point d'entrée HTML5, layout responsive, modale universelle & print
+├── index.html                                   # Point d'entrée HTML5 + PWA (manifest, sw.js, barre mobile)
+├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
+├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
 ├── schema_supabase.sql                          # DDL PostgreSQL 15+ complet (tables, clés étrangères CASCADE, RLS)
-├── README.md                                    # Présentation générale, accès et guide de déploiement
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique
+├── supabase_migration_services_techniques.sql   # Migration SQL idempotente (agents_techniques, equipements_sites, interventions_techniques)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v4.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v4.0)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v4.0)
 ├── .gitignore                                   # Exclusion des archives locales (Archives/) et builds temporaires
+├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
-│   └── styles.css                               # Styles métier, codes couleurs formulaires et règles @page print A4
+│   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
 ├── docs/
 │   ├── charte_de_bonne_conduite.md              # Charte d'engagement réciproque collectivité / associations
 │   ├── modele_convention_cadre_ccmvr.md         # Tronc commun contractuel verrouillé (12 articles juridiques socles)
 │   └── sample_official_document.pdf             # Spécimen PDF officiel de référence
 ├── scripts/
 │   └── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local des conventions PDF & purge sécurisée
+├── desktop/                                     # Logiciel Desktop Windows & moteur de synchronisation automatique
+│   ├── sync_engine.py                           # Moteur anti-conflits (.ccmvr-sync.lock, SHA-256, manifeste, ANNEE_POLE / POLE_ANNEE)
+│   ├── ccmvr_desktop.py                         # Fenêtre Edge WebView2 + serveur local + synchro auto en arrière-plan
+│   ├── requirements.txt                         # Dépendances Python
+│   └── build_exe.ps1                            # Script de compilation PyInstaller (.exe)
 ├── supabase/
 │   └── functions/
 │       ├── proxy-api-entreprise/index.ts        # Edge Function : relai serveur-à-serveur API Entreprise & PDF binaires
@@ -37,17 +46,19 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── Archives/                                    # [Ignoré par Git] Présentations, anciens modèles PDF/Excel, audit Word & scripts scratch
 └── js/
     ├── pdf-lib.min.js                           # Librairie PDF-Lib pour extraction/remplacement de la dernière page scannée
-    ├── config.js                                # Paramètres, clés, drapeau ENABLE_TEMP_PUBLIC_CHECK_ASSO (false), rôles, paliers, 12 articles
+    ├── config.js                                # Paramètres, clés, 14 communes CCMVR, drapeau ENABLE_TEMP_PUBLIC_CHECK_ASSO (false)
     ├── api-entreprise-cache.js                  # Cache statique JSON des 14 associations
     ├── official-sample-pdf.js                   # Fallback binaire PDF Base64 en exécution locale (file:///)
     ├── finance-engine.js                        # Ratios financiers, barème de scoring, validation IBAN, API Gouv / INSEE
     ├── doc-generator.js                         # Générateur HTML/A4 des conventions, avenants, feuille de clôture & Word
-    ├── store.js                                 # Store réactif, Auth, synchro Supabase, cumul 23k€, multi-signataires & CASCADE
+    ├── store.js                                 # Store réactif, Auth persistante, file hors-ligne, CRUD Services Techniques
     ├── notification-service.js                  # Moteur d'e-mails transactionnels (via Edge Function send-email)
-    ├── app-core.js                              # Authentification, inscription SIRET certifiée, OTP, reset MDP, RBAC strict
+    ├── app-core.js                              # Auth Portail + Agent Tech, bouton PWA, navigation mobile & desktop
     ├── app-cdg.js                               # Cockpit Contrôle de Gestion 360°, registre filtrable, annuaire & habilitations
     ├── app-pole.js                              # Instruction par Pôle (Sport, Culture, Tourisme, Enfance, Éco), commission, FAQ
-    ├── app-regie.js                             # Calendrier minibus, pointage agents techniques & locaux, états des lieux
+    ├── app-regie.js                             # Calendrier minibus, locaux, états des lieux
+    ├── app-technique.js                         # Saisie mobile terrain, agenda partagé bidirectionnel, journal CSV & admin tech
+    ├── app-sync.js                              # UI Dossier Automatique (Desktop pywebview & Web File System Access)
     ├── app-asso.js                              # Extranet association : multi-signataires, budget simplifié/PCG, mode nature
     ├── modals-dossier.js                        # Modales d'instruction 360°, transitions workflow, double note & suivi signatures
     ├── modals-convention.js                     # Modales de conventions, avenants, scan PDF-Lib dernière page & signature OTP
@@ -92,6 +103,10 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
 | **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso.js` & `store.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
 | **Module Provisoire « Checker une association » (Désactivé)** | `config.js`, `app-core.js`, `finance-engine.js` & `modals-annuaire.js` | `ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` |
+| **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store.js`, `app-core.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `loginTechAgent` |
+| **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
+| **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique.js`, `store.js` | `renderTechAdministration`, `saveAgentTechnique`, `saveEquipementSite`, `updateTarifHoraireTechnique` |
+| **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows** | `app-sync.js`, `desktop/sync_engine.py`, `desktop/ccmvr_desktop.py` | `renderCdgSyncDossier`, `runWebDirectorySync`, `sync_folder`, `DistributedFolderLock` |
 
 ### 2.2 Contraintes Strictes de la Base PostgreSQL Supabase
 

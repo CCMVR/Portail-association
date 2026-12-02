@@ -1,0 +1,168 @@
+# ==============================================================================
+# APPLICATION DESKTOP WINDOWS — PORTAIL CCMVR & DOSSIER AUTOMATIQUE
+# Encapsule l'interface Web dans une fenêtre native Windows (Edge WebView2)
+# avec synchronisation automatique en arrière-plan vers un dossier local/réseau.
+# ==============================================================================
+
+from __future__ import annotations
+
+import functools
+import os
+import subprocess
+import sys
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict
+
+import webview
+
+from sync_engine import (
+    SyncLockError,
+    load_sync_config,
+    save_sync_config,
+    sync_folder,
+)
+
+
+def resolve_web_root() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        candidate = Path(sys._MEIPASS) / "web_root"
+        if candidate.exists():
+            return candidate
+    return Path(__file__).resolve().parent.parent
+
+
+class QuietStaticHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+class DesktopBridge:
+    """API exposée à l'interface JavaScript via window.pywebview.api."""
+
+    def __init__(self) -> None:
+        self._window: Any = None
+        self._sync_lock = threading.Lock()
+        self._is_syncing = False
+        self._last_error: str | None = None
+
+    def attach_window(self, window: Any) -> None:
+        self._window = window
+
+    def get_sync_config(self) -> Dict[str, Any]:
+        return load_sync_config()
+
+    def save_sync_config(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        return save_sync_config(cfg)
+
+    def choose_target_folder(self) -> Dict[str, Any]:
+        if not self._window:
+            return {"cancelled": True}
+        result = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        if result and len(result) > 0:
+            folder = str(result[0])
+            cfg = save_sync_config({"target_dir": folder})
+            return {"cancelled": False, "target_dir": folder, "config": cfg}
+        return {"cancelled": True}
+
+    def run_sync_now(self) -> Dict[str, Any]:
+        if not self._sync_lock.acquire(blocking=False):
+            return {"status": "busy", "message": "Une synchronisation est déjà en cours."}
+        self._is_syncing = True
+        try:
+            cfg = load_sync_config()
+            if not cfg.get("target_dir"):
+                return {"status": "no_folder", "message": "Veuillez d'abord choisir un dossier de destination."}
+            summary = sync_folder(
+                target_dir=cfg["target_dir"],
+                layout_mode=cfg.get("layout_mode", "ANNEE_POLE"),
+            )
+            self._last_error = None
+            save_sync_config({
+                "last_sync_at": summary["synced_at"],
+                "last_sync_summary": summary,
+            })
+            return summary
+        except SyncLockError as exc:
+            self._last_error = str(exc)
+            return {"status": "locked", "message": str(exc)}
+        except Exception as exc:
+            self._last_error = str(exc)
+            return {"status": "error", "message": str(exc)}
+        finally:
+            self._is_syncing = False
+            self._sync_lock.release()
+
+    def get_sync_status(self) -> Dict[str, Any]:
+        cfg = load_sync_config()
+        return {
+            "is_desktop": True,
+            "is_syncing": self._is_syncing,
+            "last_error": self._last_error,
+            "config": cfg,
+        }
+
+    def open_target_folder(self) -> Dict[str, Any]:
+        cfg = load_sync_config()
+        target = cfg.get("target_dir")
+        if not target or not os.path.isdir(target):
+            return {"ok": False, "message": "Dossier introuvable."}
+        if sys.platform.startswith("win"):
+            os.startfile(target)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", target])
+        else:
+            subprocess.Popen(["xdg-open", target])
+        return {"ok": True}
+
+
+def start_background_sync_loop(bridge: DesktopBridge, stop_event: threading.Event) -> None:
+    # Petite pause au démarrage pour laisser l'UI charger
+    if stop_event.wait(3.0):
+        return
+    while not stop_event.is_set():
+        cfg = load_sync_config()
+        if cfg.get("auto_sync_enabled") and cfg.get("target_dir"):
+            bridge.run_sync_now()
+        interval_sec = max(60, int(cfg.get("interval_minutes") or 5) * 60)
+        if stop_event.wait(interval_sec):
+            break
+
+
+def main() -> None:
+    web_root = resolve_web_root()
+    handler = functools.partial(QuietStaticHandler, directory=str(web_root))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+
+    bridge = DesktopBridge()
+    stop_event = threading.Event()
+    bg_thread = threading.Thread(target=start_background_sync_loop, args=(bridge, stop_event), daemon=True)
+    bg_thread.start()
+
+    url = f"http://127.0.0.1:{port}/index.html"
+    window = webview.create_window(
+        title="Portail CCMVR — Conventions & Dossier Automatique",
+        url=url,
+        js_api=bridge,
+        width=1360,
+        height=880,
+        min_size=(960, 640),
+    )
+    bridge.attach_window(window)
+
+    try:
+        webview.start(gui="edgechromium")
+    except Exception:
+        webview.start()
+    finally:
+        stop_event.set()
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

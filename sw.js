@@ -3,7 +3,7 @@
 // Assure l'installation sur Android/iOS et l'ouverture même hors connexion réseau
 // ==============================================================================
 
-const CACHE_NAME = 'ccmvr-portal-v4-0';
+const CACHE_NAME = 'ccmvr-portal-v4-1';
 const APP_SHELL_ASSETS = [
     './',
     './index.html',
@@ -25,6 +25,7 @@ const APP_SHELL_ASSETS = [
     './js/app-pole.js',
     './js/app-regie.js',
     './js/app-technique.js',
+    './js/app-sync.js',
     './js/app-asso.js',
     './js/modals-dossier.js',
     './js/modals-convention.js',

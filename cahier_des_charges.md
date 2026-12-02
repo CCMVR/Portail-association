@@ -5,7 +5,7 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 3.2 — Réorganisation racine, archivage documentaire & Passage en mode production  
+**Version du document :** 4.0 — Services Techniques Mobile/PWA, Agenda Partagé, Dossier Automatique Anti-Conflits & Desktop Windows  
 **Date de révision :** 2 décembre 2026  
 
 ---
@@ -178,3 +178,22 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 ## 9. MODULE PROVISOIRE DE PRÉ-VALIDATION : « CHECKER UNE ASSOCIATION » (DÉSACTIVÉ)
 
 * **Statut :** Désactivé en production (`ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` dans `js/config.js`). Les documents de travail, présentations et anciens modèles sont archivés dans `Archives/` (exclus de GitHub Pages via `.gitignore`).
+
+---
+
+## 10. ÉVOLUTIONS VERSION 4.0 : SERVICES TECHNIQUES MOBILE (PWA), AGENDA PARTAGÉ & DOSSIER AUTOMATIQUE
+
+### 10.1 Module Services Techniques Mobile & PWA Installable
+* **Installation smartphone (Android / iOS) :** Manifeste `manifest.webmanifest` + Service Worker `sw.js` + bouton d'installation guidé depuis l'écran de connexion et l'en-tête.
+* **Connexion terrain sans e-mail obligatoire :** Comptes agents techniques créés par le Chef des Services Techniques ou le CDG (`Prénom`, `Nom`, `identifiant` court, `code_acces`) avec session persistante (*« Rester connecté »*).
+* **Fiche d'intervention ergonomique :** Structure/Équipement & Commune (14 communes CCMVR préchargées + équipements communautaires ajoutables par Pôles/CDG), Date, Horaire d'arrivée, Horaire de départ, Détail, Achat matériel (€ + détail), Agent déclarant + multi-sélection des collègues présents (`1 seule déclaration pour toute l'équipe`).
+* **Calcul automatique & Attestation L. 2313-1 :** Valorisation `durée × nb_agents × tarif_horaire + achat_materiel`, automatiquement intégrée aux attestations annuelles lorsqu'une intervention concerne une association.
+* **Mode hors-ligne :** Mise en file d'attente locale des saisies en zone blanche et synchronisation automatique dès le retour réseau.
+
+### 10.2 Agenda Partagé Bidirectionnel
+* Tous les Pôles Métiers, le Contrôle de Gestion, les Bâtiments et les Services Techniques partagent le même planning (*Prévisionnel* planifié par Pôles/Chef vs *Réalisé* validé par l'agent en 1 clic).
+
+### 10.3 Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`)
+* Synchronisation descendante vers un dossier local ou lecteur réseau partagé, paramétrable en 1 clic (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association`).
+* Protection anti-conflits par verrou atomique `.ccmvr-sync.lock`, empreintes SHA-256 et manifeste `.ccmvr-sync-manifest.json` préservant les fichiers ajoutés manuellement.
+* Application Windows autonome (`desktop/ccmvr_desktop.py` + `desktop/build_exe.ps1`) et mode secours Chrome/Edge (`File System Access API` dans `js/app-sync.js`).

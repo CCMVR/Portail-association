@@ -1410,6 +1410,7 @@ window.CCMVR.Modules.Core = {
                 { id: 'cdg_socle', label: 'Socles Juridiques par Type', icon: 'shield-check', alertCount: 0 },
                 { id: 'pole_annexe', label: 'Modèles Annexes & Hors Cadre', icon: 'file-edit', alertCount: 0 },
                 { id: 'cdg_roles', label: 'Administration des Accès & Rôles', icon: 'users', alertCount: 0 },
+                { id: 'cdg_sync_dossier', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 },
                 { id: 'cdg_import', label: 'Import Historique', icon: 'upload-cloud', alertCount: 0 },
                 { id: 'pole_faq', label: 'Mémo & Guide des Services', icon: 'help-circle', alertCount: 0 }
             ];
@@ -1459,7 +1460,8 @@ window.CCMVR.Modules.Core = {
                 { id: 'tech_admin', label: 'Agents, Équipements & Tarif/h', icon: 'users', alertCount: 0 },
                 { id: 'nat_pointage', label: 'Pointage Salles & Matériel', icon: 'clipboard-list', alertCount: 0 },
                 { id: 'nat_attestations', label: 'Attestations L. 2313-1', icon: 'award', alertCount: 0 },
-                { id: 'nat_calendrier', label: 'Planning Minibus', icon: 'truck', alertCount: counts.nat_calendrier }
+                { id: 'nat_calendrier', label: 'Planning Minibus', icon: 'truck', alertCount: counts.nat_calendrier },
+                { id: 'cdg_sync_dossier', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 }
             ];
         }
         if (role === 'agent_technique') {
@@ -1770,6 +1772,9 @@ window.CCMVR.Modules.Core = {
                 break;
             case 'cdg_import':
                 this.renderCdgImportMasse(container);
+                break;
+            case 'cdg_sync_dossier':
+                this.renderCdgSyncDossier(container);
                 break;
 
             // VUES PÔLE MÉTIER (SPORT, ENFANCE, CULTURE)

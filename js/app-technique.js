@@ -1587,9 +1587,13 @@ window.CCMVR.Modules.Technique = {
         const est_chef = Boolean(document.getElementById('ag-chef')?.checked);
 
         try {
-            await window.CCMVR.Store.saveAgentTechnique({ prenom, nom, identifiant, code_acces, specialite, est_chef });
+            const saved = await window.CCMVR.Store.saveAgentTechnique({ prenom, nom, identifiant, code_acces, specialite, est_chef });
             this.renderMainView();
-            this.toast(`Agent ${prenom} ${nom} créé (identifiant : ${identifiant}) !`, 'success');
+            if (saved._syncedToSupabase) {
+                this.toast(`Agent ${prenom} ${nom} enregistré dans Supabase (identifiant : ${saved.identifiant}) !`, 'success');
+            } else {
+                this.toast(`Agent créé en local uniquement (non envoyé à Supabase : ${saved._supabaseError || 'erreur inconnue'})`, 'warning');
+            }
         } catch (err) {
             this.toast('Erreur : ' + err.message, 'error');
         }
@@ -1626,9 +1630,13 @@ window.CCMVR.Modules.Technique = {
         const nom = document.getElementById('eq-nom')?.value.trim();
         const type_entite = document.getElementById('eq-type')?.value || 'EQUIPEMENT_COMMUNAUTAIRE';
         const commune = document.getElementById('eq-commune')?.value || '';
-        await window.CCMVR.Store.saveEquipementSite({ nom, type_entite, commune });
+        const saved = await window.CCMVR.Store.saveEquipementSite({ nom, type_entite, commune });
         this.renderMainView();
-        this.toast(`"${nom}" ajouté à la liste des structures & équipements !`, 'success');
+        if (saved._syncedToSupabase) {
+            this.toast(`"${nom}" enregistré dans Supabase et ajouté à la liste !`, 'success');
+        } else {
+            this.toast(`"${nom}" ajouté en local uniquement (${saved._supabaseError || 'non synchronisé Supabase'}).`, 'warning');
+        }
     },
 
     async handleDeleteEquipement(equipId) {

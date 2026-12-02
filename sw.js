@@ -3,7 +3,7 @@
 // Assure l'installation sur Android/iOS et l'ouverture même hors connexion réseau
 // ==============================================================================
 
-const CACHE_NAME = 'ccmvr-portal-v4-1';
+const CACHE_NAME = 'ccmvr-portal-v4-2';
 const APP_SHELL_ASSETS = [
     './',
     './index.html',

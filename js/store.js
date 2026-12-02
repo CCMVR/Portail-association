@@ -349,7 +349,8 @@ window.CCMVR.Store = {
 
     // Connexion simplifiée des Agents Techniques (Identifiant court + Code d'accès, sans e-mail)
     async loginTechAgent(identifiantInput, codeInput, rememberMe = true) {
-        const cleanId = (identifiantInput || '').trim().toLowerCase();
+        const normalizeId = (val) => String(val || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const cleanId = normalizeId(identifiantInput);
         const code = (codeInput || '').trim();
         if (!cleanId || !code) {
             throw new Error('Veuillez saisir votre identifiant agent et votre code d\'accès.');
@@ -359,21 +360,30 @@ window.CCMVR.Store = {
         if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
             try {
                 this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-                await this.fetchTechDataFromSupabase();
             } catch (_) {}
-        } else if (this.supabase && (!this.state.agents_techniques || this.state.agents_techniques.length === 0)) {
-            await this.fetchTechDataFromSupabase().catch(() => {});
+        }
+
+        // Toujours lire les agents à jour depuis Supabase si connecté au réseau
+        if (this.supabase && navigator.onLine !== false) {
+            try {
+                const { data, error } = await this.supabase.from('agents_techniques').select('*').order('nom');
+                if (!error && Array.isArray(data)) {
+                    this.state.tech_tables_ready = true;
+                    this.state.agents_techniques = data;
+                    localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(data));
+                }
+            } catch (_) {}
         }
 
         const agents = this.state.agents_techniques || [];
         const matched = agents.find(a =>
             a.actif !== false &&
-            ((a.identifiant || '').trim().toLowerCase() === cleanId ||
-             `${(a.prenom || '').trim()}.${(a.nom || '').trim()}`.toLowerCase() === cleanId)
+            (normalizeId(a.identifiant) === cleanId ||
+             normalizeId(`${a.prenom || ''}.${a.nom || ''}`) === cleanId)
         );
 
         if (!matched || String(matched.code_acces || '').trim() !== code) {
-            throw new Error('Identifiant ou code d\'accès agent incorrect (ou compte désactivé).');
+            throw new Error('Identifiant ou code d\'accès agent incorrect (ou compte non enregistré en base).');
         }
 
         const personaKey = 'TECH_' + matched.id;
@@ -389,6 +399,9 @@ window.CCMVR.Store = {
             personaKey,
             rememberMe
         });
+
+        // Charger équipements et agenda partagé à jour
+        this.fetchTechDataFromSupabase().catch(() => {});
         return { user: this.currentUser, agent: matched };
     },
 
@@ -3206,7 +3219,8 @@ window.CCMVR.Store = {
         const id = payload.id || this._genUuid();
         const prenom = (payload.prenom || '').trim();
         const nom = (payload.nom || '').trim().toUpperCase();
-        const identifiant = (payload.identifiant || `${prenom.charAt(0)}.${nom}`).trim().toLowerCase().replace(/\s+/g, '');
+        const identifiant = (payload.identifiant || `${prenom.charAt(0)}.${nom}`)
+            .trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '');
         const row = {
             id,
             prenom,
@@ -3221,12 +3235,24 @@ window.CCMVR.Store = {
         };
 
         let saved = null;
-        if (this.supabase && this.state.tech_tables_ready) {
+        let supabaseError = null;
+        if (this.supabase && navigator.onLine !== false) {
             try {
                 const { data, error } = await this.supabase.from('agents_techniques').upsert(row).select().single();
-                if (!error && data) saved = data;
-                else if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
-            } catch (_) {}
+                if (!error && data) {
+                    saved = data;
+                    this.state.tech_tables_ready = true;
+                } else if (error) {
+                    supabaseError = error.message || error.details || 'Erreur Supabase';
+                    console.error('[Supabase] saveAgentTechnique erreur:', error);
+                    if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
+                }
+            } catch (err) {
+                supabaseError = err?.message || 'Erreur réseau Supabase';
+                console.error('[Supabase] saveAgentTechnique exception:', err);
+            }
+        } else {
+            supabaseError = 'Hors ligne ou client Supabase non initialisé';
         }
 
         const finalRow = saved || { ...row, created_at: new Date().toISOString() };
@@ -3235,13 +3261,15 @@ window.CCMVR.Store = {
         else this.state.agents_techniques.push(finalRow);
         this.state.agents_techniques.sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr'));
         localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
-        return finalRow;
+        return { ...finalRow, _syncedToSupabase: Boolean(saved), _supabaseError: supabaseError };
     },
 
     async deleteAgentTechnique(agentId) {
-        if (this.supabase && this.state.tech_tables_ready) {
+        if (this.supabase && navigator.onLine !== false) {
             try {
-                await this.supabase.from('agents_techniques').delete().eq('id', agentId);
+                const { error } = await this.supabase.from('agents_techniques').delete().eq('id', agentId);
+                if (!error) this.state.tech_tables_ready = true;
+                else console.error('[Supabase] deleteAgentTechnique erreur:', error);
             } catch (_) {}
         }
         this.state.agents_techniques = (this.state.agents_techniques || []).filter(a => a.id !== agentId);
@@ -3262,12 +3290,24 @@ window.CCMVR.Store = {
         };
 
         let saved = null;
-        if (this.supabase && this.state.tech_tables_ready) {
+        let supabaseError = null;
+        if (this.supabase && navigator.onLine !== false) {
             try {
                 const { data, error } = await this.supabase.from('equipements_sites').upsert(row).select().single();
-                if (!error && data) saved = data;
-                else if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
-            } catch (_) {}
+                if (!error && data) {
+                    saved = data;
+                    this.state.tech_tables_ready = true;
+                } else if (error) {
+                    supabaseError = error.message || error.details || 'Erreur Supabase';
+                    console.error('[Supabase] saveEquipementSite erreur:', error);
+                    if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
+                }
+            } catch (err) {
+                supabaseError = err?.message || 'Erreur réseau Supabase';
+                console.error('[Supabase] saveEquipementSite exception:', err);
+            }
+        } else {
+            supabaseError = 'Hors ligne ou client Supabase non initialisé';
         }
 
         const finalRow = saved || { ...row, created_at: new Date().toISOString() };
@@ -3275,13 +3315,14 @@ window.CCMVR.Store = {
         if (idx >= 0) this.state.equipements_sites[idx] = finalRow;
         else this.state.equipements_sites.push(finalRow);
         localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(this.state.equipements_sites));
-        return finalRow;
+        return { ...finalRow, _syncedToSupabase: Boolean(saved), _supabaseError: supabaseError };
     },
 
     async deleteEquipementSite(equipementId) {
-        if (this.supabase && this.state.tech_tables_ready) {
+        if (this.supabase && navigator.onLine !== false) {
             try {
-                await this.supabase.from('equipements_sites').delete().eq('id', equipementId);
+                const { error } = await this.supabase.from('equipements_sites').delete().eq('id', equipementId);
+                if (!error) this.state.tech_tables_ready = true;
             } catch (_) {}
         }
         this.state.equipements_sites = (this.state.equipements_sites || []).filter(e => e.id !== equipementId);
@@ -3379,7 +3420,7 @@ window.CCMVR.Store = {
         };
 
         let savedRemote = false;
-        if (this.supabase && navigator.onLine && this.state.tech_tables_ready) {
+        if (this.supabase && navigator.onLine !== false) {
             try {
                 const { data, error } = await this.supabase
                     .from('interventions_techniques')
@@ -3389,8 +3430,10 @@ window.CCMVR.Store = {
                 if (!error && data) {
                     Object.assign(row, data);
                     savedRemote = true;
-                } else if (this._isTableMissingError(error)) {
-                    this.state.tech_tables_ready = false;
+                    this.state.tech_tables_ready = true;
+                } else if (error) {
+                    console.error('[Supabase] saveInterventionTechnique erreur:', error);
+                    if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
                 }
             } catch (_) {}
         }
@@ -3420,10 +3463,13 @@ window.CCMVR.Store = {
 
     async deleteInterventionTechnique(interventionId) {
         let deletedRemote = false;
-        if (this.supabase && navigator.onLine && this.state.tech_tables_ready) {
+        if (this.supabase && navigator.onLine !== false) {
             try {
                 const { error } = await this.supabase.from('interventions_techniques').delete().eq('id', interventionId);
-                if (!error) deletedRemote = true;
+                if (!error) {
+                    deletedRemote = true;
+                    this.state.tech_tables_ready = true;
+                }
             } catch (_) {}
         }
         if (!deletedRemote) {

@@ -172,6 +172,10 @@ window.CCMVR.Modules.Core = {
                                 <span>Service Bâtiments & Logistique</span>
                                 <span class="font-mono-code text-[10px] text-slate-400">batiments@ccmvr.fr</span>
                             </button>
+                            <button type="button" onclick="CCMVR.App.prefillLogin('technique@ccmvr.fr', 'Ccmvr2026!')" class="text-left px-3 py-1.5 rounded-lg bg-amber-600/30 hover:bg-amber-600/50 border border-amber-400/30 text-amber-100 font-bold flex items-center justify-between transition">
+                                <span>🔧 Chef des Services Techniques</span>
+                                <span class="font-mono-code text-[10px] text-amber-200">technique@ccmvr.fr</span>
+                            </button>
                             ${customAccounts.map(acc => `
                                 <div class="flex items-center gap-1">
                                     <button type="button" onclick="CCMVR.App.prefillLogin('${acc.email}', '${(acc.password || '').replace(/'/g, "\\'")}')" class="flex-1 text-left px-3 py-1.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/40 text-emerald-100 font-bold flex items-center justify-between transition">
@@ -192,41 +196,104 @@ window.CCMVR.Modules.Core = {
                 </div>
 
                 <!-- Panneau Droit : Formulaire de Connexion Supabase Auth (3/5) -->
-                <div class="lg:col-span-3 p-8 sm:p-10 flex flex-col justify-center space-y-6">
+                <div class="lg:col-span-3 p-6 sm:p-10 flex flex-col justify-center space-y-5">
                     ${tempCheckBannerHtml}
-                    <div>
-                        <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
-                            Authentification Sécurisée
-                        </span>
-                        <h2 class="text-2xl font-black text-slate-900 mt-2">Connexion à votre espace</h2>
-                        <p class="text-xs text-slate-500 mt-1">
-                            Saisissez votre adresse e-mail professionnelle ou associative et votre mot de passe.
-                        </p>
+
+                    <!-- Bascule Connexion Portail vs Agent Technique Terrain -->
+                    <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-extrabold">
+                        <button type="button" id="tab-login-portal" onclick="CCMVR.App.switchLoginMode('portal')" class="py-2.5 px-3 rounded-xl bg-white text-slate-900 shadow-xs transition">
+                            🏛️ Portail / Association
+                        </button>
+                        <button type="button" id="tab-login-tech" onclick="CCMVR.App.switchLoginMode('tech')" class="py-2.5 px-3 rounded-xl text-slate-600 hover:text-slate-900 transition">
+                            🔧 Agent Technique (Mobile)
+                        </button>
                     </div>
 
-                    <form onsubmit="CCMVR.App.handleLoginSubmit(event)" class="space-y-4">
+                    <div id="login-panel-portal" class="space-y-4">
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1.5">Adresse e-mail du compte *</label>
-                            <input type="email" id="login-email" required value="" placeholder="prenom.nom@ccmvr.fr ou contact@association.fr" class="input-clean font-semibold"/>
+                            <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
+                                Authentification Sécurisée
+                            </span>
+                            <h2 class="text-2xl font-black text-slate-900 mt-2">Connexion à votre espace</h2>
+                            <p class="text-xs text-slate-500 mt-1">
+                                Saisissez votre adresse e-mail professionnelle ou associative et votre mot de passe.
+                            </p>
                         </div>
-                        <div>
-                            <div class="flex items-center justify-between mb-1.5">
-                                <label class="block text-xs font-bold text-slate-700">Mot de passe *</label>
-                                <button type="button" onclick="CCMVR.App.openForgotPasswordModal()" class="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition">
-                                    Mot de passe oublié ?
-                                </button>
+
+                        <form onsubmit="CCMVR.App.handleLoginSubmit(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1.5">Adresse e-mail ou identifiant *</label>
+                                <input type="text" id="login-email" required value="" placeholder="pole@ccmvr.fr ou contact@association.fr" class="input-clean font-semibold"/>
                             </div>
-                            <input type="password" id="login-password" required value="" placeholder="Votre mot de passe" class="input-clean"/>
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label class="block text-xs font-bold text-slate-700">Mot de passe *</label>
+                                    <button type="button" onclick="CCMVR.App.openForgotPasswordModal()" class="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition">
+                                        Mot de passe oublié ?
+                                    </button>
+                                </div>
+                                <input type="password" id="login-password" required value="" placeholder="Votre mot de passe" class="input-clean"/>
+                            </div>
+
+                            <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                                <input type="checkbox" id="login-remember" checked class="rounded border-slate-300 text-blue-600"/>
+                                <span>Rester connecté sur cet appareil</span>
+                            </label>
+
+                            <div id="login-error-box" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium"></div>
+
+                            <button type="submit" class="w-full py-3 btn-accent text-xs font-extrabold uppercase tracking-wider shadow-lg">
+                                Se connecter au portail →
+                            </button>
+                        </form>
+                    </div>
+
+                    <div id="login-panel-tech" class="hidden space-y-4">
+                        <div>
+                            <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                Accès Mobile Terrain • Services Techniques
+                            </span>
+                            <h2 class="text-2xl font-black text-slate-900 mt-2">Connexion Agent Technique</h2>
+                            <p class="text-xs text-slate-500 mt-1">
+                                Saisissez l'identifiant court et le code fournis par votre responsable (session mémorisée automatiquement).
+                            </p>
                         </div>
 
-                        <div id="login-error-box" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium"></div>
+                        <form onsubmit="CCMVR.App.handleTechAgentLoginSubmit(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1.5">Identifiant agent *</label>
+                                <input type="text" id="login-tech-id" required autocapitalize="none" autocomplete="username" placeholder="Ex: j.dupont" class="input-clean font-mono-code font-bold text-base py-3"/>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1.5">Code d'accès *</label>
+                                <input type="password" id="login-tech-code" required autocomplete="current-password" placeholder="Votre code" class="input-clean font-mono-code font-bold text-base py-3"/>
+                            </div>
 
-                        <button type="submit" class="w-full py-3 btn-accent text-xs font-extrabold uppercase tracking-wider shadow-lg">
-                            Se connecter au portail →
+                            <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                                <input type="checkbox" id="login-tech-remember" checked class="rounded border-slate-300 text-emerald-600"/>
+                                <span>Rester connecté sur ce téléphone</span>
+                            </label>
+
+                            <div id="login-tech-error-box" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium"></div>
+
+                            <button type="submit" class="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg">
+                                🔧 Accéder à ma fiche terrain →
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Bouton Installation Application Téléphone (PWA) -->
+                    <div id="auth-pwa-install-banner" class="${window.CCMVR_PWA?.isStandalone ? 'hidden' : ''} p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                        <div class="text-[11px] text-slate-700 leading-snug">
+                            <strong class="block text-slate-900">📲 Utiliser comme une application sur téléphone</strong>
+                            <span>Ajoutez l'icône CCMVR sur votre écran d'accueil (Android & iPhone).</span>
+                        </div>
+                        <button type="button" onclick="CCMVR.App.triggerPwaInstall()" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-extrabold shrink-0">
+                            Installer l'app
                         </button>
-                    </form>
+                    </div>
 
-                    <div class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div class="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                         <span class="text-slate-500">Nouvelle association sur le territoire ?</span>
                         <button type="button" onclick="CCMVR.App.handleStartNewAssociationSignup()" class="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl font-extrabold transition shadow-sm">
                             + Créer un compte Association (SIREN / RNA)
@@ -236,6 +303,7 @@ window.CCMVR.Modules.Core = {
             </div>
             ${showTempCheckAsso ? '<div id="temp-asso-checker-root"></div>' : ''}
         `;
+        document.getElementById('mobile-tech-nav')?.classList.add('hidden');
         if (window.lucide) window.lucide.createIcons();
     },
 
@@ -295,16 +363,128 @@ window.CCMVR.Modules.Core = {
         }
     },
 
+    switchLoginMode(mode) {
+        const pPanel = document.getElementById('login-panel-portal');
+        const tPanel = document.getElementById('login-panel-tech');
+        const pTab = document.getElementById('tab-login-portal');
+        const tTab = document.getElementById('tab-login-tech');
+        if (!pPanel || !tPanel) return;
+        if (mode === 'tech') {
+            pPanel.classList.add('hidden');
+            tPanel.classList.remove('hidden');
+            if (pTab) pTab.className = 'py-2.5 px-3 rounded-xl text-slate-600 hover:text-slate-900 transition';
+            if (tTab) tTab.className = 'py-2.5 px-3 rounded-xl bg-white text-emerald-800 shadow-xs transition';
+            setTimeout(() => document.getElementById('login-tech-id')?.focus(), 30);
+        } else {
+            tPanel.classList.add('hidden');
+            pPanel.classList.remove('hidden');
+            if (tTab) tTab.className = 'py-2.5 px-3 rounded-xl text-slate-600 hover:text-slate-900 transition';
+            if (pTab) pTab.className = 'py-2.5 px-3 rounded-xl bg-white text-slate-900 shadow-xs transition';
+        }
+    },
+
+    async handleTechAgentLoginSubmit(e) {
+        e.preventDefault();
+        const identifiant = document.getElementById('login-tech-id')?.value;
+        const code = document.getElementById('login-tech-code')?.value;
+        const rememberMe = document.getElementById('login-tech-remember')?.checked !== false;
+        const errBox = document.getElementById('login-tech-error-box');
+        if (errBox) errBox.classList.add('hidden');
+
+        this.showLoader(true);
+        try {
+            const { user } = await window.CCMVR.Store.loginTechAgent(identifiant, code, rememberMe);
+            document.getElementById('auth-screen').style.display = 'none';
+            this.syncDefaultTabForRole();
+            this.renderHeader();
+            this.renderNavigation();
+            this.renderMainView();
+            this.toast(`Connexion terrain validée — Bonjour ${user.nom}`, 'success');
+        } catch (err) {
+            if (errBox) {
+                errBox.textContent = err.message;
+                errBox.classList.remove('hidden');
+            }
+        } finally {
+            this.showLoader(false);
+        }
+    },
+
+    refreshPwaInstallButtons() {
+        const isStandalone = Boolean(window.CCMVR_PWA?.isStandalone);
+        const authBanner = document.getElementById('auth-pwa-install-banner');
+        const headerBtn = document.getElementById('btn-header-pwa-install');
+        if (authBanner) authBanner.classList.toggle('hidden', isStandalone);
+        if (headerBtn) headerBtn.classList.toggle('hidden', isStandalone);
+    },
+
+    async triggerPwaInstall() {
+        const promptEvt = window.CCMVR_PWA?.deferredPrompt;
+        if (promptEvt) {
+            promptEvt.prompt();
+            const choice = await promptEvt.userChoice.catch(() => ({ outcome: 'dismissed' }));
+            if (choice.outcome === 'accepted') {
+                window.CCMVR_PWA.deferredPrompt = null;
+                this.toast('Application installée sur votre écran d\'accueil !', 'success');
+            }
+            return;
+        }
+        this.openIosPwaInstallGuideModal();
+    },
+
+    openIosPwaInstallGuideModal() {
+        const modal = document.getElementById('universal-modal');
+        const content = document.getElementById('universal-modal-content');
+        if (!modal || !content) return;
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden my-8 animate-scale-in';
+        content.innerHTML = `
+            <div class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 id="universal-modal-title" class="font-black text-base text-white">📲 Installer l'application CCMVR sur téléphone</h3>
+                <button type="button" onclick="CCMVR.App.closeModal()" class="text-slate-300 hover:text-white font-bold">✕</button>
+            </div>
+            <div class="p-6 space-y-4 text-xs text-slate-700 leading-relaxed">
+                ${isIos ? `
+                    <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-2">
+                        <div class="font-extrabold text-blue-950">Sur iPhone / iPad (Safari) :</div>
+                        <ol class="list-decimal list-inside space-y-1.5">
+                            <li>Appuyez sur le bouton <strong>Partager</strong> (carré avec flèche vers le haut) en bas de l'écran Safari.</li>
+                            <li>Faites défiler et touchez <strong>« Sur l'écran d'accueil »</strong>, puis validez <strong>Ajouter</strong>.</li>
+                        </ol>
+                    </div>
+                ` : `
+                    <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                        <div class="font-extrabold text-emerald-950">Sur Android (Chrome / Edge) :</div>
+                        <ol class="list-decimal list-inside space-y-1.5">
+                            <li>Ouvrez le menu <strong>⋮</strong> (en haut à droite du navigateur).</li>
+                            <li>Touchez <strong>« Installer l'application »</strong> ou <strong>« Ajouter à l'écran d'accueil »</strong>.</li>
+                        </ol>
+                    </div>
+                `}
+                <p class="text-[11px] text-slate-500">
+                    Une fois ajoutée, l'application s'ouvre en plein écran comme une application native, mémorise votre connexion et fonctionne même en zone sans réseau.
+                </p>
+                <div class="text-right">
+                    <button type="button" onclick="CCMVR.App.closeModal()" class="px-5 py-2 bg-slate-900 text-white rounded-xl font-bold">Compris</button>
+                </div>
+            </div>
+        `;
+        modal.classList.remove('hidden');
+        modal.setAttribute('aria-hidden', 'false');
+    },
+
     async handleLoginSubmit(e) {
         e.preventDefault();
         const email = document.getElementById('login-email')?.value;
         const pass = document.getElementById('login-password')?.value;
+        const rememberMe = document.getElementById('login-remember')?.checked !== false;
         const errBox = document.getElementById('login-error-box');
         if (errBox) errBox.classList.add('hidden');
 
         this.showLoader(true);
         try {
-            const { user } = await window.CCMVR.Store.loginWithEmailPassword(email, pass);
+            const { user } = await window.CCMVR.Store.loginWithEmailPassword(email, pass, rememberMe);
             document.getElementById('auth-screen').style.display = 'none';
             this.syncDefaultTabForRole();
             this.renderHeader();
@@ -1171,6 +1351,8 @@ window.CCMVR.Modules.Core = {
         else if (role === 'pole_metier') this.currentTab = 'pole_instruction';
         else if (role === 'pole_accueil') this.currentTab = 'nat_calendrier';
         else if (role === 'pole_batiments') this.currentTab = 'nat_pointage';
+        else if (role === 'service_technique') this.currentTab = 'tech_dashboard';
+        else if (role === 'agent_technique') this.currentTab = 'tech_saisie';
         else if (role === 'association') this.currentTab = 'asso_profil';
     },
 
@@ -1222,6 +1404,9 @@ window.CCMVR.Modules.Core = {
                 { id: 'cdg_associations', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
                 { id: 'cdg_registre', label: 'Registre des Conventions', icon: 'file-check-2', alertCount: counts.cdg_registre },
                 { id: 'cdg_nature', label: 'Aides en Nature & Barèmes', icon: 'calculator', alertCount: 0 },
+                { id: 'tech_dashboard', label: 'Services Techniques & Journal', icon: 'wrench', alertCount: 0 },
+                { id: 'tech_agenda', label: 'Agenda Technique Partagé', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
+                { id: 'tech_admin', label: 'Équipe Tech, Sites & Tarif', icon: 'users-cog', alertCount: 0 },
                 { id: 'cdg_socle', label: 'Socles Juridiques par Type', icon: 'shield-check', alertCount: 0 },
                 { id: 'pole_annexe', label: 'Modèles Annexes & Hors Cadre', icon: 'file-edit', alertCount: 0 },
                 { id: 'cdg_roles', label: 'Administration des Accès & Rôles', icon: 'users', alertCount: 0 },
@@ -1236,6 +1421,8 @@ window.CCMVR.Modules.Core = {
                 { id: 'pole_annexe', label: `Annexes & Conventions (${poleCode})`, icon: 'file-edit', alertCount: 0 },
                 { id: 'pole_conventions', label: 'Registre & Création Conventions', icon: 'file-text', alertCount: 0 },
                 { id: 'pole_criteres', label: `Critères & Barème ${poleCode}`, icon: 'sliders', alertCount: 0 },
+                { id: 'tech_agenda', label: 'Agenda Services Techniques', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
+                { id: 'tech_admin', label: 'Équipements & Sites CCMVR', icon: 'map-pin', alertCount: 0 },
                 { id: 'cdg_associations', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
                 { id: 'pole_commission', label: 'Mode Séance Commission', icon: 'projector', alertCount: counts.pole_commission },
                 { id: 'pole_faq', label: 'Mémo & FAQ Instruction', icon: 'help-circle', alertCount: 0 }
@@ -1253,11 +1440,33 @@ window.CCMVR.Modules.Core = {
         if (role === 'pole_batiments') {
             return [
                 { id: 'nat_pointage', label: 'Pointage Bâtiments & Régie', icon: 'clipboard-list', alertCount: 0 },
+                { id: 'tech_dashboard', label: 'Interventions Services Tech', icon: 'wrench', alertCount: 0 },
+                { id: 'tech_agenda', label: 'Agenda Partagé Technique', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
+                { id: 'tech_saisie', label: 'Saisir une Intervention', icon: 'plus-circle', alertCount: 0 },
+                { id: 'tech_admin', label: 'Agents, Sites & Tarif/h', icon: 'users', alertCount: 0 },
                 { id: 'pole_annexe', label: 'Annexes & Conventions (BÂT.)', icon: 'file-edit', alertCount: 0 },
                 { id: 'pole_conventions', label: 'Suivi & Création Conventions', icon: 'file-text', alertCount: 0 },
                 { id: 'nat_tarifs', label: 'Grille Tarifaire Millésimée', icon: 'coins', alertCount: 0 },
                 { id: 'nat_attestations', label: 'Attestations Annuelles', icon: 'award', alertCount: 0 },
                 { id: 'nat_calendrier', label: 'Planning Minibus', icon: 'truck', alertCount: counts.nat_calendrier }
+            ];
+        }
+        if (role === 'service_technique') {
+            return [
+                { id: 'tech_dashboard', label: 'Journal Services Techniques', icon: 'wrench', alertCount: 0 },
+                { id: 'tech_agenda', label: 'Agenda Partagé', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
+                { id: 'tech_saisie', label: 'Déclarer une Intervention', icon: 'plus-circle', alertCount: 0 },
+                { id: 'tech_admin', label: 'Agents, Équipements & Tarif/h', icon: 'users', alertCount: 0 },
+                { id: 'nat_pointage', label: 'Pointage Salles & Matériel', icon: 'clipboard-list', alertCount: 0 },
+                { id: 'nat_attestations', label: 'Attestations L. 2313-1', icon: 'award', alertCount: 0 },
+                { id: 'nat_calendrier', label: 'Planning Minibus', icon: 'truck', alertCount: counts.nat_calendrier }
+            ];
+        }
+        if (role === 'agent_technique') {
+            return [
+                { id: 'tech_saisie', label: 'Saisir Intervention', icon: 'plus-circle', alertCount: 0 },
+                { id: 'tech_agenda', label: 'Agenda Partagé', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
+                { id: 'tech_historique', label: 'Mes Saisies', icon: 'history', alertCount: 0 }
             ];
         }
         // Association
@@ -1285,7 +1494,7 @@ window.CCMVR.Modules.Core = {
         const personas = window.CCMVR.CONFIG.PERSONAS;
 
         // 1. Comptes internes CCMVR en priorité (5 Pôles Métiers + CDG + Services Techniques)
-        const internalKeys = ['admin', 'sport', 'enfance', 'culture', 'tourisme', 'economie', 'accueil', 'batiments'];
+        const internalKeys = ['admin', 'sport', 'enfance', 'culture', 'tourisme', 'economie', 'accueil', 'batiments', 'service_technique'];
         const internalOpts = internalKeys.map(k => {
             const p = personas[k];
             if (!p) return '';
@@ -1303,6 +1512,15 @@ window.CCMVR.Modules.Core = {
             </option>`;
         }).join('');
 
+        // 3. Agents Techniques Terrain
+        const techOpts = (store.state.agents_techniques || []).map(ag => {
+            const key = 'TECH_' + ag.id;
+            const isSel = (user.id === key);
+            return `<option value="${key}" style="background-color:#ffffff; color:#0f172a;" ${isSel ? 'selected' : ''}>
+                🔧 ${ag.prenom} ${ag.nom} (${ag.identifiant})
+            </option>`;
+        }).join('');
+
         return `
             <optgroup label="1. Services Internes CCMVR" style="background:#f8fafc;color:#1e3a8a;font-weight:800;">
                 ${internalOpts}
@@ -1310,6 +1528,11 @@ window.CCMVR.Modules.Core = {
             <optgroup label="2. Comptes Associations Inscrites" style="background:#f8fafc;color:#4f46e5;font-weight:800;">
                 ${structOpts}
             </optgroup>
+            ${techOpts ? `
+                <optgroup label="3. Agents Techniques Terrain" style="background:#f8fafc;color:#0f766e;font-weight:800;">
+                    ${techOpts}
+                </optgroup>
+            ` : ''}
         `;
     },
 
@@ -1358,8 +1581,12 @@ window.CCMVR.Modules.Core = {
                     </div>
                 </div>
 
-                <!-- Contrôles Droite : Supervision Admin (si controle@ccmvr.fr) + Déconnexion -->
-                <div class="flex flex-wrap items-center gap-2.5">
+                <!-- Contrôles Droite : Installer PWA + Supervision Admin + Déconnexion -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-header-pwa-install" type="button" onclick="CCMVR.App.triggerPwaInstall()" class="${window.CCMVR_PWA?.isStandalone ? 'hidden' : ''} px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold flex items-center gap-1.5 transition">
+                        <span>📲</span>
+                        <span class="hidden sm:inline">Installer l'app</span>
+                    </button>
                     ${adminSwitcherHtml}
                     <button onclick="CCMVR.App.handleLogout()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-bold flex items-center gap-1.5 transition">
                         <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
@@ -1468,7 +1695,45 @@ window.CCMVR.Modules.Core = {
                 </div>
             </div>
         `;
+        this.renderMobileTechBottomNav();
         if (window.lucide) window.lucide.createIcons();
+    },
+
+    renderMobileTechBottomNav() {
+        const navEl = document.getElementById('mobile-tech-nav');
+        const sidebarEl = document.getElementById('app-sidebar');
+        if (!navEl) return;
+        const role = window.CCMVR.Store.currentUser?.role;
+        const isTechRole = role === 'agent_technique' || role === 'service_technique';
+
+        document.body.classList.toggle('tech-mobile-mode', isTechRole);
+        if (sidebarEl) {
+            sidebarEl.classList.toggle('hidden', role === 'agent_technique' && window.innerWidth < 1024);
+            sidebarEl.classList.add('lg:flex');
+        }
+
+        if (!isTechRole) {
+            navEl.classList.add('hidden');
+            navEl.innerHTML = '';
+            return;
+        }
+
+        const tabs = this.getTabsForCurrentRole().slice(0, 4);
+        navEl.classList.remove('hidden');
+        navEl.innerHTML = `
+            <div class="grid grid-cols-${tabs.length} gap-1">
+                ${tabs.map(t => {
+                    const active = this.currentTab === t.id;
+                    return `
+                        <button type="button" onclick="CCMVR.App.switchTab('${t.id}')"
+                            class="flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[10px] font-extrabold transition ${active ? 'bg-emerald-600 text-white shadow' : 'text-slate-300 hover:text-white'}">
+                            <i data-lucide="${t.icon.toLowerCase()}" class="w-4 h-4 mb-0.5"></i>
+                            <span class="truncate max-w-full">${t.label}</span>
+                        </button>
+                    `;
+                }).join('')}
+            </div>
+        `;
     },
 
     // ==========================================================================
@@ -1527,7 +1792,7 @@ window.CCMVR.Modules.Core = {
                 this.renderPoleFaqMemo(container);
                 break;
 
-            // VUES BÂTIMENTS, ACCUEIL MINIBUS & DSI
+            // VUES BÂTIMENTS, ACCUEIL MINIBUS & SERVICES TECHNIQUES
             case 'nat_calendrier':
                 this.renderNatCalendrierMinibus(container);
                 break;
@@ -1539,6 +1804,21 @@ window.CCMVR.Modules.Core = {
                 break;
             case 'nat_attestations':
                 this.renderNatAttestations(container);
+                break;
+            case 'tech_saisie':
+                this.renderTechSaisieMobile(container);
+                break;
+            case 'tech_agenda':
+                this.renderTechAgendaPartage(container);
+                break;
+            case 'tech_dashboard':
+                this.renderTechDashboardJournal(container, false);
+                break;
+            case 'tech_historique':
+                this.renderTechDashboardJournal(container, true);
+                break;
+            case 'tech_admin':
+                this.renderTechAdministration(container);
                 break;
 
             // VUES EXTRANET ASSOCIATION

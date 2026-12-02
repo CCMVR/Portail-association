@@ -1834,6 +1834,7 @@ Read-Host
                             <option value="pole_metier" ${u.role === 'pole_metier' ? 'selected' : ''}>📋 Pôle Métier Instructeur</option>
                             <option value="pole_accueil" ${u.role === 'pole_accueil' ? 'selected' : ''}>🚐 Service Accueil (Minibus)</option>
                             <option value="pole_batiments" ${u.role === 'pole_batiments' ? 'selected' : ''}>🏛️ Pôle Bâtiments & Régie</option>
+                            <option value="service_technique" ${u.role === 'service_technique' ? 'selected' : ''}>🔧 Chef des Services Techniques</option>
                             <option value="association" ${u.role === 'association' ? 'selected' : ''}>🤝 Espace Association</option>
                         </select>
                     </td>

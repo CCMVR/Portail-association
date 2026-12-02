@@ -27,6 +27,7 @@ INSERT INTO public.poles (code, libelle, email_referent) VALUES
     ('BATIMENTS', 'Pôle Patrimoine, Bâtiments & Logistique', 'batiments@ccmvr.fr'),
     ('ACCUEIL', 'Service Accueil & Flotte Minibus', 'accueil@ccmvr.fr'),
     ('DSI', 'Pôle Systèmes d''Information & Numérique', 'informatique@ccmvr.fr'),
+    ('TECHNIQUE', 'Services Techniques & Régie Intercommunale', 'technique@ccmvr.fr'),
     ('CDG', 'Contrôle de Gestion & Finances (Direct CdG)', 'controle@ccmvr.fr')
 ON CONFLICT (code) DO UPDATE SET libelle = EXCLUDED.libelle, email_referent = EXCLUDED.email_referent;
 
@@ -327,4 +328,83 @@ BEGIN
     CREATE POLICY "Conventions all" ON public.conventions FOR ALL USING (true);
     DROP POLICY IF EXISTS "Socles all" ON public.conventions_socles;
     CREATE POLICY "Socles all" ON public.conventions_socles FOR ALL USING (true);
+END $$;
+
+-- ==============================================================================
+-- 14. MODULE SERVICES TECHNIQUES : AGENTS, ÉQUIPEMENTS & AGENDA PARTAGÉ
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS public.agents_techniques (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    prenom VARCHAR(100) NOT NULL,
+    nom VARCHAR(100) NOT NULL,
+    identifiant VARCHAR(80) UNIQUE NOT NULL,
+    code_acces VARCHAR(100) NOT NULL DEFAULT '1234',
+    specialite VARCHAR(150) DEFAULT 'Agent technique polyvalent',
+    telephone VARCHAR(30),
+    est_chef BOOLEAN NOT NULL DEFAULT FALSE,
+    actif BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.equipements_sites (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    nom VARCHAR(200) NOT NULL,
+    type_entite VARCHAR(50) NOT NULL DEFAULT 'EQUIPEMENT_COMMUNAUTAIRE',
+    commune VARCHAR(120) NOT NULL,
+    pole_code VARCHAR(30) DEFAULT 'TECHNIQUE',
+    structure_id UUID REFERENCES public.structures(id) ON DELETE SET NULL,
+    actif BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.interventions_techniques (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    statut VARCHAR(25) NOT NULL DEFAULT 'REALISE',
+    annee INT NOT NULL DEFAULT 2027,
+    pole_code VARCHAR(30) DEFAULT 'TECHNIQUE',
+    structure_id UUID REFERENCES public.structures(id) ON DELETE SET NULL,
+    equipement_id UUID REFERENCES public.equipements_sites(id) ON DELETE SET NULL,
+    structure_nom VARCHAR(255) NOT NULL,
+    commune VARCHAR(120) NOT NULL,
+    date_intervention DATE NOT NULL,
+    heure_arrivee VARCHAR(10),
+    heure_depart VARCHAR(10),
+    duree_heures NUMERIC(8,2) NOT NULL DEFAULT 0,
+    detail_intervention TEXT NOT NULL,
+    agent_declarant_id UUID REFERENCES public.agents_techniques(id) ON DELETE SET NULL,
+    agent_declarant_nom VARCHAR(180),
+    agents_presents JSONB NOT NULL DEFAULT '[]'::jsonb,
+    nb_agents INT NOT NULL DEFAULT 1,
+    heures_agents_total NUMERIC(8,2) NOT NULL DEFAULT 0,
+    tarif_horaire_applique NUMERIC(10,2) NOT NULL DEFAULT 26.00,
+    cout_main_oeuvre NUMERIC(12,2) NOT NULL DEFAULT 0,
+    achat_materiel_montant NUMERIC(12,2) NOT NULL DEFAULT 0,
+    achat_materiel_detail TEXT,
+    cout_total NUMERIC(12,2) NOT NULL DEFAULT 0,
+    cree_par_email VARCHAR(150),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_interventions_tech_annee_date ON public.interventions_techniques (annee, date_intervention DESC);
+CREATE INDEX IF NOT EXISTS idx_interventions_tech_statut ON public.interventions_techniques (statut);
+CREATE INDEX IF NOT EXISTS idx_interventions_tech_structure ON public.interventions_techniques (structure_id);
+
+ALTER TABLE public.agents_techniques ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.equipements_sites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.interventions_techniques ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+    DROP POLICY IF EXISTS "Agents tech all" ON public.agents_techniques;
+    CREATE POLICY "Agents tech all" ON public.agents_techniques FOR ALL USING (true);
+
+    DROP POLICY IF EXISTS "Equipements sites all" ON public.equipements_sites;
+    CREATE POLICY "Equipements sites all" ON public.equipements_sites FOR ALL USING (true);
+
+    DROP POLICY IF EXISTS "Interventions tech all" ON public.interventions_techniques;
+    CREATE POLICY "Interventions tech all" ON public.interventions_techniques FOR ALL USING (true);
 END $$;

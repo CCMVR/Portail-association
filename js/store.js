@@ -33,6 +33,11 @@ window.CCMVR.Store = {
         tarifs_millesimes: [],
         prestations_nature_consommees: [],
         conventions: [],
+        agents_techniques: [],
+        equipements_sites: [],
+        interventions_techniques: [],
+        offline_tech_queue: [],
+        tech_tables_ready: true,
         socles_communs: {},
         tronc_commun_articles: [],
         formules_poles: {},
@@ -55,7 +60,13 @@ window.CCMVR.Store = {
             'ccmvr_auth_active',
             'ccmvr_is_super_admin',
             'ccmvr_logged_email',
-            'ccmvr_prestations_nature_consommees'
+            'ccmvr_remember_me',
+            'ccmvr_active_tech_agent',
+            'ccmvr_prestations_nature_consommees',
+            'ccmvr_agents_techniques',
+            'ccmvr_equipements_sites',
+            'ccmvr_interventions_techniques',
+            'ccmvr_offline_tech_queue'
         ];
         keysToRemove.forEach(k => {
             localStorage.removeItem(k);
@@ -82,12 +93,23 @@ window.CCMVR.Store = {
         this.state.dossiers_subventions = JSON.parse(localStorage.getItem('ccmvr_custom_dossiers')) || [];
         this.state.budgets_exercices = JSON.parse(localStorage.getItem('ccmvr_custom_budgets')) || [];
         this.state.conventions = JSON.parse(localStorage.getItem('ccmvr_custom_conventions')) || [];
+        this.state.agents_techniques = JSON.parse(localStorage.getItem('ccmvr_agents_techniques')) || [];
+        this.state.equipements_sites = JSON.parse(localStorage.getItem('ccmvr_equipements_sites')) || [];
+        this.state.interventions_techniques = JSON.parse(localStorage.getItem('ccmvr_interventions_techniques')) || [];
+        this.state.offline_tech_queue = JSON.parse(localStorage.getItem('ccmvr_offline_tech_queue')) || [];
 
-        const savedPersona = localStorage.getItem('ccmvr_active_persona') || 'admin';
+        const rememberMe = localStorage.getItem('ccmvr_remember_me') === 'true';
+        const savedPersona = sessionStorage.getItem('ccmvr_active_persona')
+            || localStorage.getItem('ccmvr_active_persona')
+            || 'admin';
         this.currentUser = cfg.PERSONAS[savedPersona] || cfg.PERSONAS.admin;
-        this.isAuthenticated = sessionStorage.getItem('ccmvr_auth_active') === 'true';
-        this.isSuperAdmin = sessionStorage.getItem('ccmvr_is_super_admin') === 'true';
-        this.loggedInEmail = sessionStorage.getItem('ccmvr_logged_email') || null;
+        this.isAuthenticated = sessionStorage.getItem('ccmvr_auth_active') === 'true'
+            || (rememberMe && localStorage.getItem('ccmvr_auth_active') === 'true');
+        this.isSuperAdmin = sessionStorage.getItem('ccmvr_is_super_admin') === 'true'
+            || (rememberMe && localStorage.getItem('ccmvr_is_super_admin') === 'true');
+        this.loggedInEmail = sessionStorage.getItem('ccmvr_logged_email')
+            || (rememberMe ? localStorage.getItem('ccmvr_logged_email') : null)
+            || null;
 
         try {
             if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
@@ -114,8 +136,26 @@ window.CCMVR.Store = {
             } catch (_) {}
         }
 
-        // Restauration exacte du persona (notamment STRUCT_<id> pour une association créée)
+        // Restauration exacte du persona (STRUCT_<id> ou TECH_<id>)
         this.setPersona(savedPersona);
+
+        // Écouteur réseau pour vider la file d'attente hors-ligne Services Techniques dès le retour 4G/Wi-Fi
+        if (!this._hasOnlineListener) {
+            this._hasOnlineListener = true;
+            window.addEventListener('online', () => {
+                this.flushOfflineTechQueue().then((res) => {
+                    if (res && res.synced > 0 && window.CCMVR?.App) {
+                        window.CCMVR.App.toast(`📶 Connexion rétablie : ${res.synced} intervention(s) synchronisée(s) !`, 'success');
+                        if (typeof window.CCMVR.App.renderMainView === 'function') {
+                            window.CCMVR.App.renderMainView();
+                        }
+                    }
+                }).catch(() => {});
+            });
+        }
+        if (navigator.onLine && this.isConnected && this.state.offline_tech_queue.length > 0) {
+            this.flushOfflineTechQueue().catch(() => {});
+        }
 
         // Sélection par défaut
         if (this.state.structures.length > 0 && !this.activeStructureId) {
@@ -287,12 +327,82 @@ window.CCMVR.Store = {
         };
     },
 
+    persistAuthSession({ isAuthenticated = true, isSuperAdmin = false, loggedInEmail = null, personaKey = null, rememberMe = true }) {
+        sessionStorage.setItem('ccmvr_auth_active', isAuthenticated ? 'true' : 'false');
+        sessionStorage.setItem('ccmvr_is_super_admin', isSuperAdmin ? 'true' : 'false');
+        if (loggedInEmail) sessionStorage.setItem('ccmvr_logged_email', loggedInEmail);
+        if (personaKey) sessionStorage.setItem('ccmvr_active_persona', personaKey);
+
+        if (rememberMe) {
+            localStorage.setItem('ccmvr_remember_me', 'true');
+            localStorage.setItem('ccmvr_auth_active', isAuthenticated ? 'true' : 'false');
+            localStorage.setItem('ccmvr_is_super_admin', isSuperAdmin ? 'true' : 'false');
+            if (loggedInEmail) localStorage.setItem('ccmvr_logged_email', loggedInEmail);
+            if (personaKey) localStorage.setItem('ccmvr_active_persona', personaKey);
+        } else {
+            localStorage.removeItem('ccmvr_remember_me');
+            localStorage.removeItem('ccmvr_auth_active');
+            localStorage.removeItem('ccmvr_is_super_admin');
+            localStorage.removeItem('ccmvr_logged_email');
+        }
+    },
+
+    // Connexion simplifiée des Agents Techniques (Identifiant court + Code d'accès, sans e-mail)
+    async loginTechAgent(identifiantInput, codeInput, rememberMe = true) {
+        const cleanId = (identifiantInput || '').trim().toLowerCase();
+        const code = (codeInput || '').trim();
+        if (!cleanId || !code) {
+            throw new Error('Veuillez saisir votre identifiant agent et votre code d\'accès.');
+        }
+
+        const cfg = window.CCMVR?.CONFIG || {};
+        if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
+            try {
+                this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+                await this.fetchTechDataFromSupabase();
+            } catch (_) {}
+        } else if (this.supabase && (!this.state.agents_techniques || this.state.agents_techniques.length === 0)) {
+            await this.fetchTechDataFromSupabase().catch(() => {});
+        }
+
+        const agents = this.state.agents_techniques || [];
+        const matched = agents.find(a =>
+            a.actif !== false &&
+            ((a.identifiant || '').trim().toLowerCase() === cleanId ||
+             `${(a.prenom || '').trim()}.${(a.nom || '').trim()}`.toLowerCase() === cleanId)
+        );
+
+        if (!matched || String(matched.code_acces || '').trim() !== code) {
+            throw new Error('Identifiant ou code d\'accès agent incorrect (ou compte désactivé).');
+        }
+
+        const personaKey = 'TECH_' + matched.id;
+        this.isSuperAdmin = false;
+        this.isAuthenticated = true;
+        this.loggedInEmail = `TECH:${matched.identifiant}`;
+        localStorage.setItem('ccmvr_active_tech_agent', JSON.stringify(matched));
+        this.setPersona(personaKey);
+        this.persistAuthSession({
+            isAuthenticated: true,
+            isSuperAdmin: false,
+            loggedInEmail: this.loggedInEmail,
+            personaKey,
+            rememberMe
+        });
+        return { user: this.currentUser, agent: matched };
+    },
+
     // Authentification réelle STRICTE via Supabase Auth
-    async loginWithEmailPassword(emailInput, passwordInput) {
+    async loginWithEmailPassword(emailInput, passwordInput, rememberMe = true) {
         const cleanEmail = (emailInput || '').trim().toLowerCase();
         const password = passwordInput || '';
         if (!cleanEmail || !password) {
-            throw new Error('Veuillez renseigner votre adresse e-mail et votre mot de passe.');
+            throw new Error('Veuillez renseigner votre identifiant (e-mail ou code agent) et votre mot de passe.');
+        }
+
+        // Si l'identifiant ne contient pas '@', tenter la connexion Agent Technique
+        if (!cleanEmail.includes('@')) {
+            return this.loginTechAgent(cleanEmail, password, rememberMe);
         }
 
         // Lazy-init de Supabase si non initialisé
@@ -305,7 +415,9 @@ window.CCMVR.Store = {
 
         const personas = cfg.PERSONAS || {};
         const foundPersona = Object.values(personas).find(p => p.email.toLowerCase() === cleanEmail);
-        const isCcmvrAgent = cleanEmail === 'controle@ccmvr.fr' || cleanEmail === 'admin@ccmvr.fr' || !!foundPersona;
+        const foundProfile = (this.state.profiles || []).find(pr => (pr.email || '').toLowerCase() === cleanEmail);
+        const isCcmvrAgent = cleanEmail === 'controle@ccmvr.fr' || cleanEmail === 'admin@ccmvr.fr' || !!foundPersona ||
+            (foundProfile && foundProfile.role && foundProfile.role !== 'association');
 
         // 1. Authentification STRICTE auprès de Supabase Authentication
         let authUser = null;
@@ -350,16 +462,32 @@ window.CCMVR.Store = {
             (s.email_contact || '').toLowerCase() === cleanEmail
         );
 
+        let personaKey = 'association';
         if (cleanEmail === 'controle@ccmvr.fr' || cleanEmail === 'admin@ccmvr.fr') {
             this.isSuperAdmin = true;
+            personaKey = 'admin';
             this.setPersona('admin');
         } else if (foundPersona) {
             this.isSuperAdmin = false;
+            personaKey = foundPersona.id;
             this.setPersona(foundPersona.id);
+        } else if (foundProfile && foundProfile.role && foundProfile.role !== 'association') {
+            this.isSuperAdmin = foundProfile.role === 'admin';
+            const matchingPersona = Object.values(personas).find(p => p.role === foundProfile.role && (!foundProfile.pole_code || p.pole_code === foundProfile.pole_code));
+            if (matchingPersona) {
+                personaKey = matchingPersona.id;
+                this.setPersona(matchingPersona.id);
+                this.currentUser = {
+                    ...this.currentUser,
+                    email: cleanEmail,
+                    nom: foundProfile.nom_complet || this.currentUser.nom
+                };
+            }
         } else if (foundStruct) {
             this.isSuperAdmin = false;
             this.activeStructureId = foundStruct.id;
-            this.setPersona('STRUCT_' + foundStruct.id);
+            personaKey = 'STRUCT_' + foundStruct.id;
+            this.setPersona(personaKey);
         } else {
             this.isSuperAdmin = false;
             this.setPersona('association');
@@ -367,9 +495,13 @@ window.CCMVR.Store = {
 
         this.isAuthenticated = true;
         this.loggedInEmail = cleanEmail;
-        sessionStorage.setItem('ccmvr_auth_active', 'true');
-        sessionStorage.setItem('ccmvr_is_super_admin', this.isSuperAdmin ? 'true' : 'false');
-        sessionStorage.setItem('ccmvr_logged_email', cleanEmail);
+        this.persistAuthSession({
+            isAuthenticated: true,
+            isSuperAdmin: this.isSuperAdmin,
+            loggedInEmail: cleanEmail,
+            personaKey,
+            rememberMe
+        });
         return { user: this.currentUser, supabaseAuthSuccess: !!authUser };
     },
 
@@ -380,9 +512,16 @@ window.CCMVR.Store = {
         this.isAuthenticated = false;
         this.isSuperAdmin = false;
         this.loggedInEmail = null;
-        sessionStorage.removeItem('ccmvr_auth_active');
-        sessionStorage.removeItem('ccmvr_is_super_admin');
-        sessionStorage.removeItem('ccmvr_logged_email');
+        [
+            'ccmvr_auth_active',
+            'ccmvr_is_super_admin',
+            'ccmvr_logged_email',
+            'ccmvr_remember_me',
+            'ccmvr_active_tech_agent'
+        ].forEach(k => {
+            sessionStorage.removeItem(k);
+            localStorage.removeItem(k);
+        });
     },
 
     initFallbackSeedData() {
@@ -395,6 +534,7 @@ window.CCMVR.Store = {
                 { id: 'pole-economie', code: 'ECONOMIE', libelle: 'Pôle Développement Économique', email_referent: 'economie@ccmvr.fr' },
                 { id: 'pole-cdg', code: 'CDG', libelle: 'Contrôle de Gestion & Finances (Direct CdG)', email_referent: 'controle@ccmvr.fr' },
                 { id: 'pole-batiments', code: 'BATIMENTS', libelle: 'Pôle Patrimoine, Bâtiments & Logistique', email_referent: 'batiments@ccmvr.fr' },
+                { id: 'pole-technique', code: 'TECHNIQUE', libelle: 'Services Techniques & Régie Intercommunale', email_referent: 'technique@ccmvr.fr' },
                 { id: 'pole-accueil', code: 'ACCUEIL', libelle: 'Service Accueil & Flotte Minibus', email_referent: 'accueil@ccmvr.fr' }
             ];
         }
@@ -450,6 +590,7 @@ window.CCMVR.Store = {
                 { id: 'pole-economie', code: 'ECONOMIE', libelle: 'Pôle Développement Économique', email_referent: 'economie@ccmvr.fr' },
                 { id: 'pole-cdg', code: 'CDG', libelle: 'Contrôle de Gestion & Finances (Direct CdG)', email_referent: 'controle@ccmvr.fr' },
                 { id: 'pole-batiments', code: 'BATIMENTS', libelle: 'Pôle Patrimoine, Bâtiments & Logistique', email_referent: 'batiments@ccmvr.fr' },
+                { id: 'pole-technique', code: 'TECHNIQUE', libelle: 'Services Techniques & Régie Intercommunale', email_referent: 'technique@ccmvr.fr' },
                 { id: 'pole-accueil', code: 'ACCUEIL', libelle: 'Service Accueil & Flotte Minibus', email_referent: 'accueil@ccmvr.fr' }
             ];
         }
@@ -611,6 +752,9 @@ window.CCMVR.Store = {
             }
         } catch (_) {}
 
+        // Synchronisation dédiée Services Techniques (résiliente si migration SQL non encore exécutée)
+        await this.fetchTechDataFromSupabase();
+
         // Synchronisation des Socles Juridiques depuis Supabase (conventions_socles + criteres_metiers _SYS_SOCLES_CONFIG)
         try {
             const resSocles = await this.supabase.from('conventions_socles').select('*');
@@ -675,12 +819,45 @@ window.CCMVR.Store = {
         }
     },
 
-    // 3. Changement de Persona / Rôle (incluant tous les comptes CCMVR + toutes les structures créées)
+    // 3. Changement de Persona / Rôle (incluant tous les comptes CCMVR + Agents Techniques + toutes les structures créées)
     setPersona(personaKey) {
         // Protection d'élévation de privilèges : les comptes associations ne peuvent pas basculer en admin ou pôle métier
-        if (this.isAuthenticated && this.loggedInEmail && !this.loggedInEmail.endsWith('@ccmvr.fr')) {
-            if (personaKey === 'admin' || (window.CCMVR.CONFIG.PERSONAS[personaKey] && window.CCMVR.CONFIG.PERSONAS[personaKey].role !== 'association')) {
+        const isInternalAccount = !this.loggedInEmail
+            || this.loggedInEmail.endsWith('@ccmvr.fr')
+            || this.loggedInEmail.endsWith('@marchesduvelayrochebaron.fr')
+            || this.loggedInEmail.startsWith('TECH:')
+            || this.isSuperAdmin;
+        if (this.isAuthenticated && !isInternalAccount) {
+            if (personaKey === 'admin' || (personaKey && personaKey.startsWith('TECH_')) || (window.CCMVR.CONFIG.PERSONAS[personaKey] && window.CCMVR.CONFIG.PERSONAS[personaKey].role !== 'association')) {
                 console.warn('[CCMVR Sécurité] Élévation de privilèges bloquée pour :', this.loggedInEmail);
+                return;
+            }
+        }
+
+        if (personaKey && personaKey.startsWith('TECH_')) {
+            const agentId = personaKey.replace('TECH_', '');
+            let ag = (this.state.agents_techniques || []).find(a => a.id === agentId);
+            if (!ag) {
+                try {
+                    const cached = JSON.parse(localStorage.getItem('ccmvr_active_tech_agent') || 'null');
+                    if (cached && cached.id === agentId) ag = cached;
+                } catch (_) {}
+            }
+            if (ag) {
+                const fullName = `${ag.prenom || ''} ${ag.nom || ''}`.trim();
+                this.currentUser = {
+                    id: 'TECH_' + ag.id,
+                    agent_id: ag.id,
+                    identifiant: ag.identifiant,
+                    email: `${ag.identifiant}@services-techniques.local`,
+                    nom: fullName || ag.identifiant,
+                    titre: ag.est_chef ? 'Chef / Référent Services Techniques' : (ag.specialite || 'Agent Technique Terrain'),
+                    role: ag.est_chef ? 'service_technique' : 'agent_technique',
+                    pole_code: 'TECHNIQUE',
+                    badgeColor: ag.est_chef ? 'bg-amber-600 text-white' : 'bg-teal-600 text-white'
+                };
+                localStorage.setItem('ccmvr_active_persona', personaKey);
+                sessionStorage.setItem('ccmvr_active_persona', personaKey);
                 return;
             }
         }
@@ -762,7 +939,7 @@ window.CCMVR.Store = {
     },
 
     getEnrichedPrestations(structureId = null, annee = null) {
-        return this.state.prestations_nature_consommees
+        const base = this.state.prestations_nature_consommees
             .filter(p => {
                 if (structureId && p.structure_id !== structureId) return false;
                 if (annee && Number(p.annee) !== Number(annee)) return false;
@@ -782,6 +959,42 @@ window.CCMVR.Store = {
                     montant_total_valorise: totalCalc
                 };
             });
+
+        // Intégration automatique des interventions techniques RÉALISÉES rattachées à une association (Art. L. 2313-1 CGCT)
+        const techLines = (this.state.interventions_techniques || [])
+            .filter(it => {
+                if (it.statut !== 'REALISE' || !it.structure_id) return false;
+                if (structureId && it.structure_id !== structureId) return false;
+                if (annee && Number(it.annee) !== Number(annee)) return false;
+                return true;
+            })
+            .map(it => {
+                const matAmt = parseFloat(it.achat_materiel_montant) || 0;
+                const matSuffix = matAmt > 0 ? ` • Achat matériel : ${matAmt.toFixed(2)} €${it.achat_materiel_detail ? ` (${it.achat_materiel_detail})` : ''}` : '';
+                const agentsList = Array.isArray(it.agents_presents) && it.agents_presents.length > 0
+                    ? it.agents_presents.map(a => a.nom || a).join(', ')
+                    : (it.agent_declarant_nom || 'Agent technique');
+                return {
+                    id: 'tech_' + it.id,
+                    is_intervention_technique: true,
+                    structure_id: it.structure_id,
+                    structure_nom: it.structure_nom || 'Structure',
+                    annee: Number(it.annee),
+                    date_debut: it.date_intervention,
+                    date_fin: it.date_intervention,
+                    type_code: 'AGENT_TECHNIQUE',
+                    type_libelle: `Intervention Services Techniques (${it.nb_agents || 1} agent${(it.nb_agents || 1) > 1 ? 's' : ''})${matAmt > 0 ? ' + Matériel' : ''}`,
+                    pole_gestionnaire: 'TECHNIQUE',
+                    quantite: parseFloat(it.heures_agents_total) || parseFloat(it.duree_heures) || 0,
+                    unite: 'h-agent',
+                    tarif_unitaire_applique: parseFloat(it.tarif_horaire_applique) || 0,
+                    montant_total_valorise: parseFloat(it.cout_total) || 0,
+                    observations: `[${it.heure_arrivee || '--:--'}–${it.heure_depart || '--:--'} • ${it.commune || ''}] ${it.detail_intervention || ''} (Agents : ${agentsList})${matSuffix}`,
+                    statut: 'VALIDE'
+                };
+            });
+
+        return [...base, ...techLines].sort((a, b) => String(b.date_debut || '').localeCompare(String(a.date_debut || '')));
     },
 
     normalizeConventionTypeCode(rawType) {
@@ -2490,22 +2703,36 @@ window.CCMVR.Store = {
     },
 
     async upsertTarifMillesime(typePrestationId, annee, tarifUnitaire) {
-        const { data, error } = await this.supabase
-            .from('tarifs_millesimes')
-            .upsert({
-                type_prestation_id: typePrestationId,
-                annee_millesime: Number(annee),
-                tarif_unitaire_ht: Number(tarifUnitaire)
-            }, { onConflict: 'type_prestation_id,annee_millesime' })
-            .select()
-            .single();
-        if (error) throw error;
+        let saved = null;
+        if (this.supabase && typePrestationId && /^[0-9a-f]{8}-/i.test(String(typePrestationId))) {
+            try {
+                const { data, error } = await this.supabase
+                    .from('tarifs_millesimes')
+                    .upsert({
+                        type_prestation_id: typePrestationId,
+                        annee_millesime: Number(annee),
+                        tarif_unitaire_ht: Number(tarifUnitaire)
+                    }, { onConflict: 'type_prestation_id,annee_millesime' })
+                    .select()
+                    .single();
+                if (!error && data) saved = data;
+            } catch (_) {}
+        }
+        const localRow = saved || {
+            id: 'tarif-' + typePrestationId + '-' + annee,
+            type_prestation_id: typePrestationId,
+            annee_millesime: Number(annee),
+            tarif_unitaire_ht: Number(tarifUnitaire)
+        };
         const idx = this.state.tarifs_millesimes.findIndex(
             t => t.type_prestation_id === typePrestationId && Number(t.annee_millesime) === Number(annee)
         );
-        if (idx >= 0) this.state.tarifs_millesimes[idx] = data;
-        else this.state.tarifs_millesimes.push(data);
-        return data;
+        if (idx >= 0) this.state.tarifs_millesimes[idx] = localRow;
+        else this.state.tarifs_millesimes.push(localRow);
+        try {
+            localStorage.setItem('ccmvr_custom_tarifs_millesimes', JSON.stringify(this.state.tarifs_millesimes));
+        } catch (_) {}
+        return localRow;
     },
 
 
@@ -2827,6 +3054,7 @@ window.CCMVR.Store = {
 
         const minibusPending = prestations.filter(p => p.type_code === 'MINIBUS_KM' && p.statut !== 'VALIDE').length;
         const assoConvPending = conventions.filter(c => c.structure_id === this.activeStructureId && c.statut_signature !== 'VALIDE' && c.statut_signature !== 'SIGNE_ASSO').length;
+        const techPrevisionnels = (this.state.interventions_techniques || []).filter(it => Number(it.annee) === Number(annee) && it.statut === 'PREVISIONNEL').length;
 
         return {
             cdg_dashboard: cdgVisasPending,
@@ -2834,7 +3062,378 @@ window.CCMVR.Store = {
             pole_instruction: poleDossiersPending,
             pole_commission: poleCommissionPending,
             nat_calendrier: minibusPending,
-            asso_conventions: assoConvPending
+            asso_conventions: assoConvPending,
+            tech_agenda: techPrevisionnels
         };
+    },
+
+    // ==========================================================================
+    // 10. MODULE SERVICES TECHNIQUES : AGENTS, ÉQUIPEMENTS, AGENDA & HORS-LIGNE
+    // ==========================================================================
+
+    _genUuid() {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID();
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+            const r = (Math.random() * 16) | 0;
+            return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+        });
+    },
+
+    _isTableMissingError(err) {
+        if (!err) return false;
+        const msg = String(err.message || err.details || err.hint || '').toLowerCase();
+        return err.code === '42P01' || err.code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table');
+    },
+
+    async fetchTechDataFromSupabase() {
+        if (!this.supabase) return;
+        try {
+            const [resAg, resEq, resInt] = await Promise.all([
+                this.supabase.from('agents_techniques').select('*').order('nom'),
+                this.supabase.from('equipements_sites').select('*').order('nom'),
+                this.supabase.from('interventions_techniques').select('*').order('date_intervention', { ascending: false })
+            ]);
+
+            if (this._isTableMissingError(resAg.error) || this._isTableMissingError(resEq.error) || this._isTableMissingError(resInt.error)) {
+                this.state.tech_tables_ready = false;
+                this.state.agents_techniques = JSON.parse(localStorage.getItem('ccmvr_agents_techniques')) || [];
+                this.state.equipements_sites = JSON.parse(localStorage.getItem('ccmvr_equipements_sites')) || [];
+                this.state.interventions_techniques = JSON.parse(localStorage.getItem('ccmvr_interventions_techniques')) || [];
+                return;
+            }
+
+            this.state.tech_tables_ready = true;
+            if (!resAg.error && Array.isArray(resAg.data)) {
+                this.state.agents_techniques = resAg.data;
+                localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(resAg.data));
+            }
+            if (!resEq.error && Array.isArray(resEq.data)) {
+                this.state.equipements_sites = resEq.data;
+                localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(resEq.data));
+            }
+            if (!resInt.error && Array.isArray(resInt.data)) {
+                const pendingIds = new Set((this.state.offline_tech_queue || []).map(q => q.id));
+                const localPending = (this.state.interventions_techniques || []).filter(it => pendingIds.has(it.id));
+                const remoteFiltered = resInt.data.filter(it => !pendingIds.has(it.id));
+                this.state.interventions_techniques = [...localPending, ...remoteFiltered];
+                localStorage.setItem('ccmvr_interventions_techniques', JSON.stringify(this.state.interventions_techniques));
+            }
+        } catch (err) {
+            console.warn('[Services Techniques] Chargement repli local :', err);
+        }
+    },
+
+    getTarifHoraireTechnique(annee = null) {
+        const targetAnnee = Number(annee || this.activeMillesime || 2027);
+        const typeTech = (this.state.types_prestations_nature || []).find(t => t.code === 'AGENT_TECHNIQUE');
+        if (typeTech) {
+            const val = this.getTarifUnitaire(typeTech.id, targetAnnee);
+            if (val > 0) return val;
+        }
+        try {
+            const localTarifs = JSON.parse(localStorage.getItem('ccmvr_custom_tarifs_tech') || '{}');
+            if (localTarifs[targetAnnee]) return parseFloat(localTarifs[targetAnnee]) || 26;
+        } catch (_) {}
+        if (targetAnnee <= 2026) return 25;
+        if (targetAnnee >= 2028) return 27;
+        return 26;
+    },
+
+    async updateTarifHoraireTechnique(annee, nouveauTarif) {
+        const targetAnnee = Number(annee || this.activeMillesime || 2027);
+        const val = Math.max(0, parseFloat(nouveauTarif) || 0);
+        try {
+            const localTarifs = JSON.parse(localStorage.getItem('ccmvr_custom_tarifs_tech') || '{}');
+            localTarifs[targetAnnee] = val;
+            localStorage.setItem('ccmvr_custom_tarifs_tech', JSON.stringify(localTarifs));
+        } catch (_) {}
+
+        let typeTech = (this.state.types_prestations_nature || []).find(t => t.code === 'AGENT_TECHNIQUE');
+        if (!typeTech && this.supabase) {
+            try {
+                typeTech = await this.addTypePrestationNature({
+                    pole_gestionnaire: 'BATIMENTS',
+                    code: 'AGENT_TECHNIQUE',
+                    libelle: 'Intervention agent technique régie (montage/manutention)',
+                    unite_mesure: 'heure',
+                    tarif_initial: val
+                });
+                return val;
+            } catch (_) {}
+        }
+        if (typeTech) {
+            await this.upsertTarifMillesime(typeTech.id, targetAnnee, val);
+        }
+        return val;
+    },
+
+    computeDurationHours(heureArrivee, heureDepart) {
+        if (!heureArrivee || !heureDepart) return 0;
+        const [h1, m1] = String(heureArrivee).split(':').map(Number);
+        const [h2, m2] = String(heureDepart).split(':').map(Number);
+        if (isNaN(h1) || isNaN(m1) || isNaN(h2) || isNaN(m2)) return 0;
+        const startMin = h1 * 60 + m1;
+        let endMin = h2 * 60 + m2;
+        if (endMin < startMin) endMin += 24 * 60;
+        return Math.round(((endMin - startMin) / 60) * 100) / 100;
+    },
+
+    getStructuresAndEquipementsCatalog() {
+        const assos = (this.state.structures || []).map(s => ({
+            uid: `STRUCT:${s.id}`,
+            kind: 'ASSOCIATION',
+            structure_id: s.id,
+            equipement_id: null,
+            nom: s.nom_dusage && s.nom_dusage !== s.nom_officiel ? `${s.nom_dusage} (${s.nom_officiel})` : (s.nom_officiel || 'Association'),
+            commune: s.ville || '',
+            pole_code: ''
+        }));
+        const equips = (this.state.equipements_sites || []).filter(e => e.actif !== false).map(e => ({
+            uid: `EQUIP:${e.id}`,
+            kind: e.type_entite || 'EQUIPEMENT_COMMUNAUTAIRE',
+            structure_id: e.structure_id || null,
+            equipement_id: e.id,
+            nom: e.nom,
+            commune: e.commune || '',
+            pole_code: e.pole_code || ''
+        }));
+        return [...equips, ...assos].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    },
+
+    async saveAgentTechnique(payload) {
+        const id = payload.id || this._genUuid();
+        const prenom = (payload.prenom || '').trim();
+        const nom = (payload.nom || '').trim().toUpperCase();
+        const identifiant = (payload.identifiant || `${prenom.charAt(0)}.${nom}`).trim().toLowerCase().replace(/\s+/g, '');
+        const row = {
+            id,
+            prenom,
+            nom,
+            identifiant,
+            code_acces: (payload.code_acces || '1234').trim(),
+            specialite: (payload.specialite || 'Agent technique polyvalent').trim(),
+            telephone: (payload.telephone || '').trim(),
+            est_chef: Boolean(payload.est_chef),
+            actif: payload.actif !== false,
+            updated_at: new Date().toISOString()
+        };
+
+        let saved = null;
+        if (this.supabase && this.state.tech_tables_ready) {
+            try {
+                const { data, error } = await this.supabase.from('agents_techniques').upsert(row).select().single();
+                if (!error && data) saved = data;
+                else if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
+            } catch (_) {}
+        }
+
+        const finalRow = saved || { ...row, created_at: new Date().toISOString() };
+        const idx = this.state.agents_techniques.findIndex(a => a.id === finalRow.id);
+        if (idx >= 0) this.state.agents_techniques[idx] = finalRow;
+        else this.state.agents_techniques.push(finalRow);
+        this.state.agents_techniques.sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr'));
+        localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
+        return finalRow;
+    },
+
+    async deleteAgentTechnique(agentId) {
+        if (this.supabase && this.state.tech_tables_ready) {
+            try {
+                await this.supabase.from('agents_techniques').delete().eq('id', agentId);
+            } catch (_) {}
+        }
+        this.state.agents_techniques = (this.state.agents_techniques || []).filter(a => a.id !== agentId);
+        localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
+    },
+
+    async saveEquipementSite(payload) {
+        const id = payload.id || this._genUuid();
+        const row = {
+            id,
+            nom: (payload.nom || '').trim(),
+            type_entite: payload.type_entite || 'EQUIPEMENT_COMMUNAUTAIRE',
+            commune: (payload.commune || '').trim(),
+            pole_code: payload.pole_code || this.currentUser?.pole_code || 'TECHNIQUE',
+            structure_id: payload.structure_id || null,
+            actif: payload.actif !== false,
+            created_by: payload.created_by || this.currentUser?.email || this.currentUser?.nom || 'Agent CCMVR'
+        };
+
+        let saved = null;
+        if (this.supabase && this.state.tech_tables_ready) {
+            try {
+                const { data, error } = await this.supabase.from('equipements_sites').upsert(row).select().single();
+                if (!error && data) saved = data;
+                else if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
+            } catch (_) {}
+        }
+
+        const finalRow = saved || { ...row, created_at: new Date().toISOString() };
+        const idx = this.state.equipements_sites.findIndex(e => e.id === finalRow.id);
+        if (idx >= 0) this.state.equipements_sites[idx] = finalRow;
+        else this.state.equipements_sites.push(finalRow);
+        localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(this.state.equipements_sites));
+        return finalRow;
+    },
+
+    async deleteEquipementSite(equipementId) {
+        if (this.supabase && this.state.tech_tables_ready) {
+            try {
+                await this.supabase.from('equipements_sites').delete().eq('id', equipementId);
+            } catch (_) {}
+        }
+        this.state.equipements_sites = (this.state.equipements_sites || []).filter(e => e.id !== equipementId);
+        localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(this.state.equipements_sites));
+    },
+
+    enqueueOfflineTechOp(op) {
+        if (!Array.isArray(this.state.offline_tech_queue)) this.state.offline_tech_queue = [];
+        const idx = this.state.offline_tech_queue.findIndex(x => x.id === op.id);
+        if (idx >= 0) this.state.offline_tech_queue[idx] = op;
+        else this.state.offline_tech_queue.push(op);
+        try {
+            localStorage.setItem('ccmvr_offline_tech_queue', JSON.stringify(this.state.offline_tech_queue));
+        } catch (_) {}
+    },
+
+    async flushOfflineTechQueue() {
+        const queue = this.state.offline_tech_queue || [];
+        if (queue.length === 0 || !this.supabase || !navigator.onLine) {
+            return { synced: 0, remaining: queue.length };
+        }
+        const remaining = [];
+        let synced = 0;
+        for (const item of queue) {
+            try {
+                if (item.action === 'UPSERT_INTERVENTION') {
+                    const { error } = await this.supabase.from('interventions_techniques').upsert(item.payload);
+                    if (error) {
+                        if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
+                        remaining.push(item);
+                    } else {
+                        synced += 1;
+                    }
+                } else if (item.action === 'DELETE_INTERVENTION') {
+                    const { error } = await this.supabase.from('interventions_techniques').delete().eq('id', item.id);
+                    if (error) remaining.push(item);
+                    else synced += 1;
+                }
+            } catch (_) {
+                remaining.push(item);
+            }
+        }
+        this.state.offline_tech_queue = remaining;
+        localStorage.setItem('ccmvr_offline_tech_queue', JSON.stringify(remaining));
+        return { synced, remaining: remaining.length };
+    },
+
+    async saveInterventionTechnique(payload) {
+        const isEdit = Boolean(payload.id);
+        const id = payload.id || this._genUuid();
+        const dateStr = payload.date_intervention || new Date().toISOString().slice(0, 10);
+        const annee = Number(payload.annee || dateStr.slice(0, 4) || this.activeMillesime || 2027);
+        const duree = payload.duree_heures !== undefined && payload.duree_heures !== null
+            ? Number(payload.duree_heures)
+            : this.computeDurationHours(payload.heure_arrivee, payload.heure_depart);
+
+        const agentsPresents = Array.isArray(payload.agents_presents) ? payload.agents_presents : [];
+        const nbAgents = Math.max(1, Number(payload.nb_agents || agentsPresents.length || 1));
+        const heuresTotal = Math.round((duree * nbAgents) * 100) / 100;
+        const tarifHoraire = payload.tarif_horaire_applique !== undefined
+            ? Number(payload.tarif_horaire_applique)
+            : this.getTarifHoraireTechnique(annee);
+        const coutMo = Math.round((heuresTotal * tarifHoraire) * 100) / 100;
+        const matMontant = Math.round((parseFloat(payload.achat_materiel_montant) || 0) * 100) / 100;
+        const coutTotal = Math.round((coutMo + matMontant) * 100) / 100;
+
+        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
+        const row = {
+            id,
+            statut: payload.statut || 'REALISE',
+            annee,
+            pole_code: payload.pole_code || this.currentUser?.pole_code || 'TECHNIQUE',
+            structure_id: isUuid(payload.structure_id) ? payload.structure_id : null,
+            equipement_id: isUuid(payload.equipement_id) ? payload.equipement_id : null,
+            structure_nom: (payload.structure_nom || '').trim(),
+            commune: (payload.commune || '').trim(),
+            date_intervention: dateStr,
+            heure_arrivee: payload.heure_arrivee || '08:00',
+            heure_depart: payload.heure_depart || '10:00',
+            duree_heures: duree,
+            detail_intervention: (payload.detail_intervention || '').trim(),
+            agent_declarant_id: isUuid(payload.agent_declarant_id) ? payload.agent_declarant_id : null,
+            agent_declarant_nom: payload.agent_declarant_nom || this.currentUser?.nom || 'Agent technique',
+            agents_presents: agentsPresents,
+            nb_agents: nbAgents,
+            heures_agents_total: heuresTotal,
+            tarif_horaire_applique: tarifHoraire,
+            cout_main_oeuvre: coutMo,
+            achat_materiel_montant: matMontant,
+            achat_materiel_detail: (payload.achat_materiel_detail || '').trim(),
+            cout_total: coutTotal,
+            cree_par_email: payload.cree_par_email || this.currentUser?.email || this.loggedInEmail || 'technique@ccmvr.fr',
+            updated_at: new Date().toISOString()
+        };
+
+        let savedRemote = false;
+        if (this.supabase && navigator.onLine && this.state.tech_tables_ready) {
+            try {
+                const { data, error } = await this.supabase
+                    .from('interventions_techniques')
+                    .upsert(row)
+                    .select()
+                    .single();
+                if (!error && data) {
+                    Object.assign(row, data);
+                    savedRemote = true;
+                } else if (this._isTableMissingError(error)) {
+                    this.state.tech_tables_ready = false;
+                }
+            } catch (_) {}
+        }
+
+        if (!savedRemote) {
+            this.enqueueOfflineTechOp({
+                id: row.id,
+                action: 'UPSERT_INTERVENTION',
+                payload: row,
+                queued_at: new Date().toISOString()
+            });
+        }
+
+        const idx = this.state.interventions_techniques.findIndex(x => x.id === row.id);
+        if (idx >= 0) {
+            this.state.interventions_techniques[idx] = { ...this.state.interventions_techniques[idx], ...row };
+        } else if (!isEdit) {
+            this.state.interventions_techniques.unshift(row);
+        } else {
+            this.state.interventions_techniques.unshift(row);
+        }
+        this.state.interventions_techniques.sort((a, b) => String(b.date_intervention || '').localeCompare(String(a.date_intervention || '')));
+        localStorage.setItem('ccmvr_interventions_techniques', JSON.stringify(this.state.interventions_techniques));
+
+        return { item: row, offlineQueued: !savedRemote };
+    },
+
+    async deleteInterventionTechnique(interventionId) {
+        let deletedRemote = false;
+        if (this.supabase && navigator.onLine && this.state.tech_tables_ready) {
+            try {
+                const { error } = await this.supabase.from('interventions_techniques').delete().eq('id', interventionId);
+                if (!error) deletedRemote = true;
+            } catch (_) {}
+        }
+        if (!deletedRemote) {
+            this.enqueueOfflineTechOp({
+                id: interventionId,
+                action: 'DELETE_INTERVENTION',
+                queued_at: new Date().toISOString()
+            });
+        }
+        this.state.interventions_techniques = (this.state.interventions_techniques || []).filter(x => x.id !== interventionId);
+        localStorage.setItem('ccmvr_interventions_techniques', JSON.stringify(this.state.interventions_techniques));
     }
 };

@@ -13,6 +13,7 @@ window.CCMVR.App = Object.assign(
     window.CCMVR.Modules.Cdg || {},
     window.CCMVR.Modules.Pole || {},
     window.CCMVR.Modules.Regie || {},
+    window.CCMVR.Modules.Technique || {},
     window.CCMVR.Modules.Asso || {},
     window.CCMVR.Modules.ModalsDossier || {},
     window.CCMVR.Modules.ModalsConvention || {},

@@ -101,6 +101,15 @@ window.CCMVR.CONFIG = {
             pole_code: 'BATIMENTS',
             badgeColor: 'bg-emerald-600 text-white'
         },
+        service_technique: {
+            id: 'service_technique',
+            email: 'technique@ccmvr.fr',
+            nom: 'Chef des Services Techniques',
+            titre: 'Pilotage Régie, Agents Techniques & Agenda Partagé',
+            role: 'service_technique',
+            pole_code: 'TECHNIQUE',
+            badgeColor: 'bg-amber-600 text-white'
+        },
         association: {
             id: 'association',
             email: '',
@@ -110,6 +119,24 @@ window.CCMVR.CONFIG = {
             badgeColor: 'bg-indigo-600 text-white'
         }
     },
+
+    // Les 14 communes membres de la Communauté de Communes Marches du Velay Rochebaron
+    COMMUNES_CCMVR: [
+        'Bas-en-Basset',
+        'Beauzac',
+        'Boisset',
+        'La Chapelle-d\'Aurec',
+        'Les Villettes',
+        'Malvalette',
+        'Monistrol-sur-Loire',
+        'Saint-André-de-Chalencon',
+        'Saint-Pal-de-Chalencon',
+        'Saint-Pal-de-Mons',
+        'Sainte-Sigolène',
+        'Solignac-sous-Roche',
+        'Tiranges',
+        'Valprivas'
+    ],
 
     // Paliers réglementaires de subvention
     PALIERS: [

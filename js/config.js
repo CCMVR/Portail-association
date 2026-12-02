@@ -11,7 +11,7 @@ window.CCMVR.CONFIG = {
     // Passer à false lors de la version finale pour masquer 100 % du bouton
     // « Checker une association » et retrouver l'application strictement à l'identique.
     // ==========================================================================
-    ENABLE_TEMP_PUBLIC_CHECK_ASSO: true,
+    ENABLE_TEMP_PUBLIC_CHECK_ASSO: false,
 
     SUPABASE_URL: 'https://fnudhgwtgqznstnmzdfp.supabase.co',
     SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZudWRoZ3d0Z3F6bnN0bm16ZGZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2ODY4NjUsImV4cCI6MjA5MjI2Mjg2NX0.KfZ0U0sM62bEoCLZVgETorMuHrlODXVjIyXg_ro1nAY',

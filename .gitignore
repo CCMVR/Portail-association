@@ -1,0 +1,25 @@
+# Dossiers et fichiers archivés (hors publication GitHub Pages)
+Archives/
+ARCHIVES_SUBVENTIONS/
+
+# Build & environnement Logiciel Desktop Windows
+desktop/build/
+desktop/dist/
+desktop/venv/
+desktop/.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.spec
+
+# Fichiers de synchronisation et verrous locaux
+.ccmvr-sync.lock
+.ccmvr-sync-manifest.json
+sync_config.json
+
+# Système & éditeurs
+.env
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*

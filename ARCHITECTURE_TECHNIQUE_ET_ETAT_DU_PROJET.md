@@ -1,0 +1,210 @@
+# Architecture Technique, État des Lieux & Guide de Continuité IA
+**Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
+**Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 2 décembre 2026 (v3.2 — Application à la racine, archivage dans `Archives/`, Checker désactivé)*
+
+---
+
+> [!IMPORTANT]
+> **Boussole pour Modèle IA :**  
+> Ce document constitue la source de vérité technique du projet. Consultez en priorité la **Section 2 (Index d'Intervention Rapide & Contraintes BDD)** avant toute modification du code afin de cibler directement le bon fichier modulaire et d'économiser des tokens.
+
+---
+
+## 1. Cartographie de l'Arborescence (Racine Unifiée)
+
+```text
+Portail-association/ (Racine du projet & du déploiement GitHub Pages)
+├── index.html                                   # Point d'entrée HTML5, layout responsive, modale universelle & print
+├── logo-collectivite.png                        # Logo officiel de la CCMVR
+├── schema_supabase.sql                          # DDL PostgreSQL 15+ complet (tables, clés étrangères CASCADE, RLS)
+├── README.md                                    # Présentation générale, accès et guide de déploiement
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique
+├── .gitignore                                   # Exclusion des archives locales (Archives/) et builds temporaires
+├── css/
+│   └── styles.css                               # Styles métier, codes couleurs formulaires et règles @page print A4
+├── docs/
+│   ├── charte_de_bonne_conduite.md              # Charte d'engagement réciproque collectivité / associations
+│   ├── modele_convention_cadre_ccmvr.md         # Tronc commun contractuel verrouillé (12 articles juridiques socles)
+│   └── sample_official_document.pdf             # Spécimen PDF officiel de référence
+├── scripts/
+│   └── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local des conventions PDF & purge sécurisée
+├── supabase/
+│   └── functions/
+│       ├── proxy-api-entreprise/index.ts        # Edge Function : relai serveur-à-serveur API Entreprise & PDF binaires
+│       └── send-email/index.ts                  # Edge Function : expédition e-mail transactionnel Brevo
+├── Archives/                                    # [Ignoré par Git] Présentations, anciens modèles PDF/Excel, audit Word & scripts scratch
+└── js/
+    ├── pdf-lib.min.js                           # Librairie PDF-Lib pour extraction/remplacement de la dernière page scannée
+    ├── config.js                                # Paramètres, clés, drapeau ENABLE_TEMP_PUBLIC_CHECK_ASSO (false), rôles, paliers, 12 articles
+    ├── api-entreprise-cache.js                  # Cache statique JSON des 14 associations
+    ├── official-sample-pdf.js                   # Fallback binaire PDF Base64 en exécution locale (file:///)
+    ├── finance-engine.js                        # Ratios financiers, barème de scoring, validation IBAN, API Gouv / INSEE
+    ├── doc-generator.js                         # Générateur HTML/A4 des conventions, avenants, feuille de clôture & Word
+    ├── store.js                                 # Store réactif, Auth, synchro Supabase, cumul 23k€, multi-signataires & CASCADE
+    ├── notification-service.js                  # Moteur d'e-mails transactionnels (via Edge Function send-email)
+    ├── app-core.js                              # Authentification, inscription SIRET certifiée, OTP, reset MDP, RBAC strict
+    ├── app-cdg.js                               # Cockpit Contrôle de Gestion 360°, registre filtrable, annuaire & habilitations
+    ├── app-pole.js                              # Instruction par Pôle (Sport, Culture, Tourisme, Enfance, Éco), commission, FAQ
+    ├── app-regie.js                             # Calendrier minibus, pointage agents techniques & locaux, états des lieux
+    ├── app-asso.js                              # Extranet association : multi-signataires, budget simplifié/PCG, mode nature
+    ├── modals-dossier.js                        # Modales d'instruction 360°, transitions workflow, double note & suivi signatures
+    ├── modals-convention.js                     # Modales de conventions, avenants, scan PDF-Lib dernière page & signature OTP
+    ├── modals-annuaire.js                       # Modales API Entreprise, lecteur PDF, checklist 10 pièces, édition CdG & CER
+    └── app.js                                   # Orchestrateur fusionnant tous les modules dans window.CCMVR.App
+```
+
+---
+
+## 2. Index d'Intervention Rapide pour Agent IA (Prompt Map & Contraintes BDD)
+
+### 2.1 Table de Routage par Fonctionnalité
+
+| Domaine / Besoin | Fichier cible (`js/`) | Fonctions principales à inspecter |
+| :--- | :--- | :--- |
+| **Inscription Association (SIRET unique & Lecture seule)** | `app-core.js` | `handleStartNewAssociationSignup`, `triggerSignupApiGouvLookup`, `handleSignupSubmit` |
+| **Réinitialisation Mot de Passe (Session active + OTP)** | `app-core.js` & `store.js` | `handleForgotPasswordModal`, `handleConfirmPasswordReset`, `store.resetAccountPassword` |
+| **Multi-Signataires Habilités (Persistance & Sélection)** | `app-asso.js` & `store.js` | `openAddSignataireModal`, `handleSaveSignataire`, `deleteSignataire`, `setDefaultSignataire`, `store.getSignatairesHabilites`, `store.saveSignatairesHabilites` |
+| **Budget Simplifié (< 23 k€) à Charge Unique** | `app-asso.js` | `renderAssoDemandeForm` (`simp-total-charges`), `recalcLiveFormRatios` |
+| **Budget PCG Asso ($\ge$ 23 k€) & Solde en Direct** | `app-asso.js` | `computePcgEquilibre`, `box-pcg-equilibre-budget`, `recalcLiveFormRatios` |
+| **Concours en Nature Exclusif & Dispense Budgétaire** | `app-asso.js` | `nat-cat-choice` (radio buttons), `budget-mode-nature`, `goToDemandeStep` |
+| **Conditionnement & Invisibilité de l'Accès Minibus** | `app-core.js` | `getTabsForCurrentRole` (`hasSignedMb`), `switchTab('asso_minibus')` |
+| **Sauvegarde Brouillon & Transmission Définitive** | `app-asso.js` & `store.js` | `handleSaveDraftDemande`, `resumeDraftDemande`, `handleSubmitGrantApplication`, `store.submitGrantApplication` |
+| **Suivi Scindé des Conventions Actives (2/2) & Dossiers** | `app-asso.js` | `renderAssoConventions` (sections distinctes conventions exécutoires vs instruction) |
+| **Règle du seuil cumulé annuel de 23 000 €** | `store.js` | `getCumulAnnuelStructure`, `isDossierSoumisCdg` |
+| **Instruction 360°, Double Note & Avancement Signatures** | `modals-dossier.js` | `openDossierModal`, `openWorkflowStepTransitionModal`, `executeWorkflowStepTransition` |
+| **Badges de Suivi Juridique (0/2, 1/2, 2/2)** | `modals-annuaire.js` & `app-cdg.js` | `getWorkflowBadge`, `renderCdgRegistre` |
+| **Registre Général & Filtre Minibus / Nature** | `app-cdg.js` | `renderCdgRegistre`, `setRegistreFilter('convType', 'MINIBUS')` |
+| **Création / Édition d'Avenants (`#HEX-AV1`)** | `modals-convention.js` & `store.js` | `openCreateAvenantModal`, `handleSaveAvenant`, `handleVisaCdgAvenant`, `store.createAvenant` |
+| **Aperçu Convention, Scan Présidente & Découpe `pdf-lib`** | `modals-convention.js` | `openConventionPreviewModal`, `handleUploadSignedConventionScan`, `handleTransmettreConventionAsso` |
+| **Génération HTML/PDF Convention, Avenant & Pied de page** | `doc-generator.js` | `buildFullConventionHTML`, `buildAvenantHTML`, `wrapOfficialDocumentHTML` |
+| **Rectification exceptionnelle d'une association par le CdG** | `modals-annuaire.js` & `app-cdg.js` | `openEditStructureModal`, `handleSaveStructureEdit`, `renderAssociationsRegistrySpreadsheet` |
+| **Cockpit CDG Habilitations Express (Minibus, Tarifs, Visas)** | `app-cdg.js` & `store.js` | `renderCdgRolesAdmin`, `handleSaveUserProfile`, `store.updateProfileRole` |
+| **Suppressions définitives en cascade (BDD + LocalStorage)** | `store.js` | `deleteDossierAndRelatedData`, `deleteConvention`, `deleteStructureAndRelatedData` |
+| **Paramètres généraux, Rôles, 12 Articles, Modèles Avenant** | `config.js` | `window.CCMVR.CONFIG` |
+| **Grilles d'Évaluation & Bouton Nouveau Dispositif** | `app-pole.js` | `renderPoleCriteresConfig`, `openEditCritereModal`, `handleSaveCritere` |
+| **Moteur d'Évaluation Dynamique des Grilles** | `finance-engine.js` | `evaluateGrilleSport`, `evaluatePoleDossier` |
+| **Expédition E-mail Transactionnel Certifié (DKIM/DMARC)** | `notification-service.js` & `send-email/index.ts` | `sendAccountVerificationOtp`, `sendEmail` |
+| **Checklist & Pièces Officielles (« Dites-le-nous une fois »)** | `modals-annuaire.js` & `finance-engine.js` | `openLeCompteAssoChecklistModal`, `getLeCompteAssoChecklist`, `openDocumentPreviewModal` |
+| **Feedback Visuel Formulaires (Vert/Jaune/Rouge)** | `app-asso.js` & `app-core.js` | `applyFormVisualFeedback`, `recalcLiveFormRatios` |
+| **Synchronisation Supabase des Socles & Tronc Commun** | `store.js` & `app-cdg.js` | `saveSocleCommunArticles`, `resetSocleCommunArticles`, `conventions_socles` |
+| **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
+| **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso.js` & `store.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
+| **Module Provisoire « Checker une association » (Désactivé)** | `config.js`, `app-core.js`, `finance-engine.js` & `modals-annuaire.js` | `ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` |
+
+### 2.2 Contraintes Strictes de la Base PostgreSQL Supabase
+
+1. **`public.dossiers_subventions`** :
+   - Colonnes physiques : `id`, `code_hex`, `structure_id`, `pole_id`, `annee`, `intitule_projet`, `montant_demande`, `montant_propose_pole`, `montant_vote`, `statut_workflow`, `motif_incomplet`, `notes_internes_pole`, `notes_internes_cdg`, `date_depot`, `date_visa_cdg`, `date_vote_conseil`.
+   - Les champs étendus (`description_projet`, `commentaire_association`, `nature_demande`, `nature_categories`, `montant_valorisation_nature`, `statut_nature`, `budget_type_choice`) sont **sérialisés en JSON dans `notes_internes_pole`** lors de l'écriture et désérialisés automatiquement dans `fetchAllFromSupabase()`.
+2. **`public.conventions`** :
+   - Colonnes physiques : `id`, `code_hex`, `structure_id`, `dossier_id`, `pole_id`, `type_convention`, `date_debut`, `date_fin`, `duree_mois`, `statut_signature`, `date_signature_asso`, `date_signature_ccmvr`, `nom_fichier_docx`, `nom_fichier_pdf`.
+   - Lors de la création (`ensureConventionForVotedDossier` ou `createOrUpdateCustomConvention`), `date_signature_asso: null` et `date_signature_ccmvr: null` doivent être explicitement définis afin d'éviter tout horodatage automatique indu par Postgres.
+   - Les avenants sont identifiés par `type_convention = 'AVENANT'` et `code_hex LIKE '<HEX_PARENT>-AV%'`, et leurs métadonnées riches (`articles`, `montant_delta`, `soumis_visa_cdg`, `transmis_asso`) sont stockées en JSON dans `nom_fichier_docx` et `conventions_custom_meta`.
+3. **`public.prestations_nature_consommees`** :
+   - Rattachée uniquement à `structure_id` et `type_prestation_id` (pas de colonne `dossier_id`).
+4. **Synchronisation `localStorage` et Intégrité Réseau** :
+   - En cas d'indisponibilité du réseau ou de latence Supabase, le store local (`store.js`) assure le fallback transparent sans blocage de l'interface utilisateur. Toute suppression en cascade purge à la fois Supabase et les clés locales (`ccmvr_custom_*`, `ccmvr_scan_*`, `ccmvr_governance_*`).
+
+---
+
+## 3. Circuit de Décision, Cumul Annuel 23 000 € & Cycle de Vie des Conventions
+
+### 3.1 Règle du Seuil Légal de 23 000 € (Cumul Annuel par Exercice Civil)
+Le seuil de 23 000 € (Décret n° 2001-495) s'apprécie **en cumul annuel sur l'exercice civil** pour une même structure (`store.getCumulAnnuelStructure(structureId, annee)`), et les compteurs sont remis à zéro l'année suivante :
+* Si une association sollicite 20 000 € en fonctionnement (cumul = 20 000 € < 23 000 € $\rightarrow$ circuit allégé Pôle Métier uniquement). Si elle dépose ensuite la même année une demande de 5 000 € pour un projet (ou un avenant de +5 000 €), son cumul annuel passe à **25 000 € ($\ge 23\,000\text{ €}$)** : cette seconde demande (ou cet avenant) déclenche automatiquement le **circuit renforcé avec 1re validation obligatoire par le Contrôle de Gestion (CdG)**.
+
+### 3.2 Schéma Complet du Workflow
+
+```mermaid
+flowchart TD
+    Brouillon["0. Enregistrement en Brouillon (Statut BROUILLON)\n(Strictement masqué aux services instructeurs)"] -.-> Depot["1. Validation Définitive par l'Association\n('Valider et transmettre définitivement' -> Statut DEPOSE)"]
+    
+    Depot --> TypeDemande{"Nature de la demande ?"}
+    
+    TypeDemande -->|"Concours en Nature Exclusif\n(Minibus / Locaux / Matériel / Personnel)"| NatFlow["Dispense de budget financier asso\nValorisation en coût complet par la Régie CCMVR"]
+    TypeDemande -->|"Subvention Financière\n(Numéraire ou Mixte)"| FinFlow["Saisie Budget\n(< 23k€ : Charges unifiées / >= 23k€ : PCG avec solde)"]
+    
+    NatFlow --> B
+    FinFlow --> B
+    
+    B{"Cumul annuel de l'association\n(demande incluse) >= 23 000 € ?"}
+    
+    B -->|"< 23 000 € (Circuit allégé)"| C["2. Instruction & Validation Pôle Métier\n(AVIS_POLE_FAVORABLE)\nMontant diminué masqué à l'asso"]
+    
+    B -->|">= 23 000 € (Circuit renforcé)"| D["2a. 1re Validation : Audit 360° Contrôle de Gestion\n(Visa préalable CdG -> VISE_CDG)"]
+    D -->|"Réserves ou Incomplet"| D_RET["Dossier Incomplet / Message public à l'association"]
+    D_RET --> D
+    D -->|"Visa CdG accordé"| E["2b. 2e Validation : Instruction Pôle Métier\n(AVIS_POLE_FAVORABLE)"]
+    
+    C --> F["3. Validation en Commission Thématique\n(VALIDE_COMMISSION)"]
+    E --> F
+    
+    F --> G["4. Vote du Conseil Communautaire\n(VOTE_CONSEIL - Révélation du montant voté)"]
+    G --> H["5. Convention en cours d'édition par le Pôle\n(Badge: '⏳ 0/2 En attente de signature')"]
+    H --> I["6. Signature de Madame la Présidente CCMVR\n(Scan p.5/5 ou émargement -> Badge: '✍️ 1/2 Signé Présidente')"]
+    I --> J["7. Transmission & Déblocage Association\n(Badge: '✍️ Convention à signer' avec aperçu scan Présidente)"]
+    J --> K["8. Signature Électronique Association (OTP eIDAS)\n(Choix du signataire habilité -> Statut: '🟢 2/2 Validé & Exécutoire')"]
+    K --> L["9. Exécution & Déblocage Automatique :\n- Convention classée dans 'Mes Conventions Actives'\n- Déverrouillage de l'onglet 'Réserver Minibus' si convention Minibus validée 2/2"]
+```
+
+---
+
+## 4. Matrice des Rôles & Gestion Multi-Comptes (RBAC)
+
+L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la table `public.profiles` (sans limite de comptes par service) :
+
+| Compte E-mail / Profil | Rôle (`role`) | Code Pôle (`pole_code`) | Périmètre & Droits |
+| :--- | :--- | :--- | :--- |
+| `controle@ccmvr.fr` *(ou DGS)* | `admin` | `CDG` | **Supervision Totale 360° :** 1re validation obligatoire des dossiers/avenants $\ge 23\,000\text{ €}$ (cumul annuel), registre filtrable (dont Minibus), administration des rôles et habilitations express, verrouillage des socles juridiques, purge administrative sécurisée. |
+| `sport@ccmvr.fr` | `pole_metier` | `SPORT` | Instruction clubs sportifs, barème Sport, Annexe 1 Sport, transmission manuelle des conventions signées, création de nouveaux dispositifs. |
+| `culture@ccmvr.fr` | `pole_metier` | `CULTURE` | Instruction associations culturelles, écoles de musique, harmonies, Annexe 1 Culture. |
+| `tourisme@ccmvr.fr` | `pole_metier` | `TOURISME` | Instruction offices de tourisme et patrimoine, Annexe 1 Tourisme. |
+| `enfance@ccmvr.fr` | `pole_metier` | `ENFANCE` | Instruction petite enfance, crèches, centres de loisirs, AJC / Familles Rurales. |
+| `economie@ccmvr.fr` | `pole_metier` | `ECONOMIE` | Instruction unions commerciales, artisanat, tiers-lieux. |
+| `accueil@ccmvr.fr` | `pole_accueil` | `ACCUEIL` | Gestion du calendrier minibus, états des lieux contradictoires (départ/retour) et valorisation kilométrique. |
+| `batiments@ccmvr.fr` | `pole_batiments` | `BATIMENTS` | Pointage des heures d'agents techniques et valorisation des salles/locaux. |
+| `contact@usmfoot.fr` | `association` | `null` | Extranet isolé : fiche légale certifiée, multi-signataires avec persistance, brouillons, budget unifié/PCG, dispense nature, conventions actives 2/2 distinctes, accès minibus conditionné. |
+
+---
+
+## 5. Synthèse des Fonctionnalités Clés en Production
+
+1. **Inscription Associative par SIRET Unique & Données Certifiées :**
+   - Saisie du seul numéro SIRET/SIREN $\rightarrow$ récupération automatique via l'API Recherche d'Entreprises (INSEE / RNA). Verrouillage strict en lecture seule (`readonly` 🔒).
+2. **Gestion Multi-Signataires Résiliente :**
+   - Déclaration de plusieurs personnes habilitées à signer (Président, Trésorier, Secrétaire, mandataire d'AG).
+   - Préservation garantie lors des sauvegardes de profil et sélection nominative pour le CER et l'émargement de convention.
+3. **Budget Simplifié (< 23 000 €) à Charges Unifiées :**
+   - Remplacement de la scission artificielle charges directes / autres charges par un champ unique *« Total Dépenses / Charges Prévisionnelles (€) »*, conservant le calcul d'équilibre automatique avec les recettes prévisionnelles.
+4. **Budget PCG Asso ($\ge$ 23 000 €) avec Calcul et Solde en Direct :**
+   - Prise en compte dynamique des 16 comptes PCG avec totalisation continue des Charges (Classe 6) et Produits (Classe 7) et bandeau réactif d'équilibre.
+5. **Concours en Nature Exclusif & Dispense Budgétaire :**
+   - Sélection mutuellement exclusive par boutons radio (Minibus, Salles, Matériel, Personnel).
+   - Masquage des tableaux financiers à l'Étape 2 : information claire que la valorisation financière est opérée en coût complet par la Régie CCMVR.
+6. **Invisibilité Stricte du Module Minibus pour les Associations Non Habilitées :**
+   - L'onglet *« Réserver Minibus & Aides en Nature »* est totalement invisible tant qu'une convention de concours en nature Minibus n'est pas validée et signée 2/2 (aucun cadenas ni élément grisé).
+7. **Scission du Suivi des Conventions Côté Association :**
+   - Séparation franche entre *Mes Conventions Actives & Signées (2/2 Exécutoires)* en tête de page et *Demandes en Cours d'Instruction & Signatures en Attente*.
+8. **Visibilité et Traçabilité Complète des Signatures (0/2, 1/2, 2/2) :**
+   - Badges explicites dans les listes et le registre CDG/Pôles (`🟢 2/2 Validé & Exécutoire`, `✍️ 1/2 Signé Asso`, `✍️ 1/2 Signé Présidente`, `⏳ 0/2 En attente de signature`).
+   - Bloc d'horodatage et noms des signataires dans le détail du dossier.
+9. **Filtre Dédié Minibus dans le Registre Général :**
+   - Bouton de filtrage rapide *« 🚐 Minibus & Nature »* permettant un accès instantané aux conventions de mise à disposition.
+10. **Cockpit CDG d'Administration des Droits & Habilitations Express :**
+    - Gestion en un clic des rôles et des habilitations ciblées (Saisie directe Minibus, Tarifs millésimés, Visas réglementaires).
+11. **Organigramme Décisionnel Visuel Minimaliste (Mémo FAQ) :**
+    - Schéma synthétique fléché du circuit de traitement (seuil 23 k€, commissions, votes, double signature) avec bascule instantanée vers la FAQ textuelle.
+12. **Module d'État des Lieux Contradictoire Dématérialisé (100% Textuel) :**
+    - Relevé départ/retour, contrôle de la caution, calcul kilométrique et valorisation financière sans aucune photo smartphone stockée.
+13. **Extraction Chirurgicale de Signature (`pdf-lib`) :**
+    - Remplacement de la dernière page scannée tout en conservant la netteté vectorielle des articles et en réduisant le stockage par 15.
+14. **Système Complet d'Avenants Numérotés (`#HEX-AV1`) :**
+    - Articles librement éditables et déclenchement automatique du visa CdG si franchissement du cumul annuel de 23 000 €.
+15. **Configurateur de Grille Sport Dynamique :**
+    - Grille officielle en 7 volets avec mode hybride Points / % direct / Forfaits €, 100% paramétrable depuis l'interface agent.
+16. **Script d'Archivage Serveur Local PowerShell Opérationnel :**
+    - Script `Archivage_Subventions_Serveur.ps1` téléchargeant effectivement les PDF signés sur disque et gérant la purge distante sécurisée.
+17. **Module Provisoire « Checker une association » :**
+    - Désactivé en production via `ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` dans `js/config.js`.

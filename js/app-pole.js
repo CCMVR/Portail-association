@@ -80,10 +80,10 @@ window.CCMVR.Modules.Pole = {
 
             return `
                 <tr class="${rowClass}">
-                    <td class="py-3.5 px-4 font-mono-code text-xs font-bold text-slate-900">#${d.code_hex}</td>
+                    <td class="py-3.5 px-4 font-mono-code text-xs font-bold text-slate-900">#${window.CCMVR.escapeHtml(d.code_hex)}</td>
                     <td class="py-3.5 px-4">
-                        <div class="font-bold text-slate-900 text-xs">${d.structure.nom_officiel || 'Association'}</div>
-                        <div class="text-[11px] text-slate-500">SIRET : ${d.structure.siret || '—'} • ${d.intitule_projet}</div>
+                        <div class="font-bold text-slate-900 text-xs">${window.CCMVR.escapeHtml(d.structure.nom_officiel || 'Association')}</div>
+                        <div class="text-[11px] text-slate-500">SIRET : ${window.CCMVR.escapeHtml(d.structure.siret || '—')} • ${window.CCMVR.escapeHtml(d.intitule_projet)}</div>
                     </td>
                     <td class="py-3.5 px-4">
                         <span class="px-2 py-0.5 rounded border text-[10px] font-semibold ${d.palier.color}">${d.palier.label}</span>
@@ -850,9 +850,9 @@ window.CCMVR.Modules.Pole = {
                     <div class="lg:col-span-2 space-y-4">
                         <div class="flex items-start justify-between gap-4">
                             <div>
-                                <div class="text-xs font-mono-code text-blue-400 font-bold">ACTE #${d.code_hex} • SIRET ${d.structure.siret || '—'}</div>
-                                <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mt-1">${d.structure.nom_officiel}</h2>
-                                <p class="text-sm text-slate-300 mt-1">${d.intitule_projet}</p>
+                                <div class="text-xs font-mono-code text-blue-400 font-bold">ACTE #${window.CCMVR.escapeHtml(d.code_hex)} • SIRET ${window.CCMVR.escapeHtml(d.structure.siret || '—')}</div>
+                                <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mt-1">${window.CCMVR.escapeHtml(d.structure.nom_officiel)}</h2>
+                                <p class="text-sm text-slate-300 mt-1">${window.CCMVR.escapeHtml(d.intitule_projet)}</p>
                             </div>
                             <span class="px-3 py-1 rounded-lg bg-white/10 text-white text-xs font-bold">${d.pole.libelle || 'Pôle'}</span>
                         </div>

@@ -9,7 +9,7 @@
 // 
 // DÉPLOIEMENT EN 2 COMMANDES CLI :
 // 1. Configuration du secret :
-//    supabase secrets set API_ENTREPRISE_TOKEN=3fbf31bf-0832-460a-8eeb-aac4f2a90c35
+//    supabase secrets set API_ENTREPRISE_TOKEN=<VOTRE_JETON_API_ENTREPRISE>
 // 2. Déploiement :
 //    supabase functions deploy proxy-api-entreprise --no-verify-jwt
 // ==============================================================================
@@ -30,7 +30,13 @@ serve(async (req) => {
 
   try {
     const url = new URL(req.url);
-    const token = Deno.env.get("API_ENTREPRISE_TOKEN") || "eyJhbGciOiJIUzI1NiJ9.eyJ1aWQiOiIzZmJmMzFiZi0wODMyLTQ2MGEtOGVlYi1hYWM0ZjJhOTBjMzUiLCJqdGkiOiIzZmJmMzFiZi0wODMyLTQ2MGEtOGVlYi1hYWM0ZjJhOTBjMzUiLCJzY29wZXMiOlsiYXNzb2NpYXRpb25zX2RqZXB2YSIsInVuaXRlc19sZWdhbGVzX2V0YWJsaXNzZW1lbnRzX2luc2VlIiwib3Blbl9kYXRhIl0sInN1YiI6IkNvbnRyw7RsZSBkZSBnZXN0aW9uIiwiZXh0cmFfaW5mbyI6e30sImlhdCI6MTcyNzM0NTE5NiwidmVyc2lvbiI6IjEuMCIsImV4cCI6MTgzNDEzNTE2MX0.e1Oo_SKTEMp0BajLZYaZFp5-lYu_C5zijTiS-6O_Kw8";
+    const token = Deno.env.get("API_ENTREPRISE_TOKEN");
+    if (!token) {
+      return new Response(
+        JSON.stringify({ error: "Configuration manquante : secret API_ENTREPRISE_TOKEN non défini sur Supabase." }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
     const ccmvrSiret = "20007342700011";
 
     // 2. Traitement d'un téléchargement de fichier PDF binaire (statuts, PV, comptes)

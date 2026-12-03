@@ -2,6 +2,9 @@
 Archives/
 ARCHIVES_SUBVENTIONS/
 
+# Document confidentiel de passation (contient les emplacements de mots de passe)
+DOSSIER_PASSATION*.docx
+
 # Build & environnement Logiciel Desktop Windows
 desktop/build/
 desktop/dist/

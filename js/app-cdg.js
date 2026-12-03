@@ -128,13 +128,13 @@ window.CCMVR.Modules.Cdg = {
 
             return `
                 <tr class="${rowClass}">
-                    <td class="py-3 px-4 font-mono-code text-xs font-bold text-slate-900">#${d.code_hex}</td>
+                    <td class="py-3 px-4 font-mono-code text-xs font-bold text-slate-900">#${window.CCMVR.escapeHtml(d.code_hex)}</td>
                     <td class="py-3 px-4">
                         <div class="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
-                            <span>${d.structure.nom_officiel || 'Association'}</span>
+                            <span>${window.CCMVR.escapeHtml(d.structure.nom_officiel || 'Association')}</span>
                             ${rowBadgeHint}
                         </div>
-                        <div class="text-[11px] text-slate-500 truncate max-w-[220px]">${d.intitule_projet}</div>
+                        <div class="text-[11px] text-slate-500 truncate max-w-[220px]">${window.CCMVR.escapeHtml(d.intitule_projet)}</div>
                     </td>
                     <td class="py-3 px-4">
                         <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">${d.pole.code || 'PÔLE'}</span>
@@ -869,8 +869,8 @@ window.CCMVR.Modules.Cdg = {
             return `
                 <tr class="border-b border-slate-100 hover:bg-slate-50 transition text-xs">
                     <td class="py-3 px-4">
-                        <div class="font-extrabold text-slate-900">${s.nom_officiel}</div>
-                        <div class="text-[11px] text-slate-500 font-mono-code">SIREN : ${siren} • ${s.ville || 'CCMVR'}</div>
+                        <div class="font-extrabold text-slate-900">${window.CCMVR.escapeHtml(s.nom_officiel)}</div>
+                        <div class="text-[11px] text-slate-500 font-mono-code">SIREN : ${window.CCMVR.escapeHtml(siren)} • ${window.CCMVR.escapeHtml(s.ville || 'CCMVR')}</div>
                     </td>
                     <td class="py-3 px-3 font-mono-code font-bold text-indigo-700 whitespace-nowrap">
                         <div>${s.rna || apiInfo.rna || '—'}</div>
@@ -935,9 +935,6 @@ window.CCMVR.Modules.Cdg = {
                     <div class="flex flex-wrap items-center gap-2 shrink-0">
                         <button onclick="CCMVR.App.exportAssociationsSpreadsheetCsv()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
                             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Exporter .CSV
-                        </button>
-                        <button onclick="CCMVR.App.handlePurgeAllTestData()" class="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition" title="Supprime toutes les associations de test et leurs dossiers pour repartir sur une application 100% vierge">
-                            <i data-lucide="trash-2" class="w-4 h-4"></i> Remise à zéro (Purge des tests)
                         </button>
                     </div>
                 </div>

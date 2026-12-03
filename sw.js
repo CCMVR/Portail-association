@@ -1,9 +1,9 @@
 // ==============================================================================
-// SERVICE WORKER PWA — PORTAIL CCMVR v4.0
+// SERVICE WORKER PWA — PORTAIL CCMVR v5.0
 // Assure l'installation sur Android/iOS et l'ouverture même hors connexion réseau
 // ==============================================================================
 
-const CACHE_NAME = 'ccmvr-portal-v4-2';
+const CACHE_NAME = 'ccmvr-portal-v5-0';
 const APP_SHELL_ASSETS = [
     './',
     './index.html',
@@ -14,8 +14,6 @@ const APP_SHELL_ASSETS = [
     './css/styles.css',
     './js/pdf-lib.min.js',
     './js/config.js',
-    './js/api-entreprise-cache.js',
-    './js/official-sample-pdf.js',
     './js/finance-engine.js',
     './js/doc-generator.js',
     './js/store.js',

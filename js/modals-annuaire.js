@@ -8,6 +8,20 @@ window.CCMVR.Modules = window.CCMVR.Modules || {};
 
 window.CCMVR.Modules.ModalsAnnuaire = {
 
+    async _resolveDocSignedUrl(doc) {
+        const rawUrl = doc?.url || '';
+        let storagePath = doc?.storagePath || doc?.storage_path || '';
+        if (!storagePath && typeof rawUrl === 'string' && rawUrl.includes('/justificatifs-subventions/')) {
+            const m = rawUrl.match(/\/justificatifs-subventions\/([^?]+)/);
+            if (m && m[1]) storagePath = decodeURIComponent(m[1]);
+        }
+        if (storagePath && window.CCMVR?.Store?.getSignedJustificatifUrl) {
+            const signed = await window.CCMVR.Store.getSignedJustificatifUrl(storagePath);
+            if (signed) return signed;
+        }
+        return rawUrl;
+    },
+
     openDocumentPreviewModal(doc) {
         if (!doc) return;
         if (typeof doc === 'string') {
@@ -31,7 +45,7 @@ window.CCMVR.Modules.ModalsAnnuaire = {
         const s = doc.structure
             || (store?.state?.structures || []).find(x => x.id === structKey || x.siret === structKey || x.id === store?.activeStructureId)
             || (isEphemeral ? {} : (store?.state?.structures?.[0] || {}));
-        const siren = (s.siren || (s.siret || '').replace(/\s+/g, '').slice(0, 9)) || (isEphemeral ? '' : '382774214');
+        const siren = (s.siren || (s.siret || '').replace(/\s+/g, '').slice(0, 9)) || '';
         const docId = doc.docId || doc.id || window.CCMVR.FinanceEngine?.detectDocIdFromTitle(title) || 'STATUTS';
         const extMatch = String(title).toLowerCase().match(/\.([a-z0-9]{2,5})$/);
         const fileExtLabel = extMatch ? extMatch[1].toUpperCase().slice(0, 4) : 'PDF';
@@ -103,10 +117,11 @@ window.CCMVR.Modules.ModalsAnnuaire = {
             if (!bodyEl) return;
 
             try {
+                const resolvedUrl = await this._resolveDocSignedUrl(doc);
                 const res = await window.CCMVR.FinanceEngine.fetchDocumentBlob({
                     ...doc,
                     title,
-                    url,
+                    url: resolvedUrl,
                     docId,
                     structKey,
                     structure: s,
@@ -396,8 +411,10 @@ window.CCMVR.Modules.ModalsAnnuaire = {
 
         try {
             this.toast('📥 Récupération sécurisée du document officiel...', 'info');
+            const resolvedUrl = await this._resolveDocSignedUrl(doc);
             const res = await window.CCMVR.FinanceEngine.fetchDocumentBlob({
                 ...doc,
+                url: resolvedUrl,
                 title,
                 docId,
                 structKey,

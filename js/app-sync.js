@@ -17,19 +17,27 @@ window.CCMVR.Modules.SyncDossier = {
 
     async renderCdgSyncDossier(container) {
         const esc = window.CCMVR.escapeHtml;
+        const store = window.CCMVR.Store;
+        const userRole = store.currentUser?.role || '';
+        const userPole = store.currentUser?.pole_code || '';
+        const scopeLabel = userRole === 'admin'
+            ? 'Contrôle de Gestion / Admin : tous les pôles et justificatifs'
+            : `Pôle ${userPole || 'Métier'} : dossiers et justificatifs du pôle uniquement`;
         const isDesktop = this._hasDesktopBridge();
         let cfg = {
             target_dir: '',
             layout_mode: this._webLayoutMode || 'ANNEE_POLE',
             auto_sync_enabled: true,
+            purge_storage_after_sync: true,
             interval_minutes: 5,
             last_sync_at: null,
             last_sync_summary: null
         };
-        let status = { is_syncing: false, last_error: null };
+        let status = { is_syncing: false, last_error: null, authenticated: false };
 
         if (isDesktop) {
             try {
+                if (store._syncDesktopBridgeAuth) store._syncDesktopBridgeAuth();
                 status = await window.pywebview.api.get_sync_status();
                 if (status && status.config) cfg = status.config;
             } catch (_) {}
@@ -50,6 +58,9 @@ window.CCMVR.Modules.SyncDossier = {
                         <p class="text-xs text-blue-100 mt-0.5">
                             Classement automatique des dossiers, conventions, attestations L. 2313-1 et interventions techniques. Vos fichiers personnels ajoutés à côté ne sont jamais supprimés.
                         </p>
+                        <div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/50 border border-white/15 text-[11px] font-bold text-emerald-200">
+                            <span>🔐 Périmètre actif : ${esc(scopeLabel)}</span>
+                        </div>
                     </div>
                     <div class="flex flex-wrap gap-2 shrink-0">
                         ${isDesktop ? `
@@ -115,17 +126,26 @@ window.CCMVR.Modules.SyncDossier = {
                         </div>
 
                         ${isDesktop ? `
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-                                <label class="flex items-center gap-2.5 font-bold text-slate-800 cursor-pointer">
-                                    <input type="checkbox" id="sync-auto-enabled" ${cfg.auto_sync_enabled ? 'checked' : ''} onchange="CCMVR.App.saveDesktopSyncPrefs()" class="rounded text-blue-600"/>
-                                    <span>Activer la synchronisation automatique en arrière-plan</span>
-                                </label>
-                                <div class="flex items-center gap-2">
-                                    <label class="font-bold text-slate-700">Fréquence :</label>
-                                    <select id="sync-interval-min" onchange="CCMVR.App.saveDesktopSyncPrefs()" class="input-clean w-auto py-1.5 font-bold">
-                                        ${[1, 2, 5, 10, 15, 30, 60].map(m => `<option value="${m}" ${Number(cfg.interval_minutes) === m ? 'selected' : ''}>Toutes les ${m} min</option>`).join('')}
-                                    </select>
+                            <div class="space-y-3 pt-3 border-t border-slate-100">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <label class="flex items-center gap-2.5 font-bold text-slate-800 cursor-pointer">
+                                        <input type="checkbox" id="sync-auto-enabled" ${cfg.auto_sync_enabled ? 'checked' : ''} onchange="CCMVR.App.saveDesktopSyncPrefs()" class="rounded text-blue-600"/>
+                                        <span>Activer la synchronisation automatique en arrière-plan</span>
+                                    </label>
+                                    <div class="flex items-center gap-2">
+                                        <label class="font-bold text-slate-700">Fréquence :</label>
+                                        <select id="sync-interval-min" onchange="CCMVR.App.saveDesktopSyncPrefs()" class="input-clean w-auto py-1.5 font-bold">
+                                            ${[1, 2, 5, 10, 15, 30, 60].map(m => `<option value="${m}" ${Number(cfg.interval_minutes) === m ? 'selected' : ''}>Toutes les ${m} min</option>`).join('')}
+                                        </select>
+                                    </div>
                                 </div>
+                                <label class="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer">
+                                    <input type="checkbox" id="sync-purge-storage" ${cfg.purge_storage_after_sync !== false ? 'checked' : ''} onchange="CCMVR.App.saveDesktopSyncPrefs()" class="rounded text-amber-600 mt-0.5"/>
+                                    <div>
+                                        <span class="font-extrabold text-amber-950 block">Relais cloud économe (recommandé)</span>
+                                        <span class="text-[11px] text-amber-900">Supprimer automatiquement les pièces justificatives de Supabase Storage dès qu'elles ont été copiées et vérifiées (SHA-256) dans votre dossier local/réseau.</span>
+                                    </div>
+                                </label>
                             </div>
                         ` : ''}
                     </div>
@@ -136,14 +156,14 @@ window.CCMVR.Modules.SyncDossier = {
                         <ul class="space-y-2 text-slate-600 leading-relaxed">
                             <li>🔒 <strong>Verrou partagé</strong> (<code>.ccmvr-sync.lock</code>) empêchant deux postes d'écrire simultanément sur le même dossier réseau.</li>
                             <li>🛡️ <strong>Respect des fichiers manuels :</strong> le manifeste (<code>.ccmvr-sync-manifest.json</code>) isole uniquement les fichiers générés ; vos documents ajoutés manuellement restent intacts.</li>
-                            <li>⚡ <strong>Écriture atomique SHA-256 :</strong> seuls les fichiers modifiés sont réécrits.</li>
+                            <li>⚡ <strong>Écriture atomique SHA-256 :</strong> seuls les fichiers modifiés sont réécrits, et les justificatifs archivés localement ne sont jamais effacés après purge du cloud.</li>
                         </ul>
 
                         ${summary ? `
                             <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
                                 <div class="font-extrabold text-emerald-900">✅ Dernière synchronisation</div>
                                 <div class="text-[11px] text-emerald-800">Date : <strong>${esc(summary.synced_at || cfg.last_sync_at || '')}</strong></div>
-                                <div class="text-[11px] text-emerald-800">Fichiers gérés : <strong>${summary.total_managed || 0}</strong> (${summary.written || 0} écrits, ${summary.skipped || 0} inchangés, ${summary.removed || 0} déplacés/nettoyés)</div>
+                                <div class="text-[11px] text-emerald-800">Fichiers gérés : <strong>${summary.total_managed || 0}</strong> (${summary.written || 0} écrits, ${summary.skipped || 0} inchangés, ${summary.removed || 0} nettoyés${summary.purged_from_cloud ? `, ${summary.purged_from_cloud} purgé(s) du cloud` : ''})</div>
                             </div>
                         ` : `
                             <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-500">
@@ -182,8 +202,13 @@ window.CCMVR.Modules.SyncDossier = {
     async saveDesktopSyncPrefs() {
         if (!this._hasDesktopBridge()) return;
         const auto = Boolean(document.getElementById('sync-auto-enabled')?.checked);
+        const purge = document.getElementById('sync-purge-storage')?.checked !== false;
         const interval = parseInt(document.getElementById('sync-interval-min')?.value || '5', 10) || 5;
-        await window.pywebview.api.save_sync_config({ auto_sync_enabled: auto, interval_minutes: interval });
+        await window.pywebview.api.save_sync_config({
+            auto_sync_enabled: auto,
+            purge_storage_after_sync: purge,
+            interval_minutes: interval
+        });
         this.toast('Préférences de synchronisation enregistrées.', 'success');
     },
 
@@ -192,9 +217,13 @@ window.CCMVR.Modules.SyncDossier = {
         this._syncUiBusy = true;
         this.renderMainView();
         try {
+            if (window.CCMVR?.Store?._syncDesktopBridgeAuth) {
+                await window.CCMVR.Store._syncDesktopBridgeAuth();
+            }
             const res = await window.pywebview.api.run_sync_now();
             if (res && res.status === 'ok') {
-                this.toast(`✅ Dossier synchronisé (${res.written} écrits, ${res.skipped} inchangés)`, 'success');
+                const cloudMsg = res.purged_from_cloud ? `, ${res.purged_from_cloud} purgé(s) du cloud` : '';
+                this.toast(`✅ Dossier synchronisé (${res.written} écrits, ${res.skipped} inchangés${cloudMsg})`, 'success');
             } else {
                 this.toast(res?.message || 'Erreur lors de la synchronisation.', 'warning');
             }

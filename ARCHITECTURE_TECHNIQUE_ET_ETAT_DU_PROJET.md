@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 2 décembre 2026 (v4.0 — Services Techniques Mobile/PWA, Agenda Partagé, Synchro Dossier Automatique & Logiciel Desktop Windows)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 3 décembre 2026 (v5.0 — Durcissement Production Public : RLS strict, Vue `v_dossiers_association`, Edge Function `manage-tech-agent`, Stockage privé & Relais Desktop SHA-256)*
 
 ---
 
@@ -19,12 +19,13 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── schema_supabase.sql                          # DDL PostgreSQL 15+ complet (tables, clés étrangères CASCADE, RLS)
+├── schema_supabase.sql                          # DDL PostgreSQL 15+ complet (tables, clés étrangères CASCADE, RLS strict)
 ├── supabase_migration_services_techniques.sql   # Migration SQL idempotente (agents_techniques, equipements_sites, interventions_techniques)
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v4.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v4.0)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v4.0)
-├── .gitignore                                   # Exclusion des archives locales (Archives/) et builds temporaires
+├── supabase_production_hardening.sql            # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v5.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v5.0)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v5.0)
+├── .gitignore                                   # Exclusion des archives (Archives/), builds (.exe) et DOSSIER_PASSATION*.docx
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -42,13 +43,12 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── supabase/
 │   └── functions/
 │       ├── proxy-api-entreprise/index.ts        # Edge Function : relai serveur-à-serveur API Entreprise & PDF binaires
-│       └── send-email/index.ts                  # Edge Function : expédition e-mail transactionnel Brevo
+│       ├── send-email-brevo/index.ts            # Edge Function : expédition e-mail transactionnel Brevo
+│       └── manage-tech-agent/index.ts           # Edge Function : gestion sécurisée des Agents Tech (Supabase Auth)
 ├── Archives/                                    # [Ignoré par Git] Présentations, anciens modèles PDF/Excel, audit Word & scripts scratch
 └── js/
     ├── pdf-lib.min.js                           # Librairie PDF-Lib pour extraction/remplacement de la dernière page scannée
-    ├── config.js                                # Paramètres, clés, 14 communes CCMVR, drapeau ENABLE_TEMP_PUBLIC_CHECK_ASSO (false)
-    ├── api-entreprise-cache.js                  # Cache statique JSON des 14 associations
-    ├── official-sample-pdf.js                   # Fallback binaire PDF Base64 en exécution locale (file:///)
+    ├── config.js                                # Paramètres, clés publiques, 14 communes CCMVR, rôles, seuils, 12 articles
     ├── finance-engine.js                        # Ratios financiers, barème de scoring, validation IBAN, API Gouv / INSEE
     ├── doc-generator.js                         # Générateur HTML/A4 des conventions, avenants, feuille de clôture & Word
     ├── store.js                                 # Store réactif, Auth persistante, file hors-ligne, CRUD Services Techniques
@@ -75,7 +75,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | Domaine / Besoin | Fichier cible (`js/`) | Fonctions principales à inspecter |
 | :--- | :--- | :--- |
 | **Inscription Association (SIRET unique & Lecture seule)** | `app-core.js` | `handleStartNewAssociationSignup`, `triggerSignupApiGouvLookup`, `handleSignupSubmit` |
-| **Réinitialisation Mot de Passe (Session active + OTP)** | `app-core.js` & `store.js` | `handleForgotPasswordModal`, `handleConfirmPasswordReset`, `store.resetAccountPassword` |
+| **Réinitialisation Mot de Passe (Lien Supabase Auth)** | `app-core.js` & `store.js` | `openForgotPasswordModal`, `openSetNewPasswordModal`, `store.requestPasswordReset`, `store.updateLoggedUserPassword` |
 | **Multi-Signataires Habilités (Persistance & Sélection)** | `app-asso.js` & `store.js` | `openAddSignataireModal`, `handleSaveSignataire`, `deleteSignataire`, `setDefaultSignataire`, `store.getSignatairesHabilites`, `store.saveSignatairesHabilites` |
 | **Budget Simplifié (< 23 k€) à Charge Unique** | `app-asso.js` | `renderAssoDemandeForm` (`simp-total-charges`), `recalcLiveFormRatios` |
 | **Budget PCG Asso ($\ge$ 23 k€) & Solde en Direct** | `app-asso.js` | `computePcgEquilibre`, `box-pcg-equilibre-budget`, `recalcLiveFormRatios` |
@@ -96,13 +96,13 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Paramètres généraux, Rôles, 12 Articles, Modèles Avenant** | `config.js` | `window.CCMVR.CONFIG` |
 | **Grilles d'Évaluation & Bouton Nouveau Dispositif** | `app-pole.js` | `renderPoleCriteresConfig`, `openEditCritereModal`, `handleSaveCritere` |
 | **Moteur d'Évaluation Dynamique des Grilles** | `finance-engine.js` | `evaluateGrilleSport`, `evaluatePoleDossier` |
-| **Expédition E-mail Transactionnel Certifié (DKIM/DMARC)** | `notification-service.js` & `send-email/index.ts` | `sendAccountVerificationOtp`, `sendEmail` |
-| **Checklist & Pièces Officielles (« Dites-le-nous une fois »)** | `modals-annuaire.js` & `finance-engine.js` | `openLeCompteAssoChecklistModal`, `getLeCompteAssoChecklist`, `openDocumentPreviewModal` |
+| **Expédition E-mail Transactionnel Certifié (DKIM/DMARC)** | `notification-service.js` & `send-email-brevo/index.ts` | `sendAccountVerificationOtp`, `sendEmail` |
+| **Checklist & Pièces Officielles (« Dites-le-nous une fois »)** | `modals-annuaire.js` & `finance-engine.js` | `openLeCompteAssoChecklistModal`, `getLeCompteAssoChecklist`, `openDocumentPreviewModal` (`_resolveDocSignedUrl`) |
 | **Feedback Visuel Formulaires (Vert/Jaune/Rouge)** | `app-asso.js` & `app-core.js` | `applyFormVisualFeedback`, `recalcLiveFormRatios` |
 | **Synchronisation Supabase des Socles & Tronc Commun** | `store.js` & `app-cdg.js` | `saveSocleCommunArticles`, `resetSocleCommunArticles`, `conventions_socles` |
 | **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
 | **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso.js` & `store.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
-| **Module Provisoire « Checker une association » (Désactivé)** | `config.js`, `app-core.js`, `finance-engine.js` & `modals-annuaire.js` | `ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` |
+| **Durcissement Sécurité RLS & Agents Tech (Edge Function)** | `supabase_production_hardening.sql`, `manage-tech-agent/index.ts`, `store.js` | `v_dossiers_association`, `ccmvr_guard_dossier_association_write`, `saveAgentTechnique`, `resetAgentTechniqueCode` |
 | **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store.js`, `app-core.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `loginTechAgent` |
 | **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
 | **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique.js`, `store.js` | `renderTechAdministration`, `saveAgentTechnique`, `saveEquipementSite`, `updateTarifHoraireTechnique` |
@@ -172,15 +172,17 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 
 | Compte E-mail / Profil | Rôle (`role`) | Code Pôle (`pole_code`) | Périmètre & Droits |
 | :--- | :--- | :--- | :--- |
-| `controle@ccmvr.fr` *(ou DGS)* | `admin` | `CDG` | **Supervision Totale 360° :** 1re validation obligatoire des dossiers/avenants $\ge 23\,000\text{ €}$ (cumul annuel), registre filtrable (dont Minibus), administration des rôles et habilitations express, verrouillage des socles juridiques, purge administrative sécurisée. |
-| `sport@ccmvr.fr` | `pole_metier` | `SPORT` | Instruction clubs sportifs, barème Sport, Annexe 1 Sport, transmission manuelle des conventions signées, création de nouveaux dispositifs. |
-| `culture@ccmvr.fr` | `pole_metier` | `CULTURE` | Instruction associations culturelles, écoles de musique, harmonies, Annexe 1 Culture. |
-| `tourisme@ccmvr.fr` | `pole_metier` | `TOURISME` | Instruction offices de tourisme et patrimoine, Annexe 1 Tourisme. |
-| `enfance@ccmvr.fr` | `pole_metier` | `ENFANCE` | Instruction petite enfance, crèches, centres de loisirs, AJC / Familles Rurales. |
-| `economie@ccmvr.fr` | `pole_metier` | `ECONOMIE` | Instruction unions commerciales, artisanat, tiers-lieux. |
+| `controle@ccmvr.fr` & `admin@ccmvr.fr` | `admin` | `CDG` | **Supervision Totale 360° :** 1re validation obligatoire des dossiers/avenants $\ge 23\,000\text{ €}$ (cumul annuel), registre filtrable (dont Minibus), administration des rôles et habilitations express, verrouillage des socles juridiques, synchro Desktop tous pôles. |
+| `sport@ccmvr.fr` | `pole_metier` | `SPORT` | Instruction clubs sportifs, barème Sport, Annexe 1 Sport, transmission manuelle des conventions signées, création de nouveaux dispositifs, synchro Pôle Sport. |
+| `culture@ccmvr.fr` | `pole_metier` | `CULTURE` | Instruction associations culturelles, écoles de musique, harmonies, Annexe 1 Culture, synchro Pôle Culture. |
+| `tourisme@ccmvr.fr` | `pole_metier` | `TOURISME` | Instruction offices de tourisme et patrimoine, Annexe 1 Tourisme, synchro Pôle Tourisme. |
+| `enfance@ccmvr.fr` | `pole_metier` | `ENFANCE` | Instruction petite enfance, crèches, centres de loisirs, AJC / Familles Rurales, synchro Pôle Enfance. |
+| `economie@ccmvr.fr` | `pole_metier` | `ECONOMIE` | Instruction unions commerciales, artisanat, tiers-lieux, synchro Pôle Économie. |
 | `accueil@ccmvr.fr` | `pole_accueil` | `ACCUEIL` | Gestion du calendrier minibus, états des lieux contradictoires (départ/retour) et valorisation kilométrique. |
-| `batiments@ccmvr.fr` | `pole_batiments` | `BATIMENTS` | Pointage des heures d'agents techniques et valorisation des salles/locaux. |
-| `contact@usmfoot.fr` | `association` | `null` | Extranet isolé : fiche légale certifiée, multi-signataires avec persistance, brouillons, budget unifié/PCG, dispense nature, conventions actives 2/2 distinctes, accès minibus conditionné. |
+| `batiments@ccmvr.fr` | `pole_batiments` | `BATIMENTS` | Pointage des heures d'agents techniques, valorisation des salles/locaux, gestion équipe & tarif technique. |
+| `technique@ccmvr.fr` | `service_technique` | `TECHNIQUE` | Chef des Services Techniques : agenda partagé, création/réinitialisation codes agents, pilotage interventions. |
+| `<identifiant>@tech.ccmvr.local` | `agent_technique` | `TECHNIQUE` | Agent technique terrain (PWA mobile, connexion identifiant + code ≥ 6 car. via `manage-tech-agent`, file hors-ligne). |
+| Comptes associations externes | `association` | `null` | Extranet isolé (`v_dossiers_association`) : fiche légale certifiée, multi-signataires avec persistance, brouillons, budget unifié/PCG, dispense nature, conventions actives 2/2 distinctes, accès minibus conditionné. |
 
 ---
 
@@ -221,5 +223,5 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - Grille officielle en 7 volets avec mode hybride Points / % direct / Forfaits €, 100% paramétrable depuis l'interface agent.
 16. **Script d'Archivage Serveur Local PowerShell Opérationnel :**
     - Script `Archivage_Subventions_Serveur.ps1` téléchargeant effectivement les PDF signés sur disque et gérant la purge distante sécurisée.
-17. **Module Provisoire « Checker une association » :**
-    - Désactivé en production via `ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` dans `js/config.js`.
+17. **Durcissement Sécurité Production Publique (v5.0) :**
+    - Suppression des caches de démo, mots de passe codés en dur et du module provisoire ; Auth Supabase intégrale (`resetPasswordForEmail`, double Admin `controle@ccmvr.fr` & `admin@ccmvr.fr`), Edge Function `manage-tech-agent`, RLS strict + vue `v_dossiers_association`, bucket Storage privé avec relais & purge SHA-256 Desktop, modale Mentions légales/RGPD (`contact@marchesduvelayrochebaron.fr`) et dossier de passation Word (`DOSSIER_PASSATION_ET_EXPLOITATION_PORTAIL_CCMVR.docx`).

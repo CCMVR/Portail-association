@@ -1384,15 +1384,15 @@ window.CCMVR.Modules.Technique = {
                     ${a.est_chef ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold">Chef</span>' : ''}
                 </td>
                 <td class="py-2.5 px-3 text-xs font-mono-code font-bold text-blue-700">${esc(a.identifiant)}</td>
-                <td class="py-2.5 px-3 text-xs font-mono-code text-slate-600">${esc(a.code_acces)}</td>
                 <td class="py-2.5 px-3 text-xs text-slate-600">${esc(a.specialite || 'Polyvalent')}</td>
                 <td class="py-2.5 px-3 text-center">
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${a.actif !== false ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}">
                         ${a.actif !== false ? 'Actif' : 'Désactivé'}
                     </span>
                 </td>
-                <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                    <button type="button" onclick="CCMVR.App.copyAgentCredentials('${esc(a.identifiant)}', '${esc(a.code_acces)}')" class="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded text-[11px] font-bold" title="Copier les accès">📋</button>
+                <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                    <button type="button" onclick="CCMVR.App.openResetAgentCodeModal('${esc(a.id)}')" class="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded text-[11px] font-bold" title="Définir / Réinitialiser le code d'accès">🔑 Code</button>
+                    <button type="button" onclick="CCMVR.App.copyAgentCredentials('${esc(a.identifiant)}')" class="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded text-[11px] font-bold" title="Copier le lien et l'identifiant">📋</button>
                     <button type="button" onclick="CCMVR.App.toggleAgentActif('${esc(a.id)}')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-bold">${a.actif !== false ? 'Désactiver' : 'Réactiver'}</button>
                     <button type="button" onclick="CCMVR.App.handleDeleteAgent('${esc(a.id)}')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-[11px] font-bold">🗑️</button>
                 </td>
@@ -1437,7 +1437,7 @@ window.CCMVR.Modules.Technique = {
                     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                         <div class="card-minimal card-accent-emerald p-5 space-y-3">
                             <h3 class="text-sm font-black text-slate-900">+ Ajouter un Agent Technique</h3>
-                            <p class="text-[11px] text-slate-500">Sans adresse e-mail requise : l'agent se connecte sur son téléphone avec son identifiant et son code d'accès.</p>
+                            <p class="text-[11px] text-slate-500">Sans adresse e-mail requise : le responsable attribue un identifiant et un code d'accès (6 caractères minimum, chiffré côté serveur) pour la connexion mobile.</p>
                             <form onsubmit="CCMVR.App.handleSaveAgentTechnique(event)" class="space-y-3 text-xs">
                                 <div class="grid grid-cols-2 gap-2">
                                     <div>
@@ -1455,8 +1455,8 @@ window.CCMVR.Modules.Technique = {
                                         <input type="text" id="ag-identifiant" required placeholder="j.dupont" class="input-clean font-mono-code font-bold" />
                                     </div>
                                     <div>
-                                        <label class="block font-bold text-slate-700 mb-1">Code d'accès *</label>
-                                        <input type="text" id="ag-code" required value="1234" placeholder="Ex: 4312" class="input-clean font-mono-code font-bold" />
+                                        <label class="block font-bold text-slate-700 mb-1">Code d'accès * (6 car. min.)</label>
+                                        <input type="text" id="ag-code" required minlength="6" placeholder="Ex: 482910" class="input-clean font-mono-code font-bold" />
                                     </div>
                                 </div>
                                 <div>
@@ -1483,14 +1483,13 @@ window.CCMVR.Modules.Technique = {
                                         <tr class="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase bg-slate-50/40">
                                             <th class="py-2.5 px-3">Agent</th>
                                             <th class="py-2.5 px-3">Identifiant</th>
-                                            <th class="py-2.5 px-3">Code</th>
                                             <th class="py-2.5 px-3">Spécialité</th>
                                             <th class="py-2.5 px-3 text-center">Statut</th>
                                             <th class="py-2.5 px-3 text-right">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        ${agentsRows || '<tr><td colspan="6" class="py-6 text-center text-xs text-slate-400">Aucun agent enregistré. Ajoutez le premier agent à gauche.</td></tr>'}
+                                        ${agentsRows || '<tr><td colspan="5" class="py-6 text-center text-xs text-slate-400">Aucun agent enregistré. Ajoutez le premier agent à gauche.</td></tr>'}
                                     </tbody>
                                 </table>
                             </div>
@@ -1586,43 +1585,105 @@ window.CCMVR.Modules.Technique = {
         const specialite = document.getElementById('ag-spec')?.value.trim();
         const est_chef = Boolean(document.getElementById('ag-chef')?.checked);
 
+        if (!code_acces || code_acces.length < 6) {
+            this.toast('Le code d\'accès doit contenir au moins 6 caractères.', 'error');
+            return;
+        }
+
         try {
             const saved = await window.CCMVR.Store.saveAgentTechnique({ prenom, nom, identifiant, code_acces, specialite, est_chef });
             this.renderMainView();
-            if (saved._syncedToSupabase) {
-                this.toast(`Agent ${prenom} ${nom} enregistré dans Supabase (identifiant : ${saved.identifiant}) !`, 'success');
-            } else {
-                this.toast(`Agent créé en local uniquement (non envoyé à Supabase : ${saved._supabaseError || 'erreur inconnue'})`, 'warning');
-            }
+            this.toast(`Agent ${prenom} ${nom} créé dans Supabase Auth (identifiant : ${saved.identifiant}). Pensez à lui communiquer son code.`, 'success');
         } catch (err) {
             this.toast('Erreur : ' + err.message, 'error');
         }
     },
 
-    copyAgentCredentials(identifiant, code) {
-        const txt = `Portail CCMVR (https://ccmvr.github.io/Portail-association/)\nIdentifiant Agent : ${identifiant}\nCode d'accès : ${code}`;
+    copyAgentCredentials(identifiant) {
+        const txt = `Portail CCMVR (https://ccmvr.github.io/Portail-association/)\nOnglet : Agent Technique (Mobile)\nIdentifiant Agent : ${identifiant}\n(Code personnel communiqué par le responsable)`;
         if (navigator.clipboard) {
             navigator.clipboard.writeText(txt).then(() => {
-                this.toast(`Accès copiés pour ${identifiant} !`, 'info');
+                this.toast(`Identifiant ${identifiant} et lien du portail copiés !`, 'info');
             }).catch(() => {});
         } else {
-            prompt('Copiez les identifiants ci-dessous :', txt);
+            prompt('Copiez les informations ci-dessous :', txt);
+        }
+    },
+
+    openResetAgentCodeModal(agentId) {
+        const ag = (window.CCMVR.Store.state.agents_techniques || []).find(a => a.id === agentId);
+        if (!ag) return;
+        const modal = document.getElementById('universal-modal');
+        const content = document.getElementById('universal-modal-content');
+        if (!modal || !content) return;
+        const esc = window.CCMVR.escapeHtml;
+
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden my-8 animate-scale-in';
+        content.innerHTML = `
+            <div class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+                <div>
+                    <h3 id="universal-modal-title" class="font-black text-base text-white">🔑 Nouveau code d'accès Agent</h3>
+                    <p class="text-[11px] text-slate-300">${esc(ag.prenom)} ${esc(ag.nom)} (${esc(ag.identifiant)})</p>
+                </div>
+                <button type="button" onclick="CCMVR.App.closeModal()" class="text-slate-300 hover:text-white font-bold">✕</button>
+            </div>
+            <form onsubmit="CCMVR.App.handleResetAgentCodeSubmit(event)" class="p-6 space-y-4 text-xs">
+                <input type="hidden" id="reset-ag-id" value="${esc(ag.id)}" />
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                    Pour des raisons de sécurité, les codes ne sont jamais affichés ni stockés en clair. Saisissez un nouveau code (6 caractères min.) à communiquer à l'agent.
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Nouveau code d'accès * (6 car. min.)</label>
+                    <input type="text" id="reset-ag-code" required minlength="6" placeholder="Ex: 482910" class="input-clean font-mono-code font-bold text-base tracking-wider" />
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="CCMVR.App.closeModal()" class="px-4 py-2 border border-slate-300 rounded-xl font-bold text-slate-700">Annuler</button>
+                    <button type="submit" class="px-5 py-2 btn-accent rounded-xl font-extrabold">Enregistrer le code</button>
+                </div>
+            </form>
+        `;
+        modal.classList.remove('hidden');
+        modal.setAttribute('aria-hidden', 'false');
+    },
+
+    async handleResetAgentCodeSubmit(e) {
+        e.preventDefault();
+        const agentId = document.getElementById('reset-ag-id')?.value;
+        const newCode = document.getElementById('reset-ag-code')?.value.trim();
+        if (!agentId || !newCode || newCode.length < 6) {
+            this.toast('Le code d\'accès doit comporter au moins 6 caractères.', 'error');
+            return;
+        }
+        try {
+            await window.CCMVR.Store.resetAgentTechniqueCode(agentId, newCode);
+            this.closeModal();
+            this.toast('Nouveau code d\'accès enregistré dans Supabase Auth.', 'success');
+        } catch (err) {
+            this.toast('Erreur : ' + err.message, 'error');
         }
     },
 
     async toggleAgentActif(agentId) {
         const ag = (window.CCMVR.Store.state.agents_techniques || []).find(a => a.id === agentId);
         if (!ag) return;
-        await window.CCMVR.Store.saveAgentTechnique({ ...ag, actif: ag.actif === false });
-        this.renderMainView();
-        this.toast('Statut de l\'agent mis à jour.', 'info');
+        try {
+            await window.CCMVR.Store.toggleAgentTechniqueActif(agentId, ag.actif === false);
+            this.renderMainView();
+            this.toast('Statut de l\'agent mis à jour.', 'info');
+        } catch (err) {
+            this.toast('Erreur : ' + err.message, 'error');
+        }
     },
 
     async handleDeleteAgent(agentId) {
-        if (!confirm('Supprimer définitivement cet agent technique ?')) return;
-        await window.CCMVR.Store.deleteAgentTechnique(agentId);
-        this.renderMainView();
-        this.toast('Agent supprimé.', 'info');
+        if (!confirm('Supprimer définitivement cet agent technique et son accès associé ?')) return;
+        try {
+            await window.CCMVR.Store.deleteAgentTechnique(agentId);
+            this.renderMainView();
+            this.toast('Agent supprimé.', 'info');
+        } catch (err) {
+            this.toast('Erreur : ' + err.message, 'error');
+        }
     },
 
     async handleSaveEquipementForm(e) {

@@ -91,8 +91,12 @@
                     <img src="logo-collectivite.png" alt="CCMVR" class="h-7 w-auto object-contain" onerror="this.style.display='none'" />
                     <span class="font-bold text-slate-700">Communauté de Communes Marches du Velay Rochebaron</span>
                 </div>
-                <div class="text-slate-400">
-                    Portail de Gestion des Subventions et Conventions Associatives
+                <div class="flex flex-wrap items-center gap-3 text-slate-400">
+                    <span>Portail de Gestion des Subventions et Conventions Associatives</span>
+                    <span>•</span>
+                    <button type="button" onclick="CCMVR.App.openLegalRgpdModal()" class="text-slate-600 hover:text-blue-700 font-semibold underline transition">
+                        Mentions légales &amp; RGPD
+                    </button>
                 </div>
             </div>
         </footer>
@@ -120,8 +124,6 @@
     <script src="js/pdf-lib.min.js"></script>
 
     <script src="js/config.js"></script>
-    <script src="js/api-entreprise-cache.js"></script>
-    <script src="js/official-sample-pdf.js"></script>
     <script src="js/finance-engine.js"></script>
     <script src="js/doc-generator.js"></script>
     <script src="js/store.js"></script>

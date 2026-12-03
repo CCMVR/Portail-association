@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 2 décembre 2026 (v4.0 — Services Techniques Mobile/PWA + Hors-Ligne + Agenda Partagé + Dossier Automatique Anti-Conflits & Logiciel Desktop Windows)*
+*Dernière mise à jour : 3 décembre 2026 (v5.0 — Durcissement Production Public : RLS strict, Auth Supabase intégrale, Agents Tech via Edge Function, Stockage privé avec relais/purge Desktop SHA-256 & RGPD)*
 
 ---
 
@@ -65,8 +65,11 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
 10. **Script d'Archivage Serveur Local Opérationnel (`scripts/Archivage_Subventions_Serveur.ps1`) :**
     * Script PowerShell complet téléchargeant les conventions PDF signées, générant les fiches récapitulatives et permettant la purge administrative sécurisée de l'espace distant.
 
-11. **Module Provisoire « Checker une association » (désactivé en production) :**
-    * Piloté par le drapeau `ENABLE_TEMP_PUBLIC_CHECK_ASSO: false` dans `js/config.js` (masqué en version finale).
+11. **Durcissement Sécurité & Production Publique (v5.0) :**
+    * **Authentification 100 % Supabase Auth** (zéro mot de passe en dur côté client, zéro tiroir de démonstration) ; réinitialisation via `resetPasswordForEmail` officiel Supabase ; gestion des Agents Techniques sans e-mail via l'Edge Function `manage-tech-agent` (`<identifiant>@tech.ccmvr.local`, zéro code en clair en BDD).
+    * **RLS strict & étanchéité** (`supabase_production_hardening.sql`) : accès `anon` bloqué, Pôles Métiers strictement cloisonnés à leur `pole_code`, vue sécurisée `v_dossiers_association` masquant les notes internes et les propositions en baisse avant `VOTE_CONSEIL`.
+    * **Stockage privé & Relais Cloud économe** : bucket `justificatifs-subventions` privé (URLs signées temporaires) + purge automatique côté Desktop Windows après vérification d'intégrité SHA-256 sur disque.
+    * **Conformité & Exploitation** : modale Mentions légales & RGPD (`contact@marchesduvelayrochebaron.fr`) et dossier de passation Word (`DOSSIER_PASSATION_ET_EXPLOITATION_PORTAIL_CCMVR.docx`, exclu de Git).
 
 12. **Module Services Techniques Mobile (PWA Installable, Hors-Ligne & Agenda Partagé) :**
     * **Application installable (PWA)** sur Android & iPhone (`manifest.webmanifest`, `sw.js`, session persistante « Rester connecté »).
@@ -90,12 +93,13 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
 ├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v4.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v4.0)
-├── schema_supabase.sql             # Schéma PostgreSQL 15+ complet (tables, CASCADE, RLS)
-├── supabase_migration_services_techniques.sql  # Script SQL idempotent à exécuter dans Supabase
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v5.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v5.0)
+├── schema_supabase.sql             # Schéma PostgreSQL 15+ complet (tables, CASCADE, RLS strict)
+├── supabase_migration_services_techniques.sql  # Script SQL idempotent Services Techniques
+├── supabase_production_hardening.sql           # Migration SQL durcissement prod (RLS, vue sécurisée, purge tests, bucket privé)
 ├── README.md                       # Ce fichier de présentation
-├── .gitignore                      # Exclusion des archives locales (Archives/) et builds (.exe)
+├── .gitignore                      # Exclusion Archives/, builds (.exe) et DOSSIER_PASSATION*.docx
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -113,18 +117,17 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── supabase/
 │   └── functions/
 │       ├── proxy-api-entreprise/index.ts    # Edge Function : relai API Entreprise & PDF binaires
-│       └── send-email/index.ts              # Edge Function : expédition e-mail transactionnel Brevo
+│       ├── send-email-brevo/index.ts        # Edge Function : expédition e-mail transactionnel Brevo
+│       └── manage-tech-agent/index.ts       # Edge Function : création/MAJ/réinitialisation code Agents Tech
 ├── Archives/                       # [Non suivi par Git] Présentations, anciens modèles PDF/Excel, audit & scripts dev
 └── js/
     ├── pdf-lib.min.js              # Moteur PDF-Lib pour extraction chirurgicale de la dernière page scannée
-    ├── config.js                   # Paramètres, clés Supabase, 14 communes CCMVR, rôles, seuils, 12 articles
-    ├── api-entreprise-cache.js     # Cache statique JSON API Entreprise des 14 associations
-    ├── official-sample-pdf.js      # Spécimen PDF binaire Base64 pour prévisualisation hors-ligne
+    ├── config.js                   # Paramètres, clés publiques, 14 communes CCMVR, rôles, seuils, 12 articles
     ├── finance-engine.js           # Ratios financiers, barème, IBAN, API Gouv / INSEE
     ├── doc-generator.js            # Moteur HTML/A4 des conventions, avenants, feuille de clôture & export Word
-    ├── store.js                    # Store réactif, Auth persistante, file hors-ligne, CRUD Services Techniques
-    ├── notification-service.js     # Notifications e-mail transactionnelles Brevo (via Edge Function send-email)
-    ├── app-core.js                 # Layout, auth Portail + Agent Tech, bouton PWA, navigation mobile
+    ├── store.js                    # Store réactif, Auth Supabase, file hors-ligne, CRUD Services Techniques
+    ├── notification-service.js     # Notifications e-mail transactionnelles Brevo (via Edge Function send-email-brevo)
+    ├── app-core.js                 # Layout, auth Portail + Agent Tech, bouton PWA, navigation mobile, RGPD
     ├── app-cdg.js                  # Cockpit Contrôle de Gestion 360°, registre filtrable, annuaire & rôles admin
     ├── app-pole.js                 # Instruction par pôle (Sport, Culture, Tourisme, Enfance, Éco), commission, FAQ
     ├── app-regie.js                # Calendrier minibus, locaux, pointage & états des lieux
@@ -133,7 +136,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
     ├── app-asso.js                 # Extranet association : multi-signataires, budget simplifié/PCG, mode nature
     ├── modals-dossier.js           # Modales d'instruction 360°, transitions workflow, double note & suivi signatures
     ├── modals-convention.js        # Modales de conventions, avenants, scan Présidente & signature OTP eIDAS
-    ├── modals-annuaire.js          # Modales API Entreprise, visionneuse PDF, checklist 10 pièces, édition CdG & CER
+    ├── modals-annuaire.js          # Modales API Entreprise, visionneuse PDF (URLs signées), checklist, édition CdG & CER
     └── app.js                      # Orchestrateur modulaire ES6 unifiant window.CCMVR.App
 ```
 
@@ -142,8 +145,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ## 🔐 Comptes Utilisateurs & Gestion Multi-Rôles (Supabase Auth)
 
 * **Instance Supabase :** `https://fnudhgwtgqznstnmzdfp.supabase.co`
-* **Comptes pré-configurés :**
-  * `controle@ccmvr.fr` : Contrôleur de Gestion / Direction Générale (`role = 'admin'`)
+* **Comptes fonctionnels internes (`@ccmvr.fr`, gérés exclusivement via Supabase Auth) :**
+  * `controle@ccmvr.fr` & `admin@ccmvr.fr` : Contrôleur de Gestion / Administrateurs (`role = 'admin'`, `pole_code = 'CDG'`)
   * `sport@ccmvr.fr` : Pôle Sport (`role = 'pole_metier'`, `pole_code = 'SPORT'`)
   * `culture@ccmvr.fr` : Pôle Culture & Patrimoine (`role = 'pole_metier'`, `pole_code = 'CULTURE'`)
   * `tourisme@ccmvr.fr` : Pôle Tourisme & Attractivité (`role = 'pole_metier'`, `pole_code = 'TOURISME'`)
@@ -152,10 +155,10 @@ Portail-association/ (Racine du dépôt & de l'application web)
   * `accueil@ccmvr.fr` : Service Accueil Minibus (`role = 'pole_accueil'`, `pole_code = 'ACCUEIL'`)
   * `batiments@ccmvr.fr` : Pôle Bâtiments & Logistique (`role = 'pole_batiments'`, `pole_code = 'BATIMENTS'`)
   * `technique@ccmvr.fr` : Chef des Services Techniques (`role = 'service_technique'`, `pole_code = 'TECHNIQUE'`)
-  * **Agents Techniques terrain (`role = 'agent_technique'`)** : créés directement depuis l'interface *Équipe Tech, Sites & Tarif* avec identifiant court + code (sans e-mail requis)
-  * `contact@usmfoot.fr` : Compte Association Démo (US Monistrol Football)
+  * **Agents Techniques terrain (`role = 'agent_technique'`)** : créés depuis l'interface *Équipe Tech, Sites & Tarif* (Edge Function `manage-tech-agent` créant un compte Auth `<identifiant>@tech.ccmvr.local` avec code ≥ 6 caractères)
+  * **Associations externes (`role = 'association'`)** : créées en autonomie par SIRET/SIREN via l'écran d'inscription officiel
 
-*Pour ajouter un nouvel accès (ex. compte nominatif pour la DGS ou un second instructeur au Service Sport), il suffit de créer l'utilisateur dans Supabase Authentication et d'associer son adresse e-mail au `role` et `pole_code` souhaités dans la table `public.profiles` ou directement depuis le Cockpit Rôles du CDG.*
+*Documentation complète d'administration, URLs, secrets et coffre-fort de passation : voir `DOSSIER_PASSATION_ET_EXPLOITATION_PORTAIL_CCMVR.docx` (fichier local confidentiel exclu de Git).*
 
 ---
 

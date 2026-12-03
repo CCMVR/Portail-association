@@ -46,6 +46,7 @@ def load_sync_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
         "target_dir": "",
         "layout_mode": "ANNEE_POLE",  # "ANNEE_POLE" (defaut) | "POLE_ANNEE"
         "auto_sync_enabled": True,
+        "purge_storage_after_sync": True,
         "interval_minutes": 5,
         "years": "ALL",
         "last_sync_at": None,
@@ -68,6 +69,7 @@ def save_sync_config(cfg: Dict[str, Any], config_path: Optional[Path] = None) ->
     merged.update(cfg or {})
     if merged.get("layout_mode") not in ("ANNEE_POLE", "POLE_ANNEE"):
         merged["layout_mode"] = "ANNEE_POLE"
+    merged["purge_storage_after_sync"] = bool(merged.get("purge_storage_after_sync", True))
     merged["interval_minutes"] = max(1, min(120, int(merged.get("interval_minutes") or 5)))
     tmp_path = path.with_suffix(".tmp")
     tmp_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -85,6 +87,35 @@ def sanitize_name(raw: str, max_len: int = 55) -> str:
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def normalize_storage_path(file_path: str, bucket: str = "justificatifs-subventions") -> str:
+    raw = str(file_path or "").strip()
+    if not raw:
+        return ""
+    marker = f"/object/public/{bucket}/"
+    for alt in (
+        f"/object/public/{bucket}/",
+        f"/object/authenticated/{bucket}/",
+        f"/object/sign/{bucket}/",
+    ):
+        idx = raw.find(alt)
+        if idx >= 0:
+            raw = raw[idx + len(alt):].split("?", 1)[0]
+            raw = urllib.parse.unquote(raw)
+            break
+    return raw.lstrip("/")
 
 
 def atomic_write_bytes(dest: Path, data: bytes) -> None:
@@ -173,13 +204,21 @@ class DistributedFolderLock:
 class SupabaseSyncClient:
     """Client REST léger pour lire les tables Supabase sans dépendance SDK lourde."""
 
-    def __init__(self, url: str = SUPABASE_URL, anon_key: str = SUPABASE_ANON_KEY, timeout: int = 20):
+    def __init__(
+        self,
+        url: str = SUPABASE_URL,
+        anon_key: str = SUPABASE_ANON_KEY,
+        access_token: Optional[str] = None,
+        timeout: int = 20,
+    ):
         self.url = url.rstrip("/")
         self.anon_key = anon_key
+        self.access_token = (access_token or "").strip()
         self.timeout = timeout
+        bearer = self.access_token or anon_key
         self.headers = {
             "apikey": anon_key,
-            "Authorization": f"Bearer {anon_key}",
+            "Authorization": f"Bearer {bearer}",
             "Content-Type": "application/json",
         }
 
@@ -192,32 +231,75 @@ class SupabaseSyncClient:
         data = resp.json()
         return data if isinstance(data, list) else []
 
-    def list_storage_files(self, bucket: str = "justificatifs-subventions") -> List[Dict[str, Any]]:
+    def list_storage_files(
+        self,
+        bucket: str = "justificatifs-subventions",
+        prefix: str = "",
+        _depth: int = 0,
+    ) -> List[Dict[str, Any]]:
+        if _depth > 4:
+            return []
         endpoint = f"{self.url}/storage/v1/object/list/{bucket}"
         try:
             resp = requests.post(
                 endpoint,
                 headers=self.headers,
-                json={"prefix": "", "limit": 1000},
+                json={"prefix": prefix, "limit": 1000},
                 timeout=self.timeout,
             )
             if resp.status_code != 200:
                 return []
             data = resp.json()
-            return data if isinstance(data, list) else []
+            if not isinstance(data, list):
+                return []
+            results: List[Dict[str, Any]] = []
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get("name") or "").strip("/")
+                if not name or name == ".emptyFolderPlaceholder":
+                    continue
+                full_name = f"{prefix}{name}" if prefix else name
+                # Dans Supabase Storage API, un dossier virtuel a id == None
+                if item.get("id") is None:
+                    results.extend(self.list_storage_files(bucket, prefix=f"{full_name}/", _depth=_depth + 1))
+                else:
+                    row = dict(item)
+                    row["name"] = full_name
+                    results.append(row)
+            return results
         except Exception:
             return []
 
     def download_storage_file(self, bucket: str, file_path: str) -> Optional[bytes]:
-        encoded = "/".join(urllib.parse.quote(part) for part in file_path.split("/"))
-        endpoint = f"{self.url}/storage/v1/object/public/{bucket}/{encoded}"
+        clean_path = normalize_storage_path(file_path, bucket=bucket)
+        if not clean_path:
+            return None
+        encoded = "/".join(urllib.parse.quote(part) for part in clean_path.split("/") if part)
+        endpoint = f"{self.url}/storage/v1/object/authenticated/{bucket}/{encoded}"
         try:
-            resp = requests.get(endpoint, timeout=self.timeout)
+            resp = requests.get(endpoint, headers=self.headers, timeout=self.timeout)
             if resp.status_code == 200:
                 return resp.content
         except Exception:
             pass
         return None
+
+    def delete_storage_file(self, bucket: str, file_path: str) -> bool:
+        clean_path = normalize_storage_path(file_path, bucket=bucket)
+        if not clean_path:
+            return False
+        endpoint = f"{self.url}/storage/v1/object/{bucket}"
+        try:
+            resp = requests.delete(
+                endpoint,
+                headers=self.headers,
+                json={"prefixes": [clean_path]},
+                timeout=self.timeout,
+            )
+            return resp.status_code in (200, 204)
+        except Exception:
+            return False
 
 
 def build_dossier_html(dossier: Dict[str, Any], struct: Dict[str, Any], pole: Dict[str, Any]) -> bytes:
@@ -356,6 +438,7 @@ def compute_sync_plan(
     dataset: Dict[str, List[Dict[str, Any]]],
     layout_mode: str = "ANNEE_POLE",
     storage_blobs: Optional[Dict[str, bytes]] = None,
+    out_storage_rel_map: Optional[Dict[str, str]] = None,
 ) -> Dict[str, bytes]:
     """Construit la carte complète {chemin_relatif_posix: contenu_octets} à synchroniser."""
     files: Dict[str, bytes] = {}
@@ -373,6 +456,7 @@ def compute_sync_plan(
 
     # 1. Dossiers de subventions + conventions associées + synthèse CSV
     dossiers_by_year: Dict[str, List[List[Any]]] = {}
+    dossier_dirs: Dict[str, str] = {}
     for d in dataset.get("dossiers_subventions", []):
         annee_str = str(d.get("annee") or "2027")
         pole = poles_by_id.get(d.get("pole_id") or "", {})
@@ -382,6 +466,8 @@ def compute_sync_plan(
         code_hex = sanitize_name(d.get("code_hex") or d.get("id", "DOS")[:8], 24)
 
         base_dir = f"{folder_prefix(annee_str, pole_code)}/{nom_asso}_{code_hex}"
+        if d.get("id"):
+            dossier_dirs[str(d["id"])] = base_dir
         files[f"{base_dir}/01_Fiche_Dossier_{code_hex}.html"] = build_dossier_html(d, struct, pole)
 
         for conv in convs_by_dossier.get(d.get("id"), []):
@@ -483,12 +569,23 @@ def compute_sync_plan(
         nat_prefix = f"AIDES_NATURE/{yr_int}" if layout_mode == "POLE_ANNEE" else f"{yr_int}/Aides_En_Nature"
         files[f"{nat_prefix}/{nom_asso}/Attestation_Aides_Nature_{yr_int}.html"] = build_attestation_nature_html(struct, yr_int, lines)
 
-    # 3. Pièces justificatives distantes (Supabase Storage)
+    # 3. Pièces justificatives distantes (Supabase Storage — relais avec classement par dossier)
     if storage_blobs:
         for rel_name, content in storage_blobs.items():
-            safe_rel = "/".join(sanitize_name(part, 80) for part in rel_name.split("/") if part)
-            if safe_rel:
-                files[f"Justificatifs_Storage/{safe_rel}"] = content
+            clean_rel = normalize_storage_path(rel_name)
+            if not clean_rel:
+                continue
+            parts = [p for p in clean_rel.split("/") if p]
+            first_seg = parts[0] if len(parts) > 1 else ""
+            if first_seg and first_seg in dossier_dirs:
+                sub_parts = [sanitize_name(p, 80) for p in parts[1:]]
+                dest_rel = f"{dossier_dirs[first_seg]}/Justificatifs/{'/'.join(sub_parts)}"
+            else:
+                safe_rel = "/".join(sanitize_name(part, 80) for part in parts)
+                dest_rel = f"Justificatifs_Storage/{safe_rel}"
+            files[dest_rel] = content
+            if out_storage_rel_map is not None:
+                out_storage_rel_map[dest_rel] = clean_rel
 
     return files
 
@@ -499,12 +596,18 @@ def sync_folder(
     client: Optional[SupabaseSyncClient] = None,
     dataset: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     download_storage: bool = True,
+    access_token: Optional[str] = None,
+    purge_storage: bool = True,
+    allowed_pole_code: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Synchronise le dossier local/réseau de manière atomique et non destructive.
     - Ne touche JAMAIS aux fichiers ou dossiers ajoutés manuellement par les fonctionnaires.
     - Supprime uniquement les anciens fichiers gérés qui ne figurent plus dans le nouveau plan
       (ex. lors d'une bascule ANNEE_POLE <-> POLE_ANNEE).
+    - Relais cloud économe : si purge_storage=True, un justificatif téléchargé depuis
+      Supabase Storage n'est supprimé du cloud qu'après vérification SHA-256 sur disque,
+      et conservé dans `archived_storage` pour ne jamais être effacé lors des synchros suivantes.
     """
     root = Path(target_dir).expanduser().resolve()
     if not str(target_dir).strip():
@@ -513,7 +616,11 @@ def sync_folder(
 
     with DistributedFolderLock(root):
         manifest_path = root / MANIFEST_FILENAME
-        old_manifest: Dict[str, Any] = {"layout_mode": layout_mode, "managed_files": {}}
+        old_manifest: Dict[str, Any] = {
+            "layout_mode": layout_mode,
+            "managed_files": {},
+            "archived_storage": {},
+        }
         if manifest_path.exists():
             try:
                 loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -523,9 +630,12 @@ def sync_folder(
                 pass
 
         old_managed: Dict[str, str] = dict(old_manifest.get("managed_files") or {})
+        archived_storage: Dict[str, str] = dict(old_manifest.get("archived_storage") or {})
 
+        api = client
+        storage_blobs: Dict[str, bytes] = {}
         if dataset is None:
-            api = client or SupabaseSyncClient()
+            api = api or SupabaseSyncClient(access_token=access_token)
             dataset = {
                 "poles": api.fetch_table("poles"),
                 "structures": api.fetch_table("structures"),
@@ -534,28 +644,62 @@ def sync_folder(
                 "prestations_nature_consommees": api.fetch_table("prestations_nature_consommees"),
                 "interventions_techniques": api.fetch_table("interventions_techniques", optional=True),
             }
-            storage_blobs: Dict[str, bytes] = {}
             if download_storage:
+                allowed_dossier_ids = {
+                    str(d.get("id")) for d in dataset.get("dossiers_subventions", []) if d.get("id")
+                }
                 for obj in api.list_storage_files():
                     name = obj.get("name")
-                    if name:
-                        blob = api.download_storage_file("justificatifs-subventions", name)
-                        if blob is not None:
-                            storage_blobs[name] = blob
-        else:
-            storage_blobs = {}
+                    if not name:
+                        continue
+                    # Un Pôle métier ne télécharge et ne purge que les justificatifs de ses propres dossiers
+                    if allowed_pole_code:
+                        first_seg = name.split("/", 1)[0]
+                        if first_seg not in allowed_dossier_ids:
+                            continue
+                    blob = api.download_storage_file("justificatifs-subventions", name)
+                    if blob is not None:
+                        storage_blobs[name] = blob
 
-        desired_files = compute_sync_plan(dataset, layout_mode=layout_mode, storage_blobs=storage_blobs)
+        storage_rel_map: Dict[str, str] = {}
+        desired_files = compute_sync_plan(
+            dataset,
+            layout_mode=layout_mode,
+            storage_blobs=storage_blobs,
+            out_storage_rel_map=storage_rel_map,
+        )
 
         written = 0
         skipped = 0
         removed = 0
+        purged_from_cloud = 0
         new_managed: Dict[str, str] = {}
 
         # Écriture atomique uniquement si le hash SHA-256 diffère
         for rel_posix, content in desired_files.items():
             dest = root.joinpath(*rel_posix.split("/"))
             digest = sha256_bytes(content)
+
+            if rel_posix in storage_rel_map:
+                # Fichier issu du relais Supabase Storage
+                already_ok = dest.exists() and sha256_file(dest) == digest
+                if already_ok:
+                    skipped += 1
+                else:
+                    atomic_write_bytes(dest, content)
+                    written += 1
+
+                # Vérification d'intégrité disque avant toute purge du stockage cloud
+                disk_verified = dest.is_file() and sha256_file(dest) == digest
+                if disk_verified:
+                    archived_storage[rel_posix] = digest
+                    old_managed.pop(rel_posix, None)
+                    if purge_storage and api is not None:
+                        remote_name = storage_rel_map[rel_posix]
+                        if api.delete_storage_file("justificatifs-subventions", remote_name):
+                            purged_from_cloud += 1
+                continue
+
             new_managed[rel_posix] = digest
             if dest.exists() and old_managed.get(rel_posix) == digest:
                 skipped += 1
@@ -563,9 +707,9 @@ def sync_folder(
             atomic_write_bytes(dest, content)
             written += 1
 
-        # Suppression des seuls anciens fichiers gérés qui n'existent plus dans le nouveau plan
+        # Suppression des seuls anciens fichiers gérés (HTML/CSV) obsolètes (jamais archived_storage)
         for old_rel in sorted(old_managed.keys(), reverse=True):
-            if old_rel not in new_managed:
+            if old_rel not in new_managed and old_rel not in archived_storage:
                 old_path = root.joinpath(*old_rel.split("/"))
                 if old_path.is_file():
                     try:
@@ -573,7 +717,6 @@ def sync_folder(
                         removed += 1
                     except OSError:
                         pass
-                # Nettoyer les dossiers parents devenus vides (uniquement s'ils sont vides)
                 parent = old_path.parent
                 while parent != root and parent.exists():
                     try:
@@ -591,6 +734,7 @@ def sync_folder(
             "updated_at": dt.datetime.now().isoformat(timespec="seconds"),
             "host": socket.gethostname(),
             "managed_files": new_managed,
+            "archived_storage": archived_storage,
         }
         atomic_write_bytes(manifest_path, json.dumps(new_manifest, ensure_ascii=False, indent=2).encode("utf-8"))
 
@@ -599,8 +743,10 @@ def sync_folder(
             "target_dir": str(root),
             "layout_mode": layout_mode,
             "total_managed": len(new_managed),
+            "total_archived_storage": len(archived_storage),
             "written": written,
             "skipped": skipped,
             "removed": removed,
+            "purged_from_cloud": purged_from_cloud,
             "synced_at": new_manifest["updated_at"],
         }

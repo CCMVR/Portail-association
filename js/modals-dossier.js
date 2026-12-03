@@ -148,14 +148,14 @@ window.CCMVR.Modules.ModalsDossier = {
                 ${justifsDossier.map(j => `
                     <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2 shadow-2xs">
                         <div class="min-w-0">
-                            <div class="text-xs font-bold text-slate-900 truncate" title="${j.nom_fichier}">
-                                📎 ${j.nom_fichier}
+                            <div class="text-xs font-bold text-slate-900 truncate" title="${window.CCMVR.escapeHtml(j.nom_fichier)}">
+                                📎 ${window.CCMVR.escapeHtml(j.nom_fichier)}
                             </div>
                             <div class="text-[10px] text-slate-500">
-                                ${j.volet_id ? j.volet_id.toUpperCase() : 'Pièce'} • ${j.taille_octets ? Math.round(j.taille_octets / 1024) + ' Ko' : 'Fichier'} • Déposé le ${new Date(j.date_depot).toLocaleDateString()}
+                                ${j.volet_id ? window.CCMVR.escapeHtml(j.volet_id.toUpperCase()) : 'Pièce'} • ${j.taille_octets ? Math.round(j.taille_octets / 1024) + ' Ko' : 'Fichier'} • Déposé le ${new Date(j.date_depot).toLocaleDateString()}
                             </div>
                         </div>
-                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${j.nom_fichier.replace(/'/g, "\\'")}', url: '${j.url}', date: '${new Date(j.date_depot).toLocaleDateString()}', type: 'Justificatif Subvention', source: 'Dossier #${d.code_hex}' })" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-xs font-extrabold flex items-center gap-1 transition shrink-0">
+                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${window.CCMVR.escapeHtml(j.nom_fichier).replace(/'/g, "\\'")}', url: '${(j.url || '').replace(/'/g, "\\'")}', storagePath: '${(j.storage_path || '').replace(/'/g, "\\'")}', date: '${new Date(j.date_depot).toLocaleDateString()}', type: 'Justificatif Subvention', source: 'Dossier #${window.CCMVR.escapeHtml(d.code_hex)}' })" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-xs font-extrabold flex items-center gap-1 transition shrink-0">
                             <i data-lucide="eye" class="w-3.5 h-3.5"></i> Voir
                         </button>
                     </div>

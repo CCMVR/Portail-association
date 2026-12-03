@@ -38,9 +38,10 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     email VARCHAR(150) UNIQUE NOT NULL,
     nom_complet VARCHAR(150),
     role VARCHAR(50) NOT NULL DEFAULT 'association', 
-    -- 'admin' (Contrôleur de gestion / DGS), 'pole_metier', 'pole_batiments', 'pole_accueil', 'pole_dsi', 'association'
+    -- 'admin' (Contrôleur de gestion / DGS), 'pole_metier', 'pole_batiments', 'pole_accueil', 'service_technique', 'agent_technique', 'pole_dsi', 'association'
     pole_code VARCHAR(30) REFERENCES public.poles(code),
     structure_id UUID,
+    permissions JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
@@ -279,6 +280,9 @@ CREATE TABLE IF NOT EXISTS public.conventions_socles (
 );
 
 -- 13. POLITIQUES DE SÉCURITÉ ROW LEVEL SECURITY (RLS)
+-- Note : Les politiques RLS strictes de production sont définies dans `supabase_production_hardening.sql`.
+-- Exécuter `supabase_production_hardening.sql` après le schéma initial pour activer le cloisonnement
+-- strict par rôle, `v_dossiers_association`, et le bucket privé `justificatifs-subventions`.
 ALTER TABLE public.poles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.structures ENABLE ROW LEVEL SECURITY;
@@ -292,54 +296,16 @@ ALTER TABLE public.prestations_nature_consommees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.conventions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.conventions_socles ENABLE ROW LEVEL SECURITY;
 
-DO $$ 
-BEGIN
-    DROP POLICY IF EXISTS "Poles read" ON public.poles;
-    CREATE POLICY "Poles read" ON public.poles FOR ALL USING (true);
-    
-    DROP POLICY IF EXISTS "Profiles all" ON public.profiles;
-    CREATE POLICY "Profiles all" ON public.profiles FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Structures all" ON public.structures;
-    CREATE POLICY "Structures all" ON public.structures FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Criteres all" ON public.criteres_metiers;
-    CREATE POLICY "Criteres all" ON public.criteres_metiers FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Dossiers all" ON public.dossiers_subventions;
-    CREATE POLICY "Dossiers all" ON public.dossiers_subventions FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Valeurs all" ON public.valeurs_criteres;
-    CREATE POLICY "Valeurs all" ON public.valeurs_criteres FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Budgets all" ON public.budgets_exercices;
-    CREATE POLICY "Budgets all" ON public.budgets_exercices FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Types nature all" ON public.types_prestations_nature;
-    CREATE POLICY "Types nature all" ON public.types_prestations_nature FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Tarifs all" ON public.tarifs_millesimes;
-    CREATE POLICY "Tarifs all" ON public.tarifs_millesimes FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Prestations all" ON public.prestations_nature_consommees;
-    CREATE POLICY "Prestations all" ON public.prestations_nature_consommees FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Conventions all" ON public.conventions;
-    CREATE POLICY "Conventions all" ON public.conventions FOR ALL USING (true);
-    DROP POLICY IF EXISTS "Socles all" ON public.conventions_socles;
-    CREATE POLICY "Socles all" ON public.conventions_socles FOR ALL USING (true);
-END $$;
-
 -- ==============================================================================
 -- 14. MODULE SERVICES TECHNIQUES : AGENTS, ÉQUIPEMENTS & AGENDA PARTAGÉ
 -- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS public.agents_techniques (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    auth_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     prenom VARCHAR(100) NOT NULL,
     nom VARCHAR(100) NOT NULL,
     identifiant VARCHAR(80) UNIQUE NOT NULL,
-    code_acces VARCHAR(100) NOT NULL DEFAULT '1234',
     specialite VARCHAR(150) DEFAULT 'Agent technique polyvalent',
     telephone VARCHAR(30),
     est_chef BOOLEAN NOT NULL DEFAULT FALSE,
@@ -396,15 +362,3 @@ CREATE INDEX IF NOT EXISTS idx_interventions_tech_structure ON public.interventi
 ALTER TABLE public.agents_techniques ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.equipements_sites ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.interventions_techniques ENABLE ROW LEVEL SECURITY;
-
-DO $$
-BEGIN
-    DROP POLICY IF EXISTS "Agents tech all" ON public.agents_techniques;
-    CREATE POLICY "Agents tech all" ON public.agents_techniques FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Equipements sites all" ON public.equipements_sites;
-    CREATE POLICY "Equipements sites all" ON public.equipements_sites FOR ALL USING (true);
-
-    DROP POLICY IF EXISTS "Interventions tech all" ON public.interventions_techniques;
-    CREATE POLICY "Interventions tech all" ON public.interventions_techniques FOR ALL USING (true);
-END $$;

@@ -6,34 +6,37 @@
 window.CCMVR = window.CCMVR || {};
 
 window.CCMVR.CONFIG = {
-    // ==========================================================================
-    // MODE PROVISOIRE PRÉ-VALIDATION (CONSULTATION DIRECTE DES PÔLES SANS CONNEXION)
-    // Passer à false lors de la version finale pour masquer 100 % du bouton
-    // « Checker une association » et retrouver l'application strictement à l'identique.
-    // ==========================================================================
-    ENABLE_TEMP_PUBLIC_CHECK_ASSO: false,
-
     SUPABASE_URL: 'https://fnudhgwtgqznstnmzdfp.supabase.co',
     SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZudWRoZ3d0Z3F6bnN0bm16ZGZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2ODY4NjUsImV4cCI6MjA5MjI2Mjg2NX0.KfZ0U0sM62bEoCLZVgETorMuHrlODXVjIyXg_ro1nAY',
     COLLECTIVITE_NOM: 'Communauté de Communes Marches du Velay Rochebaron',
     COLLECTIVITE_SIGLE: 'CCMVR',
     COLLECTIVITE_SIRET: '20007342700011',
     COLLECTIVITE_ADRESSE: 'ZA La Borie 1, 9 rue de l\'Épée, BP 7060, 43120 Monistrol-sur-Loire',
+    COLLECTIVITE_EMAIL_CONTACT: 'contact@marchesduvelayrochebaron.fr',
     COLLECTIVITE_PRESIDENTE: 'Madame Jocelyne DUPLAIN',
     TRIBUNAL_COMPETENT: 'Tribunal Administratif de Clermont-Ferrand (6 cours Sablon, 63000 Clermont-Ferrand)',
     DELIBERATION_CADRE: 'CCMVR260505-21 du 5 mai 2026',
-    ANNEE_PAR_DEFAUT: 2027,
+    // À partir du 1er décembre de l'année N, ouverture automatique sur l'exercice N+1
+    ANNEE_PAR_DEFAUT: (new Date().getMonth() === 11 ? new Date().getFullYear() + 1 : new Date().getFullYear()),
     API_ENTREPRISE_UID: '3fbf31bf-0832-460a-8eeb-aac4f2a90c35',
-    API_ENTREPRISE_TOKEN: '',
     API_ENTREPRISE_SCOPES: ['associations_djepva', 'unites_legales_etablissements_insee', 'open_data'],
 
-    // Profils de démonstration & Rôles métiers
+    // Profils & Rôles métiers CCMVR (authentification gérée par Supabase Auth)
     PERSONAS: {
         admin: {
             id: 'admin',
             email: 'controle@ccmvr.fr',
-            nom: 'Maxime JACQUIOT',
+            nom: 'Contrôle de Gestion CCMVR',
             titre: 'Contrôleur de Gestion (Financier & Juridique)',
+            role: 'admin',
+            pole_code: 'CDG',
+            badgeColor: 'bg-slate-900 text-white'
+        },
+        admin_alt: {
+            id: 'admin_alt',
+            email: 'admin@ccmvr.fr',
+            nom: 'Direction Générale / Admin CCMVR',
+            titre: 'Administration Générale du Portail',
             role: 'admin',
             pole_code: 'CDG',
             badgeColor: 'bg-slate-900 text-white'

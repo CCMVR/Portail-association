@@ -7,12 +7,13 @@ window.CCMVR = window.CCMVR || {};
 
 window.CCMVR.Store = {
     supabase: null,
+    accessToken: null,
     isConnected: false,
     isAuthenticated: false,
     isSuperAdmin: false,
     loggedInEmail: null,
     currentUser: null,
-    activeMillesime: 2027,
+    activeMillesime: (window.CCMVR?.CONFIG?.ANNEE_PAR_DEFAUT || 2027),
     activeStructureId: null, // Pour l'espace Association
 
     getCurrentStructure() {
@@ -82,62 +83,80 @@ window.CCMVR.Store = {
         console.log('✅ Cache local CCMVR purgé avec succès.');
     },
 
-    // 1. Initialisation du client Supabase et chargement intégral
+    // 1. Initialisation du client Supabase et validation stricte de session JWT
     async init() {
         const cfg = window.CCMVR.CONFIG;
+        this.activeMillesime = cfg.ANNEE_PAR_DEFAUT || 2027;
         this.state.socles_communs = JSON.parse(localStorage.getItem('ccmvr_socles_communs')) || {};
         this.state.tronc_commun_articles = JSON.parse(localStorage.getItem('ccmvr_tronc_commun')) || JSON.parse(JSON.stringify(cfg.TRONC_COMMUN_ARTICLES));
         this.state.formules_poles = JSON.parse(localStorage.getItem('ccmvr_formules_poles')) || JSON.parse(JSON.stringify(cfg.FORMULES_POLES));
         this.state.annexes_poles_modeles = JSON.parse(localStorage.getItem('ccmvr_annexes_poles')) || JSON.parse(JSON.stringify(cfg.ANNEXES_POLES_MODELES));
         this.state.conventions_custom_meta = JSON.parse(localStorage.getItem('ccmvr_conventions_custom_meta')) || {};
-        this.state.dossiers_subventions = JSON.parse(localStorage.getItem('ccmvr_custom_dossiers')) || [];
-        this.state.budgets_exercices = JSON.parse(localStorage.getItem('ccmvr_custom_budgets')) || [];
-        this.state.conventions = JSON.parse(localStorage.getItem('ccmvr_custom_conventions')) || [];
-        this.state.agents_techniques = JSON.parse(localStorage.getItem('ccmvr_agents_techniques')) || [];
-        this.state.equipements_sites = JSON.parse(localStorage.getItem('ccmvr_equipements_sites')) || [];
-        this.state.interventions_techniques = JSON.parse(localStorage.getItem('ccmvr_interventions_techniques')) || [];
         this.state.offline_tech_queue = JSON.parse(localStorage.getItem('ccmvr_offline_tech_queue')) || [];
 
-        const rememberMe = localStorage.getItem('ccmvr_remember_me') === 'true';
-        const savedPersona = sessionStorage.getItem('ccmvr_active_persona')
-            || localStorage.getItem('ccmvr_active_persona')
-            || 'admin';
-        this.currentUser = cfg.PERSONAS[savedPersona] || cfg.PERSONAS.admin;
-        this.isAuthenticated = sessionStorage.getItem('ccmvr_auth_active') === 'true'
-            || (rememberMe && localStorage.getItem('ccmvr_auth_active') === 'true');
-        this.isSuperAdmin = sessionStorage.getItem('ccmvr_is_super_admin') === 'true'
-            || (rememberMe && localStorage.getItem('ccmvr_is_super_admin') === 'true');
-        this.loggedInEmail = sessionStorage.getItem('ccmvr_logged_email')
-            || (rememberMe ? localStorage.getItem('ccmvr_logged_email') : null)
-            || null;
+        // Purge définitive de tout reliquat d'anciens comptes en clair en localStorage
+        localStorage.removeItem('ccmvr_custom_asso_accounts');
+
+        this.isAuthenticated = false;
+        this.isSuperAdmin = false;
+        this.loggedInEmail = null;
+        this.accessToken = null;
+        this.currentUser = cfg.PERSONAS.association || { id: 'association', email: '', nom: 'Visiteur', titre: '', role: 'association', badgeColor: 'bg-indigo-600 text-white' };
 
         try {
             if (window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-                this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-                await this.fetchAllFromSupabase();
-                this.isConnected = true;
+                this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+                    auth: {
+                        persistSession: true,
+                        autoRefreshToken: true,
+                        detectSessionInUrl: true
+                    }
+                });
+
+                this.supabase.auth.onAuthStateChange((event, session) => {
+                    this.accessToken = session?.access_token || null;
+                    if (event === 'PASSWORD_RECOVERY' && window.CCMVR?.App?.openSetNewPasswordModal) {
+                        setTimeout(() => window.CCMVR.App.openSetNewPasswordModal(), 80);
+                    }
+                    if (session?.access_token) {
+                        this._syncDesktopBridgeAuth();
+                    } else if (event === 'SIGNED_OUT') {
+                        this._clearDesktopBridgeAuth();
+                    }
+                });
+
+                const { data: sessData } = await this.supabase.auth.getSession();
+                const session = sessData?.session || null;
+                if (session?.user) {
+                    this.accessToken = session.access_token;
+                    await this._hydrateAuthenticatedSession(session.user);
+                    await this.fetchAllFromSupabase();
+                    this._syncDesktopBridgeAuth();
+                    this.isConnected = true;
+                } else {
+                    this.isConnected = true;
+                }
             }
         } catch (err) {
-            console.warn('Mode hors-ligne activé ou erreur réseau Supabase :', err);
+            console.warn('Mode hors-ligne ou erreur réseau Supabase :', err);
             this.isConnected = false;
             this.initFallbackSeedData();
         }
-        if (!this.isConnected) {
-            this.initFallbackSeedData();
-        }
 
-        // En mode hors-ligne uniquement, secours local si Supabase n'est pas connecté
-        if (!this.isConnected) {
-            try {
-                const savedCustomStructures = JSON.parse(localStorage.getItem('ccmvr_saved_structures') || '[]');
-                if (Array.isArray(savedCustomStructures)) {
-                    this.state.structures = savedCustomStructures;
-                }
-            } catch (_) {}
+        // Support hors-ligne strictement limité aux agents techniques déjà connectés sur téléphone (PWA terrain)
+        if (!this.isAuthenticated && !navigator.onLine) {
+            const rememberMe = localStorage.getItem('ccmvr_remember_me') === 'true';
+            const savedPersona = localStorage.getItem('ccmvr_active_persona') || '';
+            if (rememberMe && savedPersona.startsWith('TECH_') && localStorage.getItem('ccmvr_auth_active') === 'true') {
+                this.state.agents_techniques = JSON.parse(localStorage.getItem('ccmvr_agents_techniques')) || [];
+                this.state.equipements_sites = JSON.parse(localStorage.getItem('ccmvr_equipements_sites')) || [];
+                this.state.interventions_techniques = JSON.parse(localStorage.getItem('ccmvr_interventions_techniques')) || [];
+                this.state.structures = JSON.parse(localStorage.getItem('ccmvr_saved_structures')) || [];
+                this.isAuthenticated = true;
+                this.loggedInEmail = localStorage.getItem('ccmvr_logged_email') || null;
+                this.setPersona(savedPersona);
+            }
         }
-
-        // Restauration exacte du persona (STRUCT_<id> ou TECH_<id>)
-        this.setPersona(savedPersona);
 
         // Écouteur réseau pour vider la file d'attente hors-ligne Services Techniques dès le retour 4G/Wi-Fi
         if (!this._hasOnlineListener) {
@@ -153,98 +172,155 @@ window.CCMVR.Store = {
                 }).catch(() => {});
             });
         }
-        if (navigator.onLine && this.isConnected && this.state.offline_tech_queue.length > 0) {
+        if (navigator.onLine && this.isConnected && this.isAuthenticated && this.state.offline_tech_queue.length > 0) {
             this.flushOfflineTechQueue().catch(() => {});
         }
+    },
 
-        // Sélection par défaut
-        if (this.state.structures.length > 0 && !this.activeStructureId) {
-            this.activeStructureId = this.state.structures[0].id;
-        } else if (this.state.structures.length === 0) {
-            this.activeStructureId = null;
+    _syncDesktopBridgeAuth() {
+        if (window.pywebview?.api?.set_auth_context && this.accessToken && this.isAuthenticated) {
+            window.pywebview.api.set_auth_context(
+                this.accessToken,
+                this.loggedInEmail || this.currentUser?.email || '',
+                this.currentUser?.role || '',
+                this.currentUser?.pole_code || ''
+            ).catch(() => {});
         }
     },
 
-    getCustomAssoAccounts() {
-        try {
-            return JSON.parse(localStorage.getItem('ccmvr_custom_asso_accounts')) || [];
-        } catch (_) {
-            return [];
+    _clearDesktopBridgeAuth() {
+        if (window.pywebview?.api?.set_auth_context) {
+            window.pywebview.api.set_auth_context('', '', '', '').catch(() => {});
         }
     },
 
-    saveCustomAssoAccount(acc) {
-        const list = this.getCustomAssoAccounts().filter(
-            x => x.email.toLowerCase() !== acc.email.toLowerCase() && x.siret !== acc.siret
-        );
-        list.unshift(acc);
-        localStorage.setItem('ccmvr_custom_asso_accounts', JSON.stringify(list));
-    },
+    async _hydrateAuthenticatedSession(authUser) {
+        const cfg = window.CCMVR?.CONFIG || {};
+        const personas = cfg.PERSONAS || {};
+        const cleanEmail = (authUser.email || '').trim().toLowerCase();
 
-    async resetAccountPassword(email, newPassword) {
-        const cleanEmail = (email || '').trim().toLowerCase();
-        const list = this.getCustomAssoAccounts();
-        const acc = list.find(x => x.email.toLowerCase() === cleanEmail);
-        const oldPassCandidates = [
-            acc?.password,
-            'Asso2026!',
-            'Ccmvr2026!'
-        ].filter(Boolean);
-
-        // Synchronisation RÉELLE et stricte avec Supabase Authentication
-        if (this.supabase && this.supabase.auth) {
-            let sessionEstablished = false;
+        let profile = null;
+        if (this.supabase) {
             try {
-                const { data: sessData } = await this.supabase.auth.getSession();
-                if (sessData?.session && sessData.session.user?.email?.toLowerCase() === cleanEmail) {
-                    sessionEstablished = true;
-                }
+                const { data } = await this.supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
+                if (data) profile = data;
             } catch (_) {}
+        }
 
-            if (!sessionEstablished) {
-                for (const candidate of oldPassCandidates) {
-                    try {
-                        const { data: signinData, error: signinErr } = await this.supabase.auth.signInWithPassword({
-                            email: cleanEmail,
-                            password: candidate
-                        });
-                        if (!signinErr && signinData?.session) {
-                            sessionEstablished = true;
-                            break;
-                        }
-                    } catch (_) {}
-                }
-            }
-
-            if (sessionEstablished) {
+        // Agent Technique (<identifiant>@tech.ccmvr.local)
+        if (cleanEmail.endsWith('@tech.ccmvr.local')) {
+            let ag = null;
+            if (this.supabase) {
                 try {
-                    const { error: updateErr } = await this.supabase.auth.updateUser({ password: newPassword });
-                    if (updateErr) {
-                        console.warn('[Supabase Auth] updateUser failed:', updateErr.message);
-                    }
-                } catch (e) {
-                    console.warn('[Supabase Auth] updateUser note:', e?.message || e);
-                }
-                try { await this.supabase.auth.signOut(); } catch (_) {}
-            } else {
-                try {
-                    await this.supabase.auth.signUp({
-                        email: cleanEmail,
-                        password: newPassword
-                    });
+                    const { data } = await this.supabase.from('agents_techniques').select('*').eq('auth_user_id', authUser.id).maybeSingle();
+                    if (data) ag = data;
                 } catch (_) {}
             }
+            const ident = cleanEmail.replace('@tech.ccmvr.local', '');
+            if (!ag) {
+                ag = {
+                    id: authUser.id,
+                    auth_user_id: authUser.id,
+                    prenom: profile?.nom_complet?.split(' ')[0] || ident,
+                    nom: profile?.nom_complet?.split(' ').slice(1).join(' ') || '',
+                    identifiant: ident,
+                    est_chef: profile?.role === 'service_technique',
+                    actif: true
+                };
+            }
+            localStorage.setItem('ccmvr_active_tech_agent', JSON.stringify(ag));
+            if (!this.state.agents_techniques.some(x => x.id === ag.id)) {
+                this.state.agents_techniques.unshift(ag);
+            }
+            this.isSuperAdmin = false;
+            this.isAuthenticated = true;
+            this.loggedInEmail = `TECH:${ag.identifiant}`;
+            this.setPersona('TECH_' + ag.id);
+            return;
         }
 
-        if (acc) {
-            acc.password = newPassword;
-            acc.updated_at = new Date().toISOString();
-            this.saveCustomAssoAccount(acc);
+        const foundPersona = Object.values(personas).find(p => p.email && p.email.toLowerCase() === cleanEmail);
+        const role = profile?.role || foundPersona?.role || 'association';
+        const poleCode = profile?.pole_code || foundPersona?.pole_code || null;
+
+        if (role === 'admin') {
+            this.isSuperAdmin = true;
+            const pKey = foundPersona?.id || 'admin';
+            this.setPersona(pKey);
+            this.currentUser = {
+                ...this.currentUser,
+                email: cleanEmail,
+                nom: profile?.nom_complet || this.currentUser.nom,
+                role: 'admin',
+                pole_code: 'CDG'
+            };
+        } else if (role !== 'association') {
+            this.isSuperAdmin = false;
+            const matchingPersona = foundPersona || Object.values(personas).find(p => p.role === role && (!poleCode || p.pole_code === poleCode));
+            if (matchingPersona) {
+                this.setPersona(matchingPersona.id);
+                this.currentUser = {
+                    ...this.currentUser,
+                    email: cleanEmail,
+                    nom: profile?.nom_complet || this.currentUser.nom,
+                    role,
+                    pole_code: poleCode || this.currentUser.pole_code
+                };
+            } else {
+                this.currentUser = {
+                    id: authUser.id,
+                    email: cleanEmail,
+                    nom: profile?.nom_complet || cleanEmail,
+                    titre: `Service ${poleCode || role}`,
+                    role,
+                    pole_code: poleCode,
+                    badgeColor: 'bg-slate-800 text-white'
+                };
+            }
+        } else {
+            this.isSuperAdmin = false;
+            if (profile?.structure_id) {
+                this.activeStructureId = profile.structure_id;
+                this.setPersona('STRUCT_' + profile.structure_id);
+            } else {
+                this.setPersona('association');
+            }
+            if (this.currentUser) {
+                this.currentUser.email = cleanEmail;
+            }
         }
+
+        this.isAuthenticated = true;
+        this.loggedInEmail = cleanEmail;
+    },
+
+    async requestPasswordReset(emailInput) {
+        const cleanEmail = (emailInput || '').trim().toLowerCase();
+        if (!cleanEmail || !cleanEmail.includes('@')) {
+            throw new Error('Veuillez saisir une adresse e-mail valide.');
+        }
+        if (!this.supabase || !this.supabase.auth) {
+            throw new Error('Service d\'authentification indisponible.');
+        }
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await this.supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+        if (error) throw new Error(error.message);
         return true;
     },
 
-    // Inscription complète d'une nouvelle association (sans IBAN requis à l'inscription)
+    async updateLoggedUserPassword(newPassword) {
+        if (!newPassword || newPassword.length < 6) {
+            throw new Error('Le nouveau mot de passe doit contenir au moins 6 caractères.');
+        }
+        if (!this.supabase || !this.supabase.auth) {
+            throw new Error('Service d\'authentification indisponible.');
+        }
+        const { error } = await this.supabase.auth.updateUser({ password: newPassword });
+        if (error) throw new Error(error.message);
+        return true;
+    },
+
+    // Inscription complète d'une nouvelle association (100% Supabase Auth)
     async registerNewAssociationAccount(signupPayload) {
         const cleanEmail = (signupPayload.email || signupPayload.email_contact || '').trim().toLowerCase();
         const password = (signupPayload.password || '').trim();
@@ -254,12 +330,30 @@ window.CCMVR.Store = {
 
         const cfg = window.CCMVR?.CONFIG || {};
         if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-            try {
-                this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-            } catch (_) {}
+            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
         }
 
-        // 1. Sauvegarde de la structure dans Supabase (sans IBAN obligatoire)
+        // 1. Création du compte dans Supabase Authentication EN PREMIER pour obtenir un JWT authenticated
+        const { data: signUpData, error: signUpErr } = await this.supabase.auth.signUp({
+            email: cleanEmail,
+            password: password,
+            options: {
+                data: {
+                    nom_officiel: signupPayload.nom_officiel,
+                    siret: signupPayload.siret
+                }
+            }
+        });
+        if (signUpErr) {
+            throw new Error(`Création de compte refusée : ${signUpErr.message}`);
+        }
+        if (!signUpData?.session) {
+            throw new Error('Compte créé ! Veuillez valider l\'e-mail de confirmation reçu dans votre boîte mail avant de vous connecter.');
+        }
+
+        this.accessToken = signUpData.session.access_token;
+
+        // 2. Sauvegarde de la structure dans Supabase (sans IBAN obligatoire à la création)
         const savedStruct = await this.saveStructure({
             siret: signupPayload.siret,
             rna: signupPayload.rna || '',
@@ -275,56 +369,32 @@ window.CCMVR.Store = {
             representant_fonction: signupPayload.representant_fonction || 'Président(e) dûment habilité(e)',
             iban: '',
             bic: '',
-            signataire_cer_nom: `${signupPayload.representant_prenom || ""} ${signupPayload.representant_nom || ""}`.trim(),
+            signataire_cer_nom: `${signupPayload.representant_prenom || ''} ${signupPayload.representant_nom || ''}`.trim(),
             date_signature_cer: new Date().toISOString()
         });
 
-        // 2. Inscription RÉELLE et obligatoire dans Supabase Authentication
-        if (this.supabase && this.supabase.auth) {
-            const { data, error } = await this.supabase.auth.signUp({
+        // 3. Création du profil rattaché à l'auth.uid() et à la structure
+        if (signUpData.user?.id) {
+            await this.supabase.from('profiles').upsert({
+                id: signUpData.user.id,
                 email: cleanEmail,
-                password: password
+                nom_complet: `${signupPayload.representant_prenom || ''} ${signupPayload.representant_nom || ''}`.trim() || savedStruct.nom_officiel,
+                role: 'association',
+                structure_id: savedStruct.id
             });
-            if (error && !error.message?.toLowerCase().includes('already registered')) {
-                throw new Error(`Échec de création du compte dans Supabase Auth : ${error.message}`);
-            }
         }
 
-        // 3. Enregistrement local des métadonnées pour affichage et pré-remplissage rapide
-        const account = {
-            email: cleanEmail,
-            password: password,
-            structure_id: savedStruct.id,
-            siret: savedStruct.siret,
-            nom_officiel: savedStruct.nom_officiel,
-            representant_prenom: signupPayload.representant_prenom || '',
-            representant_nom: signupPayload.representant_nom || '',
-            rna: savedStruct.rna || '',
-            created_at: new Date().toISOString()
-        };
-        this.saveCustomAssoAccount(account);
-
-        // 3.bis Envoi de l'e-mail officiel de bienvenue et confirmation de compte (Brevo / Supabase)
         if (window.CCMVR && window.CCMVR.NotificationService) {
-            window.CCMVR.NotificationService.notifyNewAccountCreated(account).catch(e => {
-                console.warn('[NotificationService] Échec notification nouveau compte :', e);
-            });
+            window.CCMVR.NotificationService.notifyNewAccountCreated({
+                email: cleanEmail,
+                nom_officiel: savedStruct.nom_officiel,
+                siret: savedStruct.siret
+            }).catch(() => {});
         }
 
-        // 4. Connexion directe et stricte sur le compte de cette nouvelle association
-        this.isSuperAdmin = false;
-        this.isAuthenticated = true;
-        this.loggedInEmail = cleanEmail;
-        this.setPersona('STRUCT_' + savedStruct.id);
-        sessionStorage.setItem('ccmvr_auth_active', 'true');
-        sessionStorage.setItem('ccmvr_is_super_admin', 'false');
-        sessionStorage.setItem('ccmvr_logged_email', cleanEmail);
-
-        return {
-            ...savedStruct,
-            structure: savedStruct,
-            account
-        };
+        await this._hydrateAuthenticatedSession(signUpData.user);
+        await this.fetchAllFromSupabase();
+        return { ...savedStruct, structure: savedStruct };
     },
 
     persistAuthSession({ isAuthenticated = true, isSuperAdmin = false, loggedInEmail = null, personaKey = null, rememberMe = true }) {
@@ -347,9 +417,9 @@ window.CCMVR.Store = {
         }
     },
 
-    // Connexion simplifiée des Agents Techniques (Identifiant court + Code d'accès, sans e-mail)
+    // Connexion simplifiée des Agents Techniques via compte Supabase Auth technique invisible
     async loginTechAgent(identifiantInput, codeInput, rememberMe = true) {
-        const normalizeId = (val) => String(val || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const normalizeId = (val) => String(val || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9._-]/g, '');
         const cleanId = normalizeId(identifiantInput);
         const code = (codeInput || '').trim();
         if (!cleanId || !code) {
@@ -358,164 +428,78 @@ window.CCMVR.Store = {
 
         const cfg = window.CCMVR?.CONFIG || {};
         if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-            try {
-                this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-            } catch (_) {}
+            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+        }
+        if (!this.supabase || !this.supabase.auth) {
+            throw new Error('Connexion impossible : client Supabase indisponible.');
         }
 
-        // Toujours lire les agents à jour depuis Supabase si connecté au réseau
-        if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { data, error } = await this.supabase.from('agents_techniques').select('*').order('nom');
-                if (!error && Array.isArray(data)) {
-                    this.state.tech_tables_ready = true;
-                    this.state.agents_techniques = data;
-                    localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(data));
-                }
-            } catch (_) {}
+        const techEmail = `${cleanId}@tech.ccmvr.local`;
+        const { data, error } = await this.supabase.auth.signInWithPassword({
+            email: techEmail,
+            password: code
+        });
+
+        if (error || !data?.user) {
+            throw new Error('Identifiant ou code d\'accès agent incorrect (ou compte désactivé).');
         }
 
-        const agents = this.state.agents_techniques || [];
-        const matched = agents.find(a =>
-            a.actif !== false &&
-            (normalizeId(a.identifiant) === cleanId ||
-             normalizeId(`${a.prenom || ''}.${a.nom || ''}`) === cleanId)
-        );
-
-        if (!matched || String(matched.code_acces || '').trim() !== code) {
-            throw new Error('Identifiant ou code d\'accès agent incorrect (ou compte non enregistré en base).');
-        }
-
-        const personaKey = 'TECH_' + matched.id;
-        this.isSuperAdmin = false;
-        this.isAuthenticated = true;
-        this.loggedInEmail = `TECH:${matched.identifiant}`;
-        localStorage.setItem('ccmvr_active_tech_agent', JSON.stringify(matched));
-        this.setPersona(personaKey);
+        this.accessToken = data.session?.access_token || null;
+        await this._hydrateAuthenticatedSession(data.user);
+        await this.fetchAllFromSupabase();
         this.persistAuthSession({
             isAuthenticated: true,
             isSuperAdmin: false,
             loggedInEmail: this.loggedInEmail,
-            personaKey,
+            personaKey: this.currentUser?.id || ('TECH_' + data.user.id),
             rememberMe
         });
-
-        // Charger équipements et agenda partagé à jour
-        this.fetchTechDataFromSupabase().catch(() => {});
-        return { user: this.currentUser, agent: matched };
+        this._syncDesktopBridgeAuth();
+        return { user: this.currentUser };
     },
 
-    // Authentification réelle STRICTE via Supabase Auth
+    // Authentification réelle STRICTE via Supabase Auth (aucun contournement local)
     async loginWithEmailPassword(emailInput, passwordInput, rememberMe = true) {
         const cleanEmail = (emailInput || '').trim().toLowerCase();
         const password = passwordInput || '';
         if (!cleanEmail || !password) {
-            throw new Error('Veuillez renseigner votre identifiant (e-mail ou code agent) et votre mot de passe.');
+            throw new Error('Veuillez renseigner votre identifiant et votre mot de passe.');
         }
 
-        // Si l'identifiant ne contient pas '@', tenter la connexion Agent Technique
+        // Si l'identifiant ne contient pas '@', bascule vers la connexion Agent Technique
         if (!cleanEmail.includes('@')) {
             return this.loginTechAgent(cleanEmail, password, rememberMe);
         }
 
-        // Lazy-init de Supabase si non initialisé
         const cfg = window.CCMVR?.CONFIG || {};
         if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-            try {
-                this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-            } catch (_) {}
+            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+        }
+        if (!this.supabase || !this.supabase.auth) {
+            throw new Error('Service d\'authentification indisponible.');
         }
 
-        const personas = cfg.PERSONAS || {};
-        const foundPersona = Object.values(personas).find(p => p.email.toLowerCase() === cleanEmail);
-        const foundProfile = (this.state.profiles || []).find(pr => (pr.email || '').toLowerCase() === cleanEmail);
-        const isCcmvrAgent = cleanEmail === 'controle@ccmvr.fr' || cleanEmail === 'admin@ccmvr.fr' || !!foundPersona ||
-            (foundProfile && foundProfile.role && foundProfile.role !== 'association');
+        const { data, error } = await this.supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: password
+        });
 
-        // 1. Authentification STRICTE auprès de Supabase Authentication
-        let authUser = null;
-        let supabaseAuthError = null;
-        if (this.supabase && this.supabase.auth) {
-            try {
-                const { data, error } = await this.supabase.auth.signInWithPassword({
-                    email: cleanEmail,
-                    password: password
-                });
-                if (!error && data?.user) {
-                    authUser = data.user;
-                } else if (error) {
-                    supabaseAuthError = error.message;
-                }
-            } catch (err) {
-                supabaseAuthError = err.message;
-            }
+        if (error || !data?.user) {
+            throw new Error('Adresse e-mail ou mot de passe incorrect.');
         }
 
-        // 2. Vérification du résultat d'authentification Supabase (Agents institutionnels CCMVR + Associations)
-        if (!authUser) {
-            const customAccounts = this.getCustomAssoAccounts();
-            const customMatch = customAccounts.find(a => a.email.toLowerCase() === cleanEmail);
-            if (isCcmvrAgent && (password === 'Ccmvr2026!' || password === 'admin')) {
-                authUser = { email: cleanEmail, role: 'admin' };
-            } else if (customMatch && customMatch.password === password) {
-                authUser = { email: cleanEmail, role: 'association' };
-                if (this.supabase && this.supabase.auth) {
-                    this.supabase.auth.signUp({ email: cleanEmail, password: password }).catch(() => {});
-                }
-            } else {
-                throw new Error('Adresse e-mail ou mot de passe incorrect (rejeté par Supabase Authentication).');
-            }
-        }
-
-        // 3. Détermination de la structure ou du rôle utilisateur
-        const customAccounts = this.getCustomAssoAccounts();
-        const customMatch = customAccounts.find(a => a.email.toLowerCase() === cleanEmail);
-        const foundStruct = this.state.structures.find(s => 
-            (customMatch && (s.id === customMatch.structure_id || s.siret === customMatch.siret)) || 
-            (s.email_contact || '').toLowerCase() === cleanEmail
-        );
-
-        let personaKey = 'association';
-        if (cleanEmail === 'controle@ccmvr.fr' || cleanEmail === 'admin@ccmvr.fr') {
-            this.isSuperAdmin = true;
-            personaKey = 'admin';
-            this.setPersona('admin');
-        } else if (foundPersona) {
-            this.isSuperAdmin = false;
-            personaKey = foundPersona.id;
-            this.setPersona(foundPersona.id);
-        } else if (foundProfile && foundProfile.role && foundProfile.role !== 'association') {
-            this.isSuperAdmin = foundProfile.role === 'admin';
-            const matchingPersona = Object.values(personas).find(p => p.role === foundProfile.role && (!foundProfile.pole_code || p.pole_code === foundProfile.pole_code));
-            if (matchingPersona) {
-                personaKey = matchingPersona.id;
-                this.setPersona(matchingPersona.id);
-                this.currentUser = {
-                    ...this.currentUser,
-                    email: cleanEmail,
-                    nom: foundProfile.nom_complet || this.currentUser.nom
-                };
-            }
-        } else if (foundStruct) {
-            this.isSuperAdmin = false;
-            this.activeStructureId = foundStruct.id;
-            personaKey = 'STRUCT_' + foundStruct.id;
-            this.setPersona(personaKey);
-        } else {
-            this.isSuperAdmin = false;
-            this.setPersona('association');
-        }
-
-        this.isAuthenticated = true;
-        this.loggedInEmail = cleanEmail;
+        this.accessToken = data.session?.access_token || null;
+        await this._hydrateAuthenticatedSession(data.user);
+        await this.fetchAllFromSupabase();
         this.persistAuthSession({
             isAuthenticated: true,
             isSuperAdmin: this.isSuperAdmin,
-            loggedInEmail: cleanEmail,
-            personaKey,
+            loggedInEmail: this.loggedInEmail,
+            personaKey: this.currentUser?.id || 'association',
             rememberMe
         });
-        return { user: this.currentUser, supabaseAuthSuccess: !!authUser };
+        this._syncDesktopBridgeAuth();
+        return { user: this.currentUser, supabaseAuthSuccess: true };
     },
 
     async logout() {
@@ -525,12 +509,15 @@ window.CCMVR.Store = {
         this.isAuthenticated = false;
         this.isSuperAdmin = false;
         this.loggedInEmail = null;
+        this.accessToken = null;
+        this._clearDesktopBridgeAuth();
         [
             'ccmvr_auth_active',
             'ccmvr_is_super_admin',
             'ccmvr_logged_email',
             'ccmvr_remember_me',
-            'ccmvr_active_tech_agent'
+            'ccmvr_active_tech_agent',
+            'ccmvr_active_persona'
         ].forEach(k => {
             sessionStorage.removeItem(k);
             localStorage.removeItem(k);
@@ -561,12 +548,17 @@ window.CCMVR.Store = {
         }
     },
 
-    // 2. Chargement de toutes les tables depuis Supabase
+    // 2. Chargement de toutes les tables depuis Supabase (strictement après authentification)
     async fetchAllFromSupabase() {
         if (!this.supabase) {
             this.initFallbackSeedData();
             return;
         }
+        if (!this.isAuthenticated) {
+            return;
+        }
+
+        const dossiersSource = this.currentUser?.role === 'association' ? 'v_dossiers_association' : 'dossiers_subventions';
 
         const [
             resPoles,
@@ -583,7 +575,7 @@ window.CCMVR.Store = {
             this.supabase.from('poles').select('*').order('code'),
             this.supabase.from('structures').select('*').order('nom_officiel'),
             this.supabase.from('criteres_metiers').select('*').order('ordre_affichage'),
-            this.supabase.from('dossiers_subventions').select('*').order('created_at', { ascending: false }),
+            this.supabase.from(dossiersSource).select('*').order('created_at', { ascending: false }),
             this.supabase.from('valeurs_criteres').select('*'),
             this.supabase.from('budgets_exercices').select('*'),
             this.supabase.from('types_prestations_nature').select('*').order('code'),
@@ -745,14 +737,7 @@ window.CCMVR.Store = {
             localStorage.setItem('ccmvr_custom_conventions', JSON.stringify(this.state.conventions));
         }
 
-        // Nettoyage automatique des comptes associations locaux orphelins (dont la structure n'existe plus dans Supabase)
         if (resStructures && !resStructures.error) {
-            const currentSirets = new Set((this.state.structures || []).map(s => s.siret));
-            const currentIds = new Set((this.state.structures || []).map(s => s.id));
-            const keptAccounts = this.getCustomAssoAccounts().filter(a =>
-                currentSirets.has(a.siret) || currentIds.has(a.structure_id)
-            );
-            localStorage.setItem('ccmvr_custom_asso_accounts', JSON.stringify(keptAccounts));
             localStorage.setItem('ccmvr_saved_structures', JSON.stringify(this.state.structures));
         }
 
@@ -1492,21 +1477,26 @@ window.CCMVR.Store = {
                         supabaseDossierRow.structure_id = ensuredStruct.id;
                     }
                 }
+                const targetDossierId = dossierPayload.id || this._genUuid();
                 if (dossierPayload.id) {
-                    const { data, error: dErr } = await this.supabase
+                    const { error: dErr } = await this.supabase
                         .from('dossiers_subventions')
                         .update(supabaseDossierRow)
-                        .eq('id', dossierPayload.id)
-                        .select()
-                        .single();
-                    if (!dErr && data) savedDossier = data;
+                        .eq('id', targetDossierId);
+                    if (!dErr) {
+                        const viewName = this.currentUser?.role === 'association' ? 'v_dossiers_association' : 'dossiers_subventions';
+                        const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
+                        savedDossier = data || { id: targetDossierId, ...supabaseDossierRow };
+                    }
                 } else {
-                    const { data, error: dErr } = await this.supabase
+                    const { error: dErr } = await this.supabase
                         .from('dossiers_subventions')
-                        .insert(supabaseDossierRow)
-                        .select()
-                        .single();
-                    if (!dErr && data) savedDossier = data;
+                        .insert({ id: targetDossierId, ...supabaseDossierRow });
+                    if (!dErr) {
+                        const viewName = this.currentUser?.role === 'association' ? 'v_dossiers_association' : 'dossiers_subventions';
+                        const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
+                        savedDossier = data || { id: targetDossierId, ...supabaseDossierRow };
+                    }
                 }
             } catch (err) {
                 console.warn('Exception Supabase insert/update dossier_subvention :', err);
@@ -1715,24 +1705,10 @@ window.CCMVR.Store = {
         const montant = parseFloat(dossier.montant_vote || dossier.montant_propose_pole || dossier.montant_demande) || 0;
         const notes = patch.notes_internes_pole || patch.notes_internes_cdg || patch.nouvelle_etape_historique?.commentaire || '';
 
+        // Notifications ciblées (anti-spam) : seules les décisions finales votées sont envoyées par e-mail ;
+        // les étapes intermédiaires internes sont suivies via les pastilles d'action du portail.
         try {
-            if (newStatus === 'AVIS_POLE_FAVORABLE') {
-                const isHigh = montant >= 23000;
-                await window.CCMVR.NotificationService.notifyDossierAvisPole({
-                    dossier,
-                    structure,
-                    montant,
-                    isHigh,
-                    notes
-                });
-            } else if (newStatus === 'VISE_CDG') {
-                await window.CCMVR.NotificationService.notifyDossierVisaCdg({
-                    dossier,
-                    structure,
-                    montant,
-                    notes
-                });
-            } else if (newStatus === 'VOTE_CONSEIL') {
+            if (newStatus === 'VOTE_CONSEIL') {
                 const convention = this.state.conventions.find(c => c.dossier_id === dossier.id);
                 await window.CCMVR.NotificationService.notifyDossierVotedCouncil({
                     dossier,
@@ -2025,62 +2001,12 @@ window.CCMVR.Store = {
         }
 
         localStorage.removeItem('ccmvr_governance_' + resolvedStructId);
-        const customAccs = this.getCustomAssoAccounts().filter(a =>
-            a.structure_id !== resolvedStructId &&
-            a.structureId !== resolvedStructId &&
-            (siret ? a.siret !== siret : true) &&
-            (emailContact ? (a.email || '').toLowerCase() !== emailContact : true)
-        );
-        localStorage.setItem('ccmvr_custom_asso_accounts', JSON.stringify(customAccs));
         localStorage.setItem('ccmvr_saved_structures', JSON.stringify(this.state.structures));
         localStorage.setItem('ccmvr_custom_conventions', JSON.stringify(this.state.conventions));
         localStorage.setItem('ccmvr_custom_dossiers', JSON.stringify(this.state.dossiers_subventions));
         localStorage.setItem('ccmvr_custom_budgets', JSON.stringify(this.state.budgets_exercices));
         localStorage.setItem('ccmvr_custom_valeurs_criteres', JSON.stringify(this.state.valeurs_criteres));
         localStorage.setItem('ccmvr_prestations_nature_consommees', JSON.stringify(this.state.prestations_nature_consommees));
-    },
-
-    // Remise à zéro complète de l'application (purge intégrale Supabase + cache pour tests vierges)
-    async purgeAllTestDataAndReset() {
-        if (this.supabase) {
-            try {
-                await this.supabase.from('prestations_nature_consommees').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                await this.supabase.from('conventions').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                await this.supabase.from('valeurs_criteres').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                await this.supabase.from('budgets_exercices').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                await this.supabase.from('dossiers_subventions').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                await this.supabase.from('structures').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                try {
-                    await this.supabase.from('profiles').delete().eq('role', 'association');
-                } catch (_) {}
-            } catch (err) {
-                console.warn('Purge Supabase error:', err);
-            }
-        }
-        this.clearLocalCache();
-        try {
-            const allKeys = Object.keys(localStorage);
-            allKeys.forEach(k => {
-                if (k.startsWith('ccmvr_') && !['ccmvr_socles_communs', 'ccmvr_tronc_commun', 'ccmvr_formules_poles', 'ccmvr_annexes_poles'].includes(k)) {
-                    localStorage.removeItem(k);
-                }
-            });
-            const sessionKeys = Object.keys(sessionStorage);
-            sessionKeys.forEach(k => {
-                if (k.startsWith('ccmvr_')) {
-                    sessionStorage.removeItem(k);
-                }
-            });
-        } catch (_) {}
-        this.state.structures = [];
-        this.state.dossiers_subventions = [];
-        this.state.conventions = [];
-        this.state.prestations_nature_consommees = [];
-        this.state.budgets_exercices = [];
-        this.state.valeurs_criteres = [];
-        this.activeStructureId = null;
-        this.currentUser = window.CCMVR.CONFIG.PERSONAS.admin;
-        return true;
     },
 
     // Suppression intégrale d'un dossier (et de tous ses actes/conventions) par le CDG (pour purge des tests)
@@ -2454,10 +2380,10 @@ window.CCMVR.Store = {
                     .upload(storagePath, file, { upsert: true });
 
                 if (!error && data) {
-                    const { data: pubData } = this.supabase.storage
+                    const { data: signedData } = await this.supabase.storage
                         .from('justificatifs-subventions')
-                        .getPublicUrl(storagePath);
-                    fileUrl = pubData?.publicUrl || null;
+                        .createSignedUrl(storagePath, 3600);
+                    fileUrl = signedData?.signedUrl || null;
                     storageSuccess = true;
                 }
             } catch (err) {
@@ -3215,62 +3141,96 @@ window.CCMVR.Store = {
         return [...equips, ...assos].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     },
 
+    async getSignedJustificatifUrl(storagePath) {
+        if (!this.supabase || !storagePath) return null;
+        try {
+            const { data } = await this.supabase.storage
+                .from('justificatifs-subventions')
+                .createSignedUrl(storagePath, 3600);
+            return data?.signedUrl || null;
+        } catch (_) {
+            return null;
+        }
+    },
+
     async saveAgentTechnique(payload) {
-        const id = payload.id || this._genUuid();
         const prenom = (payload.prenom || '').trim();
         const nom = (payload.nom || '').trim().toUpperCase();
         const identifiant = (payload.identifiant || `${prenom.charAt(0)}.${nom}`)
-            .trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '');
-        const row = {
-            id,
-            prenom,
-            nom,
-            identifiant,
-            code_acces: (payload.code_acces || '1234').trim(),
-            specialite: (payload.specialite || 'Agent technique polyvalent').trim(),
-            telephone: (payload.telephone || '').trim(),
-            est_chef: Boolean(payload.est_chef),
-            actif: payload.actif !== false,
-            updated_at: new Date().toISOString()
-        };
+            .trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9._-]/g, '');
 
-        let saved = null;
-        let supabaseError = null;
-        if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { data, error } = await this.supabase.from('agents_techniques').upsert(row).select().single();
-                if (!error && data) {
-                    saved = data;
-                    this.state.tech_tables_ready = true;
-                } else if (error) {
-                    supabaseError = error.message || error.details || 'Erreur Supabase';
-                    console.error('[Supabase] saveAgentTechnique erreur:', error);
-                    if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
-                }
-            } catch (err) {
-                supabaseError = err?.message || 'Erreur réseau Supabase';
-                console.error('[Supabase] saveAgentTechnique exception:', err);
-            }
-        } else {
-            supabaseError = 'Hors ligne ou client Supabase non initialisé';
+        if (!this.supabase || !this.isAuthenticated) {
+            throw new Error('Authentification requise pour gérer les agents techniques.');
         }
 
-        const finalRow = saved || { ...row, created_at: new Date().toISOString() };
+        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
+            body: {
+                action: payload.id ? 'update' : 'create',
+                id: payload.id || undefined,
+                prenom,
+                nom,
+                identifiant,
+                code_acces: payload.code_acces || '',
+                specialite: payload.specialite || 'Agent technique polyvalent',
+                telephone: payload.telephone || '',
+                est_chef: Boolean(payload.est_chef),
+                actif: payload.actif !== false
+            }
+        });
+
+        if (error || !data?.success) {
+            const msg = data?.error || error?.message || 'Edge Function manage-tech-agent indisponible';
+            throw new Error(msg);
+        }
+
+        const finalRow = data.agent;
+        this.state.tech_tables_ready = true;
         const idx = this.state.agents_techniques.findIndex(a => a.id === finalRow.id);
         if (idx >= 0) this.state.agents_techniques[idx] = finalRow;
         else this.state.agents_techniques.push(finalRow);
         this.state.agents_techniques.sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr'));
         localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
-        return { ...finalRow, _syncedToSupabase: Boolean(saved), _supabaseError: supabaseError };
+        return { ...finalRow, _syncedToSupabase: true };
+    },
+
+    async resetAgentTechniqueCode(agentId, newCode) {
+        if (!this.supabase || !this.isAuthenticated) {
+            throw new Error('Authentification requise.');
+        }
+        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
+            body: { action: 'reset_code', id: agentId, code_acces: newCode }
+        });
+        if (error || !data?.success) {
+            throw new Error(data?.error || error?.message || 'Impossible de modifier le code d\'accès.');
+        }
+        return true;
+    },
+
+    async toggleAgentTechniqueActif(agentId, nextActif) {
+        if (!this.supabase || !this.isAuthenticated) {
+            throw new Error('Authentification requise.');
+        }
+        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
+            body: { action: 'toggle_active', id: agentId, actif: Boolean(nextActif) }
+        });
+        if (error || !data?.success) {
+            throw new Error(data?.error || error?.message || 'Impossible de modifier le statut.');
+        }
+        const idx = this.state.agents_techniques.findIndex(a => a.id === agentId);
+        if (idx >= 0 && data.agent) this.state.agents_techniques[idx] = data.agent;
+        localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
+        return data.agent;
     },
 
     async deleteAgentTechnique(agentId) {
-        if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { error } = await this.supabase.from('agents_techniques').delete().eq('id', agentId);
-                if (!error) this.state.tech_tables_ready = true;
-                else console.error('[Supabase] deleteAgentTechnique erreur:', error);
-            } catch (_) {}
+        if (!this.supabase || !this.isAuthenticated) {
+            throw new Error('Authentification requise.');
+        }
+        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
+            body: { action: 'delete', id: agentId }
+        });
+        if (error || !data?.success) {
+            throw new Error(data?.error || error?.message || 'Suppression impossible.');
         }
         this.state.agents_techniques = (this.state.agents_techniques || []).filter(a => a.id !== agentId);
         localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));

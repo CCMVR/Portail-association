@@ -113,6 +113,15 @@ window.CCMVR.CONFIG = {
             pole_code: 'TECHNIQUE',
             badgeColor: 'bg-amber-600 text-white'
         },
+        elu: {
+            id: 'elu',
+            email: 'elus@ccmvr.fr',
+            nom: 'Élus & Commission CCMVR',
+            titre: 'Consultation Commission & Conseil (Lecture seule)',
+            role: 'elu',
+            pole_code: null,
+            badgeColor: 'bg-violet-700 text-white'
+        },
         association: {
             id: 'association',
             email: '',

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Module Enfance, Jeunesse &amp; Solidarités 2027 — CCMVR</title>
+  <link rel="stylesheet" href="./css/theme-excel.css">
+  <link rel="stylesheet" href="./css/print.css">
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body>
+  <header class="app-header" id="enfance-app-header">
+    <div class="header-inner">
+      <div class="brand-block" id="enfance-brand-block">
+        <img src="./assets/logo.png" alt="Logo CCMVR" class="brand-logo">
+        <div class="brand-title">
+          <h1>Demande de Subvention 2027</h1>
+          <div class="subtitle">Communauté de Communes Marches du Velay Rochebaron • Enfance, Jeunesse &amp; Solidarités</div>
+        </div>
+      </div>
+
+      <div class="header-dossier-bar">
+        <div id="header-asso-status" class="hidden flex-gap">
+          <div class="dossier-pill">
+            <strong id="hdr-asso-nom">—</strong>
+            <span id="hdr-statut-badge" class="badge badge-non_commence">—</span>
+          </div>
+          <span id="hdr-save-status" class="save-indicator">Prêt</span>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-manual-save">Enregistrer</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-exit-dossier">Quitter</button>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-admin">Espace Contrôle de Gestion</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- VUE 1 : ACCUEIL & AUTHENTIFICATION (MODE AUTONOME) -->
+    <section id="view-landing">
+      <div class="hero-banner">
+        <div>
+          <h2>Campagne de Subventions de Fonctionnement 2027</h2>
+          <p>
+            Déposez une demande unique pour l'ensemble des services de votre association.
+            Les associations déjà connues de la CCMVR retrouvent automatiquement leur historique 2024–2025 pré-rempli.
+          </p>
+        </div>
+      </div>
+
+      <div class="landing-grid">
+        <div class="card">
+          <h2>1. Accéder à mon dossier pré-rempli</h2>
+          <p class="muted">
+            Si vous avez reçu votre lien personnalisé par mail, cliquez directement dessus.
+            Sinon, connectez-vous avec votre <strong>SIREN</strong> et votre <strong>code d'accès</strong> :
+          </p>
+          <form id="form-login-code">
+            <div class="form-group">
+              <label for="login-siren">SIREN (9 chiffres) ou SIRET (14 chiffres) *</label>
+              <input type="text" id="login-siren" class="form-control" maxlength="18" placeholder="Ex : 345006008" required>
+            </div>
+            <div class="form-group">
+              <label for="login-code">Code d'accès association *</label>
+              <input type="text" id="login-code" class="form-control" maxlength="16" placeholder="Ex : K7P9M2XQ" style="text-transform:uppercase;" required>
+            </div>
+            <button type="submit" class="btn btn-green" id="btn-login-code" style="width:100%;">Ouvrir mon dossier 2027</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>2. Première demande / Je n'ai pas de code</h2>
+          <p class="muted">
+            Pour les nouvelles associations ou celles qui n'ont pas encore déposé de classeur en 2026.
+            <em>(Si votre SIREN existe déjà, utilisez le bloc de gauche.)</em>
+          </p>
+          <form id="form-register-new">
+            <div class="form-group">
+              <label for="reg-siren">SIREN (9 chiffres) ou SIRET (14 chiffres) *</label>
+              <div class="flex-gap">
+                <input type="text" id="reg-siren" class="form-control" maxlength="18" placeholder="Ex : 123456789" required>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-lookup-siren" title="Rechercher sur l'annuaire officiel des entreprises">Vérifier / Pré-remplir</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="reg-nom">Nom de l'association *</label>
+                <input type="text" id="reg-nom" class="form-control" required>
+              </div>
+              <div class="form-group">
+                <label for="reg-commune">Commune</label>
+                <input type="text" id="reg-commune" class="form-control">
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="reg-email">Email de contact officiel *</label>
+              <input type="email" id="reg-email" class="form-control" required>
+            </div>
+
+            <div class="form-group">
+              <label>Type de dossier à déposer *</label>
+              <div class="parcours-cards">
+                <label class="parcours-box selected" id="box-parcours-enligne">
+                  <input type="radio" name="reg-parcours" value="en_ligne" checked>
+                  <strong>Formulaire en ligne CCMVR</strong>
+                  <div class="muted mt-1">Pour crèches, ALSH, accueils CAF ou associations souhaitant remplir le modèle complet.</div>
+                </label>
+                <label class="parcours-box" id="box-parcours-cerfa">
+                  <input type="radio" name="reg-parcours" value="cerfa">
+                  <strong>Dépôt CERFA 12156*06</strong>
+                  <div class="muted mt-1">Option simplifiée pour associations non conventionnées CAF (dépôt CERFA PDF + RIB).</div>
+                </label>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary" id="btn-register-new" style="width:100%;">Créer notre dossier 2027</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- VUE 2 : PORTAIL ASSOCIATION -->
+    <section id="view-association" class="hidden">
+      <div id="asso-online-wrapper">
+        <div class="excel-tabs-bar" id="excel-tabs-bar"></div>
+        <div class="excel-sheet-panel" id="excel-sheet-panel"></div>
+      </div>
+      <div id="asso-cerfa-wrapper" class="hidden"></div>
+    </section>
+
+    <!-- VUE 3 : ESPACE BACK-OFFICE (CDG / PÔLE ENFANCE / ÉLUS) -->
+    <section id="view-admin" class="hidden"></section>
+  </main>
+
+  <!-- ZONE IMPRESSION PDF RÉCÉPISSÉ -->
+  <section id="print-receipt-area"></section>
+
+  <!-- MODALE GLOBALE -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title">Information</h3>
+        <button type="button" class="btn btn-outline btn-sm" id="modal-close-btn">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- TOASTS -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

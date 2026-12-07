@@ -1,6 +1,13 @@
 # Dossiers et fichiers archivés (hors publication GitHub Pages)
 Archives/
 ARCHIVES_SUBVENTIONS/
+ANNEXES/
+
+# Scripts locaux sensibles, env & fichiers de publipostage
+scripts/.env
+scripts/publipostage_*.csv
+scripts/preview_*.json
+scripts/rapport_import_*.md
 
 # Document confidentiel de passation (contient les emplacements de mots de passe)
 DOSSIER_PASSATION*.docx

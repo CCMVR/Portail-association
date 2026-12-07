@@ -5,8 +5,8 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 5.0 — Mise en Production Publique Sécurisée (RLS strict, Supabase Auth intégral, Edge Function Agents Tech, Stockage privé & Relais Desktop)  
-**Date de révision :** 3 décembre 2026  
+**Version du document :** 6.0 — Unification Enfance-Jeunesse & Solidarités 2027, Rôle Élus & Pré-création des Comptes  
+**Date de révision :** 7 décembre 2026  
 
 ---
 
@@ -200,3 +200,25 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 * Synchronisation descendante vers un dossier local ou lecteur réseau partagé, paramétrable en 1 clic (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association`).
 * Protection anti-conflits par verrou atomique `.ccmvr-sync.lock`, empreintes SHA-256 et manifeste `.ccmvr-sync-manifest.json` préservant les fichiers ajoutés manuellement.
 * Application Windows autonome (`desktop/ccmvr_desktop.py` + `desktop/build_exe.ps1`) et mode secours Chrome/Edge (`File System Access API` dans `js/app-sync.js`).
+
+---
+
+## 11. UNIFICATION ENFANCE-JEUNESSE & SOLIDARITÉS 2027, RÔLE ÉLUS & PRÉ-CRÉATION DES COMPTES (VERSION 6.0)
+
+### 11.1 Guichet Unique Unifié dès Janvier 2027
+* Afin d'éviter une double bascule d'outil entre 2027 et 2028, le formulaire analytique Enfance-Jeunesse & Solidarités 2027 (`modules/enfance/`) est directement embarqué au sein du Portail Général sous l'onglet **`Demande Enfance-Jeunesse 2027`** (`asso_enfance_2027`).
+* Une association orientée vers le Pôle Enfance-Jeunesse dans le formulaire général (hors aide en nature exclusive) est automatiquement invitée à basculer en 1 clic vers ce dossier analytique multi-services par SIREN (historique 2024–2025 pré-rempli, calculateurs horaires/Ados/CAF, bilan Actif/Passif, ventilation `%`).
+* **Exigence allégée des pièces justificatives 2027 :** afin de ne pas bloquer le dépôt, seules les pièces essentielles sont exigées côté Enfance-Jeunesse : **RIB** (ou option d'envoi par e-mail), **Plaquette comptable Bilan/CR** (optionnelle, ≤ 3 Mo) et **CERFA 12156\*06** uniquement pour le parcours simplifié hors conventionnement CAF — sans blocage sur la checklist des 10 pièces *Le Compte Asso*.
+
+### 11.2 Verrou Anti-Écrasement Multi-Interlocuteurs & Pont Atomique vers le Circuit de Convention
+* **Verrou optimiste (`updated_at`) :** lorsqu'une même structure regroupe plusieurs services et interlocuteurs sur un même SIREN, toute tentative d'enregistrement sur une version obsolète déclenche une alerte de conflit (`CONFLICT_UPDATED_AT`) invitant à recharger les dernières saisies sans perte silencieuse.
+* **Synchronisation automatique vers le circuit aval :** lors de la validation finale, `demandesub2027_submit_my_dossier_auth()` déclenche `demandesub2027_sync_to_portail_dossier()`, créant ou mettant à jour le dossier dans `dossiers_subventions` (Pôle `ENFANCE`) et `budgets_exercices` pour permettre l'instruction CdG (≥ 23 000 €), le vote du Conseil Communautaire, la génération des conventions 2027 et les signatures 2/2.
+* **Passerelle Back-Office :** depuis toute fiche d'instruction `ENFANCE`, le Contrôle de Gestion et le Pôle Enfance-Jeunesse accèdent directement au Simulateur Référentiel 2027 (Crèches PSU/PAJE, ALSH, régulation trésorerie > 150 j, 55 % PS + 100 % CTG) et peuvent reporter en 1 clic le montant arbitré sur `montant_propose_pole`.
+
+### 11.3 Rôle Élus & Commission (`elus@ccmvr.fr`, 100 % Lecture Seule)
+* Création du rôle `elu` doté exclusivement de politiques RLS `SELECT` et d'une interface dédiée en deux vues :
+  1. **Commission Enfance 2027 :** KPI globaux, graphique comparatif SVG (Demandé 2027 vs Simulé Référentiel 2027 vs Versé 2026), filtres par commune/service/alerte trésorerie et consultation des fiches détaillées sans aucun bouton de modification ou suppression.
+  2. **Synthèse Subventions (Tous Pôles) :** tableau consolidé des demandes, propositions des Pôles, votes du Conseil et valorisation des aides en nature.
+
+### 11.4 Import Historique 2026 & Pré-création des Comptes Associations
+* Le script `scripts/import_unifie_enfance_2027.py --apply --provision-accounts` importe les dossiers 2026 nettoyés dans `structures` + `demandesub2027_*`, pré-crée les comptes Supabase Auth des associations (avec mot de passe temporaire aléatoire et `structure_id` pré-lié) ainsi que le compte `elus@ccmvr.fr`, et produit le fichier local de publipostage `scripts/publipostage_portail_2027.csv` (exclu de Git).

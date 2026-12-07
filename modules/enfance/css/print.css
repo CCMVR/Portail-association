@@ -1,0 +1,69 @@
+/* ==========================================================================
+   Feuille de style impression / Récépissé PDF horodaté
+   ========================================================================== */
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    font-size: 11.5px;
+  }
+
+  .app-header,
+  .main-container,
+  .modal-backdrop,
+  .toast-container,
+  .no-print {
+    display: none !important;
+  }
+
+  #print-receipt-area {
+    display: block !important;
+    padding: 0;
+    margin: 0;
+  }
+
+  .receipt-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 3px solid #3D3566;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .receipt-header img {
+    height: 46px;
+  }
+
+  .receipt-section {
+    margin-bottom: 14px;
+    page-break-inside: avoid;
+  }
+
+  .receipt-section h3 {
+    background: #D9E1F2;
+    color: #142A54;
+    padding: 4px 8px;
+    margin: 0 0 6px 0;
+    font-size: 12.5px;
+    border: 1px solid #8EA9DB;
+  }
+
+  .receipt-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+
+  .receipt-table th,
+  .receipt-table td {
+    border: 1px solid #888888;
+    padding: 4px 6px;
+  }
+
+  .receipt-table th {
+    background: #EDEDED;
+    text-align: left;
+  }
+}

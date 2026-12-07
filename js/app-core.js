@@ -59,6 +59,9 @@ window.CCMVR.Modules.Core = {
             });
         }
 
+        if (typeof this.initEnfanceBridgeListener === 'function') {
+            this.initEnfanceBridgeListener();
+        }
         if (!window.CCMVR.Store.isAuthenticated) {
             this.renderAuthScreen();
             return;
@@ -1241,6 +1244,7 @@ window.CCMVR.Modules.Core = {
         else if (role === 'pole_batiments') this.currentTab = 'nat_pointage';
         else if (role === 'service_technique') this.currentTab = 'tech_dashboard';
         else if (role === 'agent_technique') this.currentTab = 'tech_saisie';
+        else if (role === 'elu') this.currentTab = 'elu_enfance_2027';
         else if (role === 'association') this.currentTab = 'asso_profil';
     },
 
@@ -1289,6 +1293,7 @@ window.CCMVR.Modules.Core = {
         if (role === 'admin') {
             return [
                 { id: 'cdg_dashboard', label: 'Pilotage 360° & Visas', icon: 'shield-check', alertCount: counts.cdg_dashboard },
+                { id: 'enfance_campagne_2027', label: 'Campagne Enfance-Jeunesse 2027', icon: 'baby', alertCount: 0 },
                 { id: 'cdg_associations', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
                 { id: 'cdg_registre', label: 'Registre des Conventions', icon: 'file-check-2', alertCount: counts.cdg_registre },
                 { id: 'cdg_nature', label: 'Aides en Nature & Barèmes', icon: 'calculator', alertCount: 0 },
@@ -1306,6 +1311,7 @@ window.CCMVR.Modules.Core = {
         if (role === 'pole_metier') {
             const poleCode = store.currentUser.pole_code;
             return [
+                ...(poleCode === 'ENFANCE' ? [{ id: 'enfance_campagne_2027', label: 'Campagne & Simulateur 2027', icon: 'baby', alertCount: 0 }] : []),
                 { id: 'pole_instruction', label: `Instruction Dossiers (${poleCode})`, icon: 'inbox', alertCount: counts.pole_instruction },
                 { id: 'pole_annexe', label: `Annexes & Conventions (${poleCode})`, icon: 'file-edit', alertCount: 0 },
                 { id: 'pole_conventions', label: 'Registre & Création Conventions', icon: 'file-text', alertCount: 0 },
@@ -1360,6 +1366,12 @@ window.CCMVR.Modules.Core = {
                 { id: 'tech_historique', label: 'Mes Saisies', icon: 'history', alertCount: 0 }
             ];
         }
+        if (role === 'elu') {
+            return [
+                { id: 'elu_enfance_2027', label: 'Commission Enfance 2027', icon: 'presentation', alertCount: 0 },
+                { id: 'elu_synthese', label: 'Synthèse Subventions (Tous Pôles)', icon: 'bar-chart-3', alertCount: 0 }
+            ];
+        }
         // Association
         const sId = store.activeStructureId;
         const convs = store.getEnrichedConventions().filter(c => c.structure_id === sId);
@@ -1373,6 +1385,7 @@ window.CCMVR.Modules.Core = {
         });
         return [
             { id: 'asso_profil', label: 'Mon Identité SIREN, Statuts & CER', icon: 'building-2', alertCount: 0 },
+            { id: 'asso_enfance_2027', label: 'Demande Enfance-Jeunesse 2027', icon: 'file-spreadsheet', alertCount: 0 },
             { id: 'asso_demande', label: 'Déposer une Demande & Budget', icon: 'file-plus-2', alertCount: 0 },
             { id: 'asso_conventions', label: 'Suivre mes Demandes & Conventions', icon: 'clipboard-list', alertCount: counts.asso_conventions },
             hasSignedMb ? { id: 'asso_minibus', label: 'Réserver Minibus & Aides en Nature', icon: 'truck', alertCount: 0 } : null
@@ -1384,8 +1397,8 @@ window.CCMVR.Modules.Core = {
         const user = store.currentUser;
         const personas = window.CCMVR.CONFIG.PERSONAS;
 
-        // 1. Comptes internes CCMVR en priorité (5 Pôles Métiers + CDG + Services Techniques)
-        const internalKeys = ['admin', 'sport', 'enfance', 'culture', 'tourisme', 'economie', 'accueil', 'batiments', 'service_technique'];
+        // 1. Comptes internes CCMVR en priorité (5 Pôles Métiers + CDG + Élus + Services Techniques)
+        const internalKeys = ['admin', 'sport', 'enfance', 'culture', 'tourisme', 'economie', 'elu', 'accueil', 'batiments', 'service_technique'];
         const internalOpts = internalKeys.map(k => {
             const p = personas[k];
             if (!p) return '';
@@ -1719,6 +1732,9 @@ window.CCMVR.Modules.Core = {
             case 'asso_profil':
                 this.renderAssoProfil(container);
                 break;
+            case 'asso_enfance_2027':
+                this.renderAssoEnfance2027(container);
+                break;
             case 'asso_demande':
                 this.renderAssoDemandeForm(container);
                 break;
@@ -1727,6 +1743,17 @@ window.CCMVR.Modules.Core = {
                 break;
             case 'asso_conventions':
                 this.renderAssoConventions(container);
+                break;
+
+            // VUES MODULE ENFANCE 2027 & ÉLUS
+            case 'enfance_campagne_2027':
+                this.renderEnfanceCampagneBackoffice(container);
+                break;
+            case 'elu_enfance_2027':
+                this.renderEnfanceCampagneBackoffice(container, 'elu');
+                break;
+            case 'elu_synthese':
+                this.renderEluSyntheseGlobale(container);
                 break;
 
             default:

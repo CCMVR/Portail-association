@@ -16,6 +16,9 @@ window.CCMVR.App = Object.assign(
     window.CCMVR.Modules.Technique || {},
     window.CCMVR.Modules.SyncDossier || {},
     window.CCMVR.Modules.Asso || {},
+    window.CCMVR.Modules.AssoSuivi || {},
+    window.CCMVR.Modules.EnfanceBridge || {},
+    window.CCMVR.Modules.Elu || {},
     window.CCMVR.Modules.ModalsDossier || {},
     window.CCMVR.Modules.ModalsConvention || {},
     window.CCMVR.Modules.ModalsAnnuaire || {}

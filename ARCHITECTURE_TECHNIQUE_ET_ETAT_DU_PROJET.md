@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 3 décembre 2026 (v5.0 — Durcissement Production Public : RLS strict, Vue `v_dossiers_association`, Edge Function `manage-tech-agent`, Stockage privé & Relais Desktop SHA-256)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 7 décembre 2026 (v6.0 — Unification Module Enfance-Jeunesse & Solidarités 2027, Rôle Élus/Commission en lecture seule, Verrou optimiste multi-interlocuteurs & Allègement modulaire)*
 
 ---
 
@@ -22,10 +22,11 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── schema_supabase.sql                          # DDL PostgreSQL 15+ complet (tables, clés étrangères CASCADE, RLS strict)
 ├── supabase_migration_services_techniques.sql   # Migration SQL idempotente (agents_techniques, equipements_sites, interventions_techniques)
 ├── supabase_production_hardening.sql            # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v5.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v5.0)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v5.0)
-├── .gitignore                                   # Exclusion des archives (Archives/), builds (.exe) et DOSSIER_PASSATION*.docx
+├── supabase_migration_unification_enfance_2027.sql # Migration v6.0 : tables demandesub2027_*, rôle elu, pont atomique & verrou optimiste
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.0)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.0)
+├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -33,8 +34,19 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── charte_de_bonne_conduite.md              # Charte d'engagement réciproque collectivité / associations
 │   ├── modele_convention_cadre_ccmvr.md         # Tronc commun contractuel verrouillé (12 articles juridiques socles)
 │   └── sample_official_document.pdf             # Spécimen PDF officiel de référence
+├── modules/
+│   └── enfance/                                 # Module autonome Enfance-Jeunesse & Solidarités 2027 (ES6 embarqué via iframe + postMessage)
+│       ├── index.html                           # Point d'entrée module (mode embarqué ?embedded=1 ou autonome)
+│       ├── css/                                 # Charte visuelle Excel fidèle (theme-excel.css, print.css)
+│       └── js/
+│           ├── config.js, state.js, supabase-client.js, main.js, validation.js
+│           ├── calcul-compta.js, calcul-heures.js, ui-helpers.js
+│           ├── tabs/                            # 8 onglets (Notice..Déclaration) + parcours CERFA
+│           └── admin/                           # Simulateur 2027, Ratios 150j, Exports .xlsx, commission-view.js & admin-dashboard.js
 ├── scripts/
-│   └── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local des conventions PDF & purge sécurisée
+│   ├── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local des conventions PDF & purge sécurisée
+│   ├── .env.example                             # Modèle variables locales pour import unifié
+│   └── import_unifie_enfance_2027.py            # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
 ├── desktop/                                     # Logiciel Desktop Windows & moteur de synchronisation automatique
 │   ├── sync_engine.py                           # Moteur anti-conflits (.ccmvr-sync.lock, SHA-256, manifeste, ANNEE_POLE / POLE_ANNEE)
 │   ├── ccmvr_desktop.py                         # Fenêtre Edge WebView2 + serveur local + synchro auto en arrière-plan
@@ -59,8 +71,11 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
     ├── app-regie.js                             # Calendrier minibus, locaux, états des lieux
     ├── app-technique.js                         # Saisie mobile terrain, agenda partagé bidirectionnel, journal CSV & admin tech
     ├── app-sync.js                              # UI Dossier Automatique (Desktop pywebview & Web File System Access)
-    ├── app-asso.js                              # Extranet association : multi-signataires, budget simplifié/PCG, mode nature
-    ├── modals-dossier.js                        # Modales d'instruction 360°, transitions workflow, double note & suivi signatures
+    ├── app-asso.js                              # Extranet association : identité, multi-signataires, demande & budget (<23k/PCG/nature)
+    ├── app-asso-suivi.js                        # Suivi association : minibus, état des lieux, conventions actives & compléments
+    ├── app-enfance-bridge.js                    # Pont postMessage & iframe vers modules/enfance/ (Asso, CdG, Pôle Enfance, Élus)
+    ├── app-elu.js                               # Synthèse multi-pôles 100 % lecture seule pour Élus & Commission
+    ├── modals-dossier.js                        # Modales d'instruction 360°, passerelle Enfance 2027, transitions & mode lecture seule Élu
     ├── modals-convention.js                     # Modales de conventions, avenants, scan PDF-Lib dernière page & signature OTP
     ├── modals-annuaire.js                       # Modales API Entreprise, lecteur PDF, checklist 10 pièces, édition CdG & CER
     └── app.js                                   # Orchestrateur fusionnant tous les modules dans window.CCMVR.App
@@ -107,6 +122,10 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
 | **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique.js`, `store.js` | `renderTechAdministration`, `saveAgentTechnique`, `saveEquipementSite`, `updateTarifHoraireTechnique` |
 | **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows** | `app-sync.js`, `desktop/sync_engine.py`, `desktop/ccmvr_desktop.py` | `renderCdgSyncDossier`, `runWebDirectorySync`, `sync_folder`, `DistributedFolderLock` |
+| **Module Enfance-Jeunesse 2027 (Multi-services, Bilan, Barèmes 2027)** | `app-enfance-bridge.js` & `modules/enfance/` | `renderAssoEnfance2027`, `renderEnfanceCampagneBackoffice`, `openEnfanceAnalyseForSiren`, `simulateDossier2027` |
+| **Suivi Association (Minibus, Conventions, Compléments Incomplet)** | `app-asso-suivi.js` | `renderAssoMinibusAndNature`, `renderAssoConventions`, `openCompleteIncompleteDossier`, `submitIncompleteComplements` |
+| **Vue Élus & Commission (Lecture Seule & Synthèse Graphique SVG)** | `app-elu.js` & `modules/enfance/js/admin/commission-view.js` | `renderEluSyntheseGlobale`, `renderCommissionSummaryView`, `ccmvr_is_elu` |
+| **Pont Atomique Enfance → Portail & Verrou Anti-Écrasement** | `supabase_migration_unification_enfance_2027.sql` & `modules/enfance/js/state.js` | `demandesub2027_sync_to_portail_dossier`, `demandesub2027_save_my_dossier_auth` (`CONFLICT_UPDATED_AT`), `demandesub2027_apply_proposition_to_portail` |
 
 ### 2.2 Contraintes Strictes de la Base PostgreSQL Supabase
 
@@ -182,7 +201,8 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 | `batiments@ccmvr.fr` | `pole_batiments` | `BATIMENTS` | Pointage des heures d'agents techniques, valorisation des salles/locaux, gestion équipe & tarif technique. |
 | `technique@ccmvr.fr` | `service_technique` | `TECHNIQUE` | Chef des Services Techniques : agenda partagé, création/réinitialisation codes agents, pilotage interventions. |
 | `<identifiant>@tech.ccmvr.local` | `agent_technique` | `TECHNIQUE` | Agent technique terrain (PWA mobile, connexion identifiant + code ≥ 6 car. via `manage-tech-agent`, file hors-ligne). |
-| Comptes associations externes | `association` | `null` | Extranet isolé (`v_dossiers_association`) : fiche légale certifiée, multi-signataires avec persistance, brouillons, budget unifié/PCG, dispense nature, conventions actives 2/2 distinctes, accès minibus conditionné. |
+| `elus@ccmvr.fr` | `elu` | `null` | **Consultation Commission & Conseil (100 % Lecture Seule) :** synthèse multi-pôles (`elu_synthese`), tableau & graphiques Commission Enfance 2027 (`commission-view.js`), zéro droit d'écriture/suppression/réouverture (RLS + UI). |
+| Comptes associations externes | `association` | `null` | Extranet isolé (`v_dossiers_association`) : fiche légale certifiée, multi-signataires, demande standard ou module analytique Enfance 2027 (`asso_enfance_2027`), conventions actives 2/2, accès minibus conditionné. |
 
 ---
 
@@ -225,3 +245,10 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - Script `Archivage_Subventions_Serveur.ps1` téléchargeant effectivement les PDF signés sur disque et gérant la purge distante sécurisée.
 17. **Durcissement Sécurité Production Publique (v5.0) :**
     - Suppression des caches de démo, mots de passe codés en dur et du module provisoire ; Auth Supabase intégrale (`resetPasswordForEmail`, double Admin `controle@ccmvr.fr` & `admin@ccmvr.fr`), Edge Function `manage-tech-agent`, RLS strict + vue `v_dossiers_association`, bucket Storage privé avec relais & purge SHA-256 Desktop, modale Mentions légales/RGPD (`contact@marchesduvelayrochebaron.fr`) et dossier de passation Word (`DOSSIER_PASSATION_ET_EXPLOITATION_PORTAIL_CCMVR.docx`).
+18. **Unification Enfance-Jeunesse 2027, Rôle Élus & Allègement Modulaire (v6.0) :**
+    - Intégration des 8 tables `demandesub2027_*` et du bucket `demandesub2027_docs` dans le Supabase du Portail (`fnudhgwtgqznstnmzdfp`) avec liaison directe `structure_id` et `portail_dossier_id`.
+    - Embarquement transparent de `modules/enfance/` par iframe + `postMessage` (`CCMVR_ENFANCE_READY` / `CCMVR_INIT_CONTEXT` / `CCMVR_ENFANCE_SUBMITTED` / `CCMVR_ENFANCE_PROPOSITION_APPLIED`) sans alourdir `app-asso.js`.
+    - Verrou optimiste anti-écrasement (`updated_at` avec tolérance 2 s) pour les structures multi-interlocuteurs partageant un même SIREN.
+    - Pont atomique `demandesub2027_sync_to_portail_dossier()` créant/mettant à jour `dossiers_subventions` et `budgets_exercices` dès la soumission, et report en 1 clic des montants simulés vers `montant_propose_pole`.
+    - Compte `elus@ccmvr.fr` (`role = 'elu'`) en lecture seule stricte (synthèse tous pôles + vue Commission Enfance 2027 avec comparatif SVG).
+    - Import unifié 2026 + pré-création des comptes Associations et Élus via `scripts/import_unifie_enfance_2027.py`.

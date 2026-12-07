@@ -282,6 +282,11 @@ window.CCMVR.Modules.ModalsDossier = {
         const montantRecommande = d.montant_propose_pole || d.montant_demande;
         const isHigh = store.isDossierSoumisCdg(d);
         const isAsso = store.currentUser?.role === 'association';
+        const isElu = store.currentUser?.role === 'elu';
+        const isReadOnlyModal = isAsso || isElu;
+        const enfanceBridgeHtml = (typeof this.renderEnfanceDossierBridgeCard === 'function')
+            ? this.renderEnfanceDossierBridgeCard(d)
+            : '';
 
         content.innerHTML = `
             <div class="p-6 space-y-4">
@@ -299,9 +304,11 @@ window.CCMVR.Modules.ModalsDossier = {
                                 ${d.nature_demande === 'NATURE' ? '🚐 Concours en Nature' : (d.nature_demande === 'MIXTE' ? '🤝 Mixte (Monétaire + Nature)' : '💶 Monétaire')}
                             </span>
                             ${this.getWorkflowBadge(d.statut_workflow, d)}
-                            <button type="button" onclick="CCMVR.App.openChangeDossierCategoryModal('${d.id}')" class="px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition" title="Changer ou réajuster le dispositif du dossier">
-                                ✏️ Dispositif
-                            </button>
+                            ${!isReadOnlyModal ? `
+                                <button type="button" onclick="CCMVR.App.openChangeDossierCategoryModal('${d.id}')" class="px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition" title="Changer ou réajuster le dispositif du dossier">
+                                    ✏️ Dispositif
+                                </button>
+                            ` : ''}
                         </div>
                         <h2 class="text-lg font-extrabold text-slate-900 mt-1">${s.nom_officiel || 'Association'} — ${d.intitule_projet}</h2>
                         <div class="text-xs text-slate-500">Demande : <strong class="text-slate-900">${fin.formatCurrency(d.montant_demande)}</strong> • Déposé le : ${new Date(d.date_depot || d.created_at || Date.now()).toLocaleDateString('fr-FR')}</div>
@@ -350,6 +357,8 @@ window.CCMVR.Modules.ModalsDossier = {
                         </div>
                     `;
                 })()}
+
+                ${enfanceBridgeHtml}
 
                 <!-- 1. IDENTITÉ & GOUVERNANCE DE L'ASSOCIATION -->
                 <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5 text-xs">
@@ -415,9 +424,11 @@ window.CCMVR.Modules.ModalsDossier = {
                             <strong class="text-slate-900 font-bold uppercase tracking-wider text-[11px]">2. Pièces Réglementaires (Flux Le Compte Asso / RNA)</strong>
                             ${docsSummaryBadge}
                         </div>
-                        <button type="button" onclick="CCMVR.App.openLeCompteAssoChecklistModal('${s.id}')" class="text-blue-600 hover:text-blue-800 text-[11px] font-bold">
-                            Gérer les 10 pièces ↗
-                        </button>
+                        ${!isReadOnlyModal ? `
+                            <button type="button" onclick="CCMVR.App.openLeCompteAssoChecklistModal('${s.id}')" class="text-blue-600 hover:text-blue-800 text-[11px] font-bold">
+                                Gérer les 10 pièces ↗
+                            </button>
+                        ` : ''}
                     </div>
                     <div class="overflow-x-auto bg-white rounded-lg border border-slate-200 max-h-44 overflow-y-auto">
                         <table class="w-full text-left text-xs">
@@ -470,11 +481,13 @@ window.CCMVR.Modules.ModalsDossier = {
                             <span class="p-1 rounded-md bg-orange-100 text-orange-800 font-black text-[10px] uppercase">Grille Officielle</span>
                             <strong class="text-orange-950 font-bold uppercase tracking-wider text-xs">📊 Grille d'Évaluation & Calcul de Subvention — ${d.pole.libelle || 'Pôle'}</strong>
                         </div>
-                        <div class="flex items-center gap-2">
-                            <button type="button" onclick="document.getElementById('modal-montant-propose').value = '${montantFormuleTheorique}'; CCMVR.App.toast('Montant aligné sur le calcul officiel : ${fin.formatCurrency(montantFormuleTheorique)}');" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition shadow-2xs">
-                                <i data-lucide="check" class="w-3.5 h-3.5"></i> Aligner la proposition sur le calcul
-                            </button>
-                        </div>
+                        ${!isReadOnlyModal ? `
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="document.getElementById('modal-montant-propose').value = '${montantFormuleTheorique}'; CCMVR.App.toast('Montant aligné sur le calcul officiel : ${fin.formatCurrency(montantFormuleTheorique)}');" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition shadow-2xs">
+                                    <i data-lucide="check" class="w-3.5 h-3.5"></i> Aligner la proposition sur le calcul
+                                </button>
+                            </div>
+                        ` : ''}
                     </div>
 
                     <!-- Affichage de la grille d'évaluation -->
@@ -624,7 +637,29 @@ window.CCMVR.Modules.ModalsDossier = {
                     </div>
                 ` : ''}
 
-                ${isAsso ? `
+                ${isElu ? `
+                    <!-- 5. SYNTHÈSE CONSULTATION ÉLUS (LECTURE SEULE) -->
+                    <div class="p-4 bg-violet-50/50 rounded-xl border border-violet-200 space-y-2 text-xs">
+                        <div class="flex items-center justify-between border-b border-violet-200 pb-2">
+                            <strong class="text-violet-950 font-bold uppercase tracking-wider text-[11px]">🏛️ Synthèse Commission &amp; Élus (Lecture Seule)</strong>
+                            <span class="text-violet-800 text-[11px]">Statut : <strong>${d.statut_workflow}</strong></span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                            <div class="p-2.5 bg-white rounded-lg border border-violet-100">
+                                <span class="text-[10px] uppercase font-bold text-slate-500 block">Montant demandé</span>
+                                <strong class="font-mono-code text-sm text-slate-900">${fin.formatCurrency(d.montant_demande)}</strong>
+                            </div>
+                            <div class="p-2.5 bg-white rounded-lg border border-violet-100">
+                                <span class="text-[10px] uppercase font-bold text-slate-500 block">Montant proposé Pôle</span>
+                                <strong class="font-mono-code text-sm text-indigo-700">${d.montant_propose_pole != null ? fin.formatCurrency(d.montant_propose_pole) : '—'}</strong>
+                            </div>
+                            <div class="p-2.5 bg-white rounded-lg border border-violet-100">
+                                <span class="text-[10px] uppercase font-bold text-slate-500 block">Montant voté Conseil</span>
+                                <strong class="font-mono-code text-sm text-emerald-700">${d.montant_vote != null ? fin.formatCurrency(d.montant_vote) : '—'}</strong>
+                            </div>
+                        </div>
+                    </div>
+                ` : isAsso ? `
                     <!-- 5. COMMUNICATION & RETOURS SERVICES INSTRUCTEURS (Vue Association) -->
                     <div class="p-4 bg-blue-50/50 rounded-xl border border-blue-200 space-y-3 text-xs">
                         <div class="flex items-center justify-between border-b border-blue-200 pb-2">
@@ -679,7 +714,7 @@ window.CCMVR.Modules.ModalsDossier = {
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
-                        ${!isAsso && (d.statut_workflow === 'DEPOSE' || d.statut_workflow === 'EN_INSTRUCTION' || d.statut_workflow === 'RETOUR_INCOMPLET_SOUMIS' || d.statut_workflow === 'INCOMPLET') ? `
+                        ${!isReadOnlyModal && (d.statut_workflow === 'DEPOSE' || d.statut_workflow === 'EN_INSTRUCTION' || d.statut_workflow === 'RETOUR_INCOMPLET_SOUMIS' || d.statut_workflow === 'INCOMPLET') ? `
                             ${isHigh ? `
                                 <span class="text-xs text-indigo-900 font-bold px-2 py-1 bg-indigo-50 border border-indigo-200 rounded-md">
                                     Étape 1 : Visa CDG requis (≥ 23 000 €)
@@ -706,7 +741,7 @@ window.CCMVR.Modules.ModalsDossier = {
                             `}
                         ` : ''}
 
-                        ${d.statut_workflow === 'VISE_CDG' ? `
+                        ${!isReadOnlyModal && d.statut_workflow === 'VISE_CDG' ? `
                             <span class="text-xs text-indigo-800 font-bold px-2 py-1 bg-indigo-50 border border-indigo-200 rounded-md">
                                 ✓ Visé CDG (Étape 1 validée) → Étape 2 : Avis Pôle requis
                             </span>
@@ -721,7 +756,7 @@ window.CCMVR.Modules.ModalsDossier = {
                             </button>
                         ` : ''}
 
-                        ${d.statut_workflow === 'AVIS_POLE_FAVORABLE' ? `
+                        ${!isReadOnlyModal && d.statut_workflow === 'AVIS_POLE_FAVORABLE' ? `
                             <span class="text-xs text-emerald-800 font-bold px-2 py-1 bg-emerald-50 border border-emerald-200 rounded-md">
                                 ✓ Avis Pôle Favorable (Prêt pour Commission)
                             </span>
@@ -730,7 +765,7 @@ window.CCMVR.Modules.ModalsDossier = {
                             </button>
                         ` : ''}
 
-                        ${d.statut_workflow === 'RETOUR_CDG_POLE' ? `
+                        ${!isReadOnlyModal && d.statut_workflow === 'RETOUR_CDG_POLE' ? `
                             <span class="text-xs text-amber-900 font-extrabold px-2.5 py-1 bg-amber-100 border border-amber-300 rounded-md">⚠️ Réserves CdG en cours</span>
                             <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'INCOMPLET')" class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-extrabold transition shadow-2xs flex items-center gap-1.5" title="Transmettre à l'association pour régulariser le projet, le budget ou les pièces">
                                 ⚠️ Transmettre à l'Association (Incomplet)
@@ -743,7 +778,7 @@ window.CCMVR.Modules.ModalsDossier = {
                             </button>
                         ` : ''}
 
-                        ${d.statut_workflow === 'VALIDE_COMMISSION' ? `
+                        ${!isReadOnlyModal && d.statut_workflow === 'VALIDE_COMMISSION' ? `
                             <span class="text-xs text-purple-800 font-bold px-2 py-1 bg-purple-50 border border-purple-200 rounded-md">Validé en Commission</span>
                             <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VOTE_CONSEIL')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
                                 ★ Acter Vote Conseil & Générer Convention

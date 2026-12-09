@@ -107,8 +107,18 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
 
     // Cas 1 : Note CAF sans fonctionnement à l'heure (55 % PS + 100 % CTG)
     if (s.type_service === 'autre_caf') {
-      const ps = parseNum(d.ps_caf) || 0;
-      const ctg = parseNum(d.ctg_caf) || 0;
+      const recs = bundle.recettes || [];
+      const recMatch = (y) => recs.find((r) => ((r.service_id && s.id && r.service_id === s.id) || (r.service_client_key && r.service_client_key === s.client_key)) && Number(r.annee) === y) || {};
+      const r27 = recMatch(2027);
+      const r26 = recMatch(2026);
+      const recSelected = yearMode === '2027'
+        ? {
+          r70_73_ps_caf: parseNum(r27.r70_73_ps_caf) ?? parseNum(r26.r70_73_ps_caf),
+          r70_73_ctg_caf: parseNum(r27.r70_73_ctg_caf) ?? parseNum(r26.r70_73_ctg_caf),
+        }
+        : r26;
+      const ps = parseNum(recSelected.r70_73_ps_caf) ?? parseNum(d.ps_caf) ?? 0;
+      const ctg = parseNum(recSelected.r70_73_ctg_caf) ?? parseNum(d.ctg_caf) ?? 0;
       const subv = round2(0.55 * ps + 1.0 * ctg);
       resultsByService.push({
         service_id: s.id,

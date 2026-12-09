@@ -1,6 +1,6 @@
 import { fmtEuro, parseNum } from '../calcul-compta.js';
 import { SUPPORT_EMAIL } from '../config.js';
-import { flushSave, isReadOnly, notify, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
+import { canSubmitFinal, flushSave, isReadOnly, notify, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
 import { uploadDocument, uploadDocumentAuth } from '../supabase-client.js';
 import { esc, formatDocTypeLabel, renderPrintReceipt, showToast } from '../ui-helpers.js';
 import { validateDossier } from '../validation.js';
@@ -115,9 +115,14 @@ export function renderCerfaFlow(container) {
           ` : `
             <div class="banner banner-ok">Dossier CERFA complet (${fmtEuro(Number(dos.subvention_demandee_total) || 0)}). Prêt à être transmis.</div>
           `}
+          ${!canSubmitFinal() ? `
+            <div class="banner banner-yellow">
+              <strong>Compte secondaire (droits restreints) :</strong> vous pouvez préparer le brouillon CERFA, mais seul le compte principal (ou un compte habilité) peut transmettre définitivement le dossier.
+            </div>
+          ` : ''}
           <div class="flex-between">
             <span class="muted">En validant, vous attestez l'exactitude des informations transmises.</span>
-            <button type="button" class="btn btn-green" id="c-btn-submit" ${!checkRes.isValid ? 'disabled' : ''}>Transmettre mon dossier CERFA</button>
+            <button type="button" class="btn btn-green" id="c-btn-submit" ${(!checkRes.isValid || !canSubmitFinal()) ? 'disabled' : ''}>Transmettre mon dossier CERFA</button>
           </div>
         </div>
       ` : ''}
@@ -149,7 +154,7 @@ export function renderCerfaFlow(container) {
         }
       }
       const btnSub = document.getElementById('c-btn-submit');
-      if (btnSub) btnSub.disabled = !res.isValid;
+      if (btnSub) btnSub.disabled = !res.isValid || !canSubmitFinal();
     };
 
     const btnSwitch = document.getElementById('btn-switch-online');

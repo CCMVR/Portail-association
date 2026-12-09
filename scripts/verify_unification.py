@@ -141,6 +141,7 @@ def check_sql_sanity():
         "sql/03_unification_enfance_2027.sql",
         "sql/04_correctifs_v6_0_1.sql",
         "sql/05_hardening_v6_0_2.sql",
+        "sql/06_multi_comptes_et_recettes_caf.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name

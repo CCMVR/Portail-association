@@ -51,6 +51,16 @@ window.CCMVR.Modules.AssoDemande = {
                     </div>
                 `}
 
+                ${!store.hasAssoPermission('edit_dossiers') ? `
+                    <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold">
+                        🔒 Votre compte secondaire est en lecture seule pour la saisie et la modification des dossiers de subvention.
+                    </div>
+                ` : (!store.hasAssoPermission('submit_dossiers') ? `
+                    <div class="px-4 py-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-semibold">
+                        ℹ️ Compte secondaire : vous pouvez préparer et enregistrer des <b>brouillons</b>, mais seul le compte principal (ou un compte habilité) peut transmettre définitivement une demande.
+                    </div>
+                ` : '')}
+
                 <!-- Stepper Pas-à-Pas 3 Étapes (Conforme RGAA AA) -->
                 <nav class="flex items-center justify-between gap-2 p-2 bg-slate-100 rounded-2xl border border-slate-200" aria-label="Progression du dossier de demande">
                     <button type="button" id="step-indicator-1" onclick="CCMVR.App.goToDemandeStep(1)" class="flex-1 flex items-center justify-center sm:justify-start gap-2.5 px-4 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs shadow-sm transition" aria-current="step">
@@ -648,10 +658,10 @@ window.CCMVR.Modules.AssoDemande = {
                                 ← Revenir à l'Étape 2
                             </button>
                             <div class="flex flex-wrap items-center gap-2">
-                                <button type="button" onclick="CCMVR.App.handleSaveDraftDemande()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-2 transition">
+                                <button type="button" onclick="CCMVR.App.handleSaveDraftDemande()" ${!store.hasAssoPermission('edit_dossiers') ? 'disabled' : ''} class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-2 transition">
                                     💾 Enregistrer en brouillon
                                 </button>
-                                <button type="submit" class="px-7 py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black rounded-xl flex items-center gap-2 shadow-lg">
+                                <button type="submit" ${(!store.hasAssoPermission('edit_dossiers') || !store.hasAssoPermission('submit_dossiers')) ? 'disabled title="Réservé au compte principal ou compte habilité à soumettre"' : ''} class="px-7 py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-black rounded-xl flex items-center gap-2 shadow-lg">
                                     🚀 Valider et transmettre définitivement au service instructeur
                                 </button>
                             </div>
@@ -667,6 +677,14 @@ window.CCMVR.Modules.AssoDemande = {
         this.recalcLiveFormRatios();
 
         setTimeout(() => {
+            if (!store.hasAssoPermission('edit_dossiers')) {
+                const formEl = container.querySelector('form');
+                if (formEl) {
+                    formEl.querySelectorAll('input, select, textarea, button[type="submit"]').forEach(el => {
+                        el.disabled = true;
+                    });
+                }
+            }
             this.applyFormVisualFeedback(container);
             if (!container.dataset.feedbackBound) {
                 container.addEventListener('input', () => this.applyFormVisualFeedback(container));
@@ -1618,6 +1636,14 @@ window.CCMVR.Modules.AssoDemande = {
     async handleSubmitGrantApplication(e, isDraft = false) {
         if (e && e.preventDefault) e.preventDefault();
         const store = window.CCMVR.Store;
+        if (!store.hasAssoPermission('edit_dossiers')) {
+            this.toast('Votre compte secondaire est en lecture seule pour la saisie des demandes.', 'warning');
+            return;
+        }
+        if (!isDraft && !store.hasAssoPermission('submit_dossiers')) {
+            this.toast('Seul le compte principal (ou un compte habilité) peut transmettre définitivement la demande. Enregistrez-la en brouillon.', 'warning');
+            return;
+        }
         const fin = window.CCMVR.FinanceEngine;
         const poleSelect = document.getElementById('dem-pole');
         const poleId = poleSelect?.value || (isDraft ? store.state.poles[0]?.id : null);

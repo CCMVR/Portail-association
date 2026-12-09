@@ -90,8 +90,15 @@ export function validateDossier(stateOrData) {
         }
       }
     } else if (s.type_service === 'autre_caf') {
-      if (parseNum(d27.ps_caf) === null && parseNum(d27.ctg_caf) === null && parseNum(d26.ps_caf) === null) {
-        warnings.push({ tab: 'details', message: `Service « ${s.libelle} » : pensez à renseigner la Prestation de Service CAF et/ou Bonus CTG.` });
+      const rec27 = recettes.find((r) => r.service_client_key === s.client_key && Number(r.annee) === 2027) || {};
+      const rec26 = recettes.find((r) => r.service_client_key === s.client_key && Number(r.annee) === 2026) || {};
+      const hasCafInfo = [
+        rec27.r70_73_ps_caf, rec27.r70_73_ctg_caf, rec27.r70_73_autres_caf,
+        rec26.r70_73_ps_caf, rec26.r70_73_ctg_caf, rec26.r70_73_autres_caf,
+        d27.ps_caf, d27.ctg_caf, d26.ps_caf, d26.ctg_caf,
+      ].some((v) => parseNum(v) !== null);
+      if (!hasCafInfo) {
+        warnings.push({ tab: 'recettes', message: `Service « ${s.libelle} » : pensez à renseigner la PS CAF, le Bonus CTG et/ou les autres recettes CAF dans l'onglet Recettes.` });
       }
     }
   }

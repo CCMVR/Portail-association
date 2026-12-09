@@ -22,6 +22,8 @@ export const state = {
   lastKnownUpdatedAt: null,
   conflictDetected: false,
   conflictMessage: '',
+  portalCanEdit: true,
+  portalCanSubmit: true,
 };
 
 let saveTimer = null;
@@ -90,8 +92,13 @@ export function notify(reason = 'update') {
 }
 
 export function isReadOnly() {
+  if (state.portalCanEdit === false) return true;
   const st = state.data?.dossier?.statut;
   return st === 'soumis' || st === 'valide';
+}
+
+export function canSubmitFinal() {
+  return !isReadOnly() && state.portalCanSubmit !== false;
 }
 
 export async function loadByToken(token) {

@@ -180,8 +180,6 @@ export async function exportAssociationExcel(bundle, territorialHandicap) {
       ['Heures facturées (Crèche)', d27.heures_facturees ?? '', d26.heures_facturees ?? ''],
       ['Heures réalisées (ALSH/Ados)', d27.heures_realisees ?? '', d26.heures_realisees ?? ''],
       ['Heures ouverture annuelles', d27.heures_ouverture ?? '', d26.heures_ouverture ?? ''],
-      ['PS CAF (€)', d27.ps_caf ?? '', d26.ps_caf ?? ''],
-      ['Bonus CTG CAF (€)', d27.ctg_caf ?? '', d26.ctg_caf ?? ''],
       ['Handicap diag avéré (h)', d27.handicap_diag_heures ?? '', d26.handicap_diag_heures ?? ''],
       ['Handicap en cours (h)', d27.handicap_encours_heures ?? '', d26.handicap_encours_heures ?? ''],
       ["Jours de navettes avec chauffeur obligatoires école-structure dans l'année", d27.navette_jours ?? '', d26.navette_jours ?? ''],
@@ -255,8 +253,9 @@ export async function exportAssociationExcel(bundle, territorialHandicap) {
   };
   buildRecRow('70-73', 'Produits des services — TOTAL', (r) => parseNum(r.total_70_73), FILLS.blueDark, true);
   buildRecRow('70', 'Participation des familles', (r) => parseNum(r.r70_familles), FILLS.green);
-  buildRecRow('70/73', 'Prestation de service CAF', (r) => parseNum(r.r70_73_ps_caf), FILLS.green);
+  buildRecRow('70/73', 'PS CAF (Prestation de service CAF)', (r) => parseNum(r.r70_73_ps_caf), FILLS.green);
   buildRecRow('70/73', 'Bonus CTG CAF', (r) => parseNum(r.r70_73_ctg_caf), FILLS.green);
+  buildRecRow('70/73', 'Autres recettes CAF', (r) => parseNum(r.r70_73_autres_caf), FILLS.green);
   buildRecRow('70/75', 'Cotisations, Adhésions', (r) => parseNum(r.r70_75_cotisations), FILLS.green);
   buildRecRow('74', "Subventions d'exploitation — TOTAL", (r) => parseNum(r.total_74), FILLS.blueDark, true);
   buildRecRow('74', 'Subvention CCMVR', (r) => parseNum(r.r74_ccmvr), FILLS.green);

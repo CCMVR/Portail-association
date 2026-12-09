@@ -13,8 +13,43 @@ window.CCMVR.Store = {
     isSuperAdmin: false,
     loggedInEmail: null,
     currentUser: null,
+    currentProfile: null,
     activeMillesime: (window.CCMVR?.CONFIG?.ANNEE_PAR_DEFAUT || 2027),
     activeStructureId: null, // Pour l'espace Association
+
+    isAssoPrincipal() {
+        if (this.isSuperAdmin) return true;
+        if (!this.currentUser || this.currentUser.role !== 'association') return false;
+        const tier = this.currentProfile?.account_tier || this.currentUser?.account_tier || 'principal';
+        const status = this.currentProfile?.access_status || this.currentUser?.access_status || 'actif';
+        return status === 'actif' && tier === 'principal';
+    },
+
+    hasAssoPermission(permKey) {
+        if (this.isSuperAdmin) return true;
+        if (!this.currentUser || this.currentUser.role !== 'association') return true;
+        const status = this.currentProfile?.access_status || this.currentUser?.access_status || 'actif';
+        if (status !== 'actif') return false;
+        const tier = this.currentProfile?.account_tier || this.currentUser?.account_tier || 'principal';
+        if (tier === 'principal') return true;
+        const perms = this.currentProfile?.asso_permissions || this.currentUser?.asso_permissions || {};
+        return perms[permKey] !== false;
+    },
+
+    async refreshCurrentProfile() {
+        if (!this.supabase || !this.supabase.auth) return null;
+        try {
+            const { data: userRes } = await this.supabase.auth.getUser();
+            if (!userRes?.user) return null;
+            await this._hydrateAuthenticatedSession(userRes.user);
+            if (this.currentProfile?.access_status === 'actif' || this.isSuperAdmin) {
+                await this.fetchAllFromSupabase();
+            }
+            return this.currentProfile;
+        } catch (_) {
+            return null;
+        }
+    },
 
     getCurrentStructure() {
         if (!this.activeStructureId && this.state.structures.length > 0) {
@@ -216,6 +251,12 @@ window.CCMVR.Store = {
                 if (data) profile = data;
             } catch (_) {}
         }
+        this.currentProfile = profile ? {
+            ...profile,
+            account_tier: profile.account_tier || 'principal',
+            access_status: profile.access_status || 'actif',
+            asso_permissions: profile.asso_permissions || { edit_profil: true, edit_dossiers: true, submit_dossiers: true, sign_and_minibus: true }
+        } : null;
 
         // Agent Technique (<identifiant>@tech.ccmvr.local)
         if (cleanEmail.endsWith('@tech.ccmvr.local')) {
@@ -289,7 +330,10 @@ window.CCMVR.Store = {
             }
         } else {
             this.isSuperAdmin = false;
-            this.activeStructureId = profile?.structure_id || null;
+            const acctTier = this.currentProfile?.account_tier || 'principal';
+            const accStatus = this.currentProfile?.access_status || 'actif';
+            const assoPerms = this.currentProfile?.asso_permissions || { edit_profil: true, edit_dossiers: true, submit_dossiers: true, sign_and_minibus: true };
+            this.activeStructureId = accStatus === 'actif' ? (profile?.structure_id || null) : null;
             this.currentUser = {
                 ...(personas.association || {
                     id: 'association',
@@ -297,14 +341,24 @@ window.CCMVR.Store = {
                     role: 'association',
                     badgeColor: 'bg-indigo-600 text-white'
                 }),
+                profile_id: profile?.id || authUser.id,
                 email: cleanEmail,
                 nom: profile?.nom_complet || personas.association?.nom || 'Espace Association',
-                role: 'association'
+                role: 'association',
+                account_tier: acctTier,
+                access_status: accStatus,
+                asso_permissions: assoPerms,
+                structure_id: profile?.structure_id || null
             };
-            if (profile?.structure_id) {
+            if (accStatus === 'actif' && profile?.structure_id) {
                 this.setPersona('STRUCT_' + profile.structure_id, true);
                 if (this.currentUser) {
                     this.currentUser.email = cleanEmail;
+                    this.currentUser.profile_id = profile.id;
+                    this.currentUser.account_tier = acctTier;
+                    this.currentUser.access_status = accStatus;
+                    this.currentUser.asso_permissions = assoPerms;
+                    this.currentUser.structure_id = profile.structure_id;
                 }
             }
         }
@@ -364,7 +418,13 @@ window.CCMVR.Store = {
             }
             const savedStruct = res.structure;
             await this.loginWithEmailPassword(cleanEmail, password, true);
-            return { ...savedStruct, structure: savedStruct };
+            return {
+                ...savedStruct,
+                structure: savedStruct,
+                pending_validation: Boolean(res.pending_validation),
+                account_tier: res.account_tier || 'principal',
+                access_status: res.access_status || 'actif'
+            };
         }
 
         throw new Error('Vérification OTP serveur requise pour finaliser l\'inscription.');
@@ -493,6 +553,7 @@ window.CCMVR.Store = {
         this.loggedInEmail = null;
         this.accessToken = null;
         this.activeStructureId = null;
+        this.currentProfile = null;
         this._clearDesktopBridgeAuth();
         try {
             const hasPendingTechQueue = (this.state.offline_tech_queue || []).length > 0;
@@ -878,13 +939,19 @@ window.CCMVR.Store = {
             const st = this.state.structures.find(s => s.id === structId);
             if (st) {
                 this.activeStructureId = st.id;
+                const keepAssoMeta = !this.isSuperAdmin && this.currentProfile?.role === 'association';
                 this.currentUser = {
                     id: 'STRUCT_' + st.id,
-                    email: st.email_contact || 'contact@association.fr',
+                    profile_id: keepAssoMeta ? this.currentProfile.id : null,
+                    email: (keepAssoMeta ? this.currentProfile.email : null) || st.email_contact || 'contact@association.fr',
                     nom: st.nom_officiel,
                     titre: `Espace Extranet Association (${st.representant_prenom || ''} ${st.representant_nom || 'Représentant'})`,
                     role: 'association',
                     siret_attache: st.siret,
+                    structure_id: st.id,
+                    account_tier: keepAssoMeta ? (this.currentProfile.account_tier || 'principal') : 'principal',
+                    access_status: keepAssoMeta ? (this.currentProfile.access_status || 'actif') : 'actif',
+                    asso_permissions: keepAssoMeta ? (this.currentProfile.asso_permissions || { edit_profil: true, edit_dossiers: true, submit_dossiers: true, sign_and_minibus: true }) : { edit_profil: true, edit_dossiers: true, submit_dossiers: true, sign_and_minibus: true },
                     badgeColor: 'bg-indigo-600 text-white'
                 };
                 localStorage.setItem('ccmvr_active_persona', personaKey);
@@ -2067,60 +2134,10 @@ window.CCMVR.Store = {
         return updated;
     },
 
-    // Suppression propre d'une association de test (et de ses dossiers/conventions) pour réinitialiser avant présentation
+    // Protection anti-suppression : les données métier liées au SIREN/SIRET ne sont jamais détruites depuis le portail.
+    // Seule une suppression manuelle dans Supabase supprime réellement les données.
     async deleteStructureAndRelatedData(structId) {
-        const st = this.state.structures.find(s => s.id === structId || s.siret === structId);
-        const resolvedStructId = st ? st.id : structId;
-        const siret = st ? st.siret : null;
-        const emailContact = (st ? (st.email_contact || '') : '').toLowerCase();
-        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-
-        // 1. Suppression cascade complète dans Supabase
-        if (this.supabase) {
-            try {
-                // Supprimer chaque dossier et ses conventions / avenants rattachés
-                const dossiersOfStruct = this.state.dossiers_subventions.filter(d => d.structure_id === resolvedStructId);
-                for (const d of dossiersOfStruct) {
-                    await this.deleteDossierAndRelatedData(d.id);
-                }
-
-                // Supprimer les conventions directes et prestations restantes
-                if (isUuid(resolvedStructId)) {
-                    await this.supabase.from('conventions').delete().eq('structure_id', resolvedStructId);
-                    await this.supabase.from('prestations_nature_consommees').delete().eq('structure_id', resolvedStructId);
-                    await this.supabase.from('justificatifs_dossiers').delete().eq('structure_id', resolvedStructId);
-                    await this.supabase.from('dossiers_subventions').delete().eq('structure_id', resolvedStructId);
-                    try { await this.supabase.from('profiles').delete().eq('structure_id', resolvedStructId); } catch (_) {}
-                    if (emailContact) {
-                        try { await this.supabase.from('profiles').delete().eq('email', emailContact); } catch (_) {}
-                    }
-                    const { error: sErr } = await this.supabase.from('structures').delete().eq('id', resolvedStructId);
-                    if (sErr) console.warn('Supabase delete structure error:', sErr);
-                }
-                if (siret) {
-                    await this.supabase.from('structures').delete().eq('siret', siret);
-                }
-            } catch (err) {
-                console.warn('Supabase deleteStructureAndRelatedData exception :', err);
-            }
-        }
-
-        // 2. Nettoyage mémoire et synchronisation stricte du localStorage
-        this.state.conventions = this.state.conventions.filter(c => c.structure_id !== resolvedStructId);
-        this.state.prestations_nature_consommees = (this.state.prestations_nature_consommees || []).filter(p => p.structure_id !== resolvedStructId);
-        this.state.dossiers_subventions = this.state.dossiers_subventions.filter(d => d.structure_id !== resolvedStructId);
-        this.state.structures = this.state.structures.filter(s => s.id !== resolvedStructId && (siret ? s.siret !== siret : true));
-        if (this.activeStructureId === resolvedStructId) {
-            this.activeStructureId = this.state.structures.length > 0 ? this.state.structures[0].id : null;
-        }
-
-        localStorage.removeItem('ccmvr_governance_' + resolvedStructId);
-        localStorage.setItem('ccmvr_saved_structures', JSON.stringify(this.state.structures));
-        localStorage.setItem('ccmvr_custom_conventions', JSON.stringify(this.state.conventions));
-        localStorage.setItem('ccmvr_custom_dossiers', JSON.stringify(this.state.dossiers_subventions));
-        localStorage.setItem('ccmvr_custom_budgets', JSON.stringify(this.state.budgets_exercices));
-        localStorage.setItem('ccmvr_custom_valeurs_criteres', JSON.stringify(this.state.valeurs_criteres));
-        localStorage.setItem('ccmvr_prestations_nature_consommees', JSON.stringify(this.state.prestations_nature_consommees));
+        throw new Error('Conformément aux règles de conservation CCMVR, les données d\'une association (SIRET/SIREN, dossiers, conventions) sont conservées même si ses comptes sont révoqués. Pour une purge définitive, intervenez directement dans Supabase.');
     },
 
     // Suppression intégrale d'un dossier (et de tous ses actes/conventions) par le CDG (pour purge des tests)
@@ -2999,6 +3016,7 @@ window.CCMVR.Store = {
 
         const minibusPending = prestations.filter(p => p.type_code === 'MINIBUS_KM' && p.statut !== 'VALIDE').length;
         const assoConvPending = conventions.filter(c => c.structure_id === this.activeStructureId && c.statut_signature !== 'VALIDE' && c.statut_signature !== 'SIGNE_ASSO').length;
+        const assoAccessPending = (this.state.profiles || []).filter(p => p.role === 'association' && p.structure_id === this.activeStructureId && p.access_status === 'en_attente').length;
         const techPrevisionnels = (this.state.interventions_techniques || []).filter(it => Number(it.annee) === Number(annee) && it.statut === 'PREVISIONNEL').length;
 
         return {
@@ -3008,6 +3026,7 @@ window.CCMVR.Store = {
             pole_commission: poleCommissionPending,
             nat_calendrier: minibusPending,
             asso_conventions: assoConvPending,
+            asso_parametres: assoAccessPending,
             tech_agenda: techPrevisionnels
         };
     },

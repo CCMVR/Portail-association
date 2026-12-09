@@ -42,6 +42,26 @@ const STAFF_ROLES = new Set([
 ]);
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEFAULT_ASSO_PERMS = {
+  edit_profil: true,
+  edit_dossiers: true,
+  submit_dossiers: true,
+  sign_and_minibus: true,
+};
+
+function normalizeAssoPerms(raw: unknown): Record<string, boolean> {
+  const src = (raw && typeof raw === "object") ? (raw as Record<string, unknown>) : {};
+  return {
+    edit_profil: src.edit_profil !== false,
+    edit_dossiers: src.edit_dossiers !== false,
+    submit_dossiers: src.submit_dossiers !== false,
+    sign_and_minibus: src.sign_and_minibus !== false,
+  };
+}
+
+function digitsOnly(val: unknown): string {
+  return String(val ?? "").replace(/\D/g, "");
+}
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -193,6 +213,62 @@ Deno.serve(async (req) => {
     const action = String(body.action || "send_notification").toLowerCase();
 
     // --------------------------------------------------------------------------
+    // ACTION 0 : Vérification publique anonyme du statut SIREN avant inscription
+    // --------------------------------------------------------------------------
+    if (action === "check_siren_status") {
+      const cleanDigits = digitsOnly(body.siret || body.siren);
+      if (cleanDigits.length < 9) {
+        return jsonRes(corsHeaders, 400, { success: false, error: "SIREN/SIRET invalide." });
+      }
+      const siren = cleanDigits.slice(0, 9);
+      const { data: candidates } = await adminClient
+        .from("structures")
+        .select("id, siret, nom_officiel")
+        .like("siret", `${siren}%`);
+
+      const existingStruct = (candidates || []).find((s: Record<string, unknown>) =>
+        digitsOnly(s.siret).slice(0, 9) === siren
+      ) || null;
+
+      if (!existingStruct) {
+        return jsonRes(corsHeaders, 200, {
+          success: true,
+          siren,
+          exists: false,
+          has_active_principal: false,
+          structure_nom: null,
+        });
+      }
+
+      const [{ data: activePrincipals }, { data: pendingPrincipals }] = await Promise.all([
+        adminClient
+          .from("profiles")
+          .select("id")
+          .eq("structure_id", existingStruct.id)
+          .eq("role", "association")
+          .eq("account_tier", "principal")
+          .eq("access_status", "actif")
+          .limit(1),
+        adminClient
+          .from("association_preauthorizations")
+          .select("id")
+          .eq("structure_id", existingStruct.id)
+          .eq("status", "en_attente_inscription")
+          .eq("target_tier", "principal")
+          .limit(1),
+      ]);
+
+      const hasPrincipal = ((activePrincipals || []).length > 0) || ((pendingPrincipals || []).length > 0);
+      return jsonRes(corsHeaders, 200, {
+        success: true,
+        siren,
+        exists: true,
+        has_active_principal: hasPrincipal,
+        structure_nom: String(existingStruct.nom_officiel || ""),
+      });
+    }
+
+    // --------------------------------------------------------------------------
     // ACTION 1 : Demande OTP d'inscription (génération + rate-limit serveur)
     // --------------------------------------------------------------------------
     if (action === "request_signup_otp") {
@@ -202,13 +278,25 @@ Deno.serve(async (req) => {
         return jsonRes(corsHeaders, 400, { success: false, error: "Adresse e-mail invalide." });
       }
 
-      // Vérifier si un compte Auth existe déjà avec cet email
+      // Vérifier si un compte existe déjà avec cet email
       const { data: existingProf } = await adminClient
         .from("profiles")
-        .select("id")
+        .select("id, role, access_status")
         .ilike("email", email)
         .maybeSingle();
       if (existingProf) {
+        if (existingProf.access_status === "en_attente") {
+          return jsonRes(corsHeaders, 409, {
+            success: false,
+            error: "Une demande d'accès avec cette adresse e-mail est déjà en attente de validation par le compte principal.",
+          });
+        }
+        if (existingProf.access_status === "suspendu" || existingProf.access_status === "revoque") {
+          return jsonRes(corsHeaders, 403, {
+            success: false,
+            error: "Cette adresse e-mail correspond à un accès suspendu ou révoqué. Contactez le compte principal de votre association ou la CCMVR.",
+          });
+        }
         return jsonRes(corsHeaders, 409, {
           success: false,
           error: "Cette adresse e-mail possède déjà un compte sur le portail. Veuillez vous connecter ou utiliser « Mot de passe oublié ».",
@@ -290,13 +378,17 @@ Deno.serve(async (req) => {
       const email = String(p.email || p.email_contact || "").trim().toLowerCase();
       const password = String(p.password || "").trim();
       const otpCode = String(body.code || "").trim();
-      const cleanSiret = String(p.siret || "").replace(/\s+/g, "");
+      const cleanDigits = digitsOnly(p.siret);
+      const cleanSiret = cleanDigits.length === 14
+        ? cleanDigits
+        : (cleanDigits.length === 9 ? `${cleanDigits}00000` : "");
+      const siren = cleanSiret.slice(0, 9);
 
       if (!EMAIL_REGEX.test(email) || password.length < 6 || !/^\d{6}$/.test(otpCode)) {
         return jsonRes(corsHeaders, 400, { success: false, error: "E-mail, mot de passe (≥ 6 car.) ou code OTP invalide." });
       }
       if (!/^\d{14}$/.test(cleanSiret)) {
-        return jsonRes(corsHeaders, 400, { success: false, error: "Numéro SIRET invalide (14 chiffres requis)." });
+        return jsonRes(corsHeaders, 400, { success: false, error: "Numéro SIRET/SIREN invalide (9 ou 14 chiffres requis)." });
       }
 
       const { data: otpRow } = await adminClient
@@ -325,33 +417,69 @@ Deno.serve(async (req) => {
         return jsonRes(corsHeaders, 400, { success: false, error: "Code incorrect. Vérifiez les 6 chiffres reçus par e-mail." });
       }
 
-      // Vérifier si la structure SIRET existe déjà et si elle est déjà revendiquée
-      const { data: existingStruct } = await adminClient
+      // Rechercher une structure existante par SIREN (9 chiffres) ou SIRET exact
+      const { data: structCandidates } = await adminClient
         .from("structures")
         .select("*")
-        .eq("siret", cleanSiret)
-        .maybeSingle();
+        .like("siret", `${siren}%`);
+
+      const existingStruct = (structCandidates || []).find((s: Record<string, unknown>) =>
+        digitsOnly(s.siret) === cleanSiret
+      ) || (structCandidates || []).find((s: Record<string, unknown>) =>
+        digitsOnly(s.siret).slice(0, 9) === siren
+      ) || null;
+
+      let existingProfiles: Array<Record<string, unknown>> = [];
+      let pendingPreauths: Array<Record<string, unknown>> = [];
 
       if (existingStruct) {
-        const { data: claimedProf } = await adminClient
-          .from("profiles")
-          .select("id")
-          .eq("structure_id", existingStruct.id)
-          .limit(1)
-          .maybeSingle();
-        if (claimedProf) {
-          return jsonRes(corsHeaders, 409, {
-            success: false,
-            error: `Cette association (SIRET ${cleanSiret}) dispose déjà d'un compte actif sur le portail.`,
-          });
-        }
-        const existingContact = String(existingStruct.email_contact || "").trim().toLowerCase();
-        if (existingContact && !/@association\.local$/.test(existingContact) && existingContact !== email) {
-          return jsonRes(corsHeaders, 403, {
-            success: false,
-            error: "Cette fiche association pré-importée est associée à une autre adresse de contact officielle. Contactez le Contrôle de Gestion CCMVR.",
-          });
-        }
+        const [profRes, preauthRes] = await Promise.all([
+          adminClient
+            .from("profiles")
+            .select("*")
+            .eq("structure_id", existingStruct.id)
+            .eq("role", "association"),
+          adminClient
+            .from("association_preauthorizations")
+            .select("*")
+            .eq("structure_id", existingStruct.id)
+            .eq("status", "en_attente_inscription"),
+        ]);
+        existingProfiles = profRes.data || [];
+        pendingPreauths = preauthRes.data || [];
+      }
+
+      const matchedPreauth = pendingPreauths.find(
+        (pa) => String(pa.email || "").trim().toLowerCase() === email
+      ) || null;
+      const activePrincipal = existingProfiles.find(
+        (pr) => pr.account_tier === "principal" && (pr.access_status || "actif") === "actif"
+      ) || null;
+      const otherPrincipalPreauth = pendingPreauths.find(
+        (pa) => pa.target_tier === "principal" && String(pa.email || "").trim().toLowerCase() !== email
+      ) || null;
+
+      let targetTier: "principal" | "secondaire" = "principal";
+      let accessStatus: "actif" | "en_attente" = "actif";
+      let targetPerms: Record<string, boolean> = { ...DEFAULT_ASSO_PERMS };
+
+      if (!existingStruct) {
+        targetTier = "principal";
+        accessStatus = "actif";
+      } else if (matchedPreauth) {
+        targetTier = matchedPreauth.target_tier === "principal" ? "principal" : "secondaire";
+        accessStatus = "actif";
+        targetPerms = targetTier === "principal"
+          ? { ...DEFAULT_ASSO_PERMS }
+          : normalizeAssoPerms(matchedPreauth.asso_permissions);
+      } else if (!activePrincipal && !otherPrincipalPreauth) {
+        // Aucun principal actif ni futur principal pré-autorisé -> ce compte devient principal
+        targetTier = "principal";
+        accessStatus = "actif";
+      } else {
+        // Compte supplémentaire en attente de validation par le compte principal
+        targetTier = "secondaire";
+        accessStatus = "en_attente";
       }
 
       const nomOfficiel = String(p.nom_officiel || existingStruct?.nom_officiel || "").trim();
@@ -371,7 +499,7 @@ Deno.serve(async (req) => {
         email,
         password,
         email_confirm: true,
-        user_metadata: { nom_officiel: nomOfficiel, siret: cleanSiret },
+        user_metadata: { nom_officiel: nomOfficiel, siret: cleanSiret, siren },
       });
 
       if (authErr || !authCreated?.user) {
@@ -387,9 +515,12 @@ Deno.serve(async (req) => {
 
       const newUserId = authCreated.user.id;
       let savedStruct: Record<string, unknown> | null = null;
+      const nowIso = new Date().toISOString();
 
       try {
         if (existingStruct) {
+          const curContact = String(existingStruct.email_contact || "").trim().toLowerCase();
+          const shouldInitEmailContact = accessStatus === "actif" && (!curContact || /@association\.local$/.test(curContact));
           const { data: updStruct, error: sErr } = await adminClient
             .from("structures")
             .update({
@@ -398,14 +529,14 @@ Deno.serve(async (req) => {
               adresse_siege: existingStruct.adresse_siege || p.adresse_siege || null,
               code_postal: existingStruct.code_postal || p.code_postal || null,
               ville: existingStruct.ville || p.ville || null,
-              email_contact: email,
-              telephone: p.telephone || existingStruct.telephone || null,
-              representant_prenom: repPrenom || existingStruct.representant_prenom || null,
-              representant_nom: repNom || existingStruct.representant_nom || null,
-              representant_fonction: cleanFonction,
-              signataire_cer_nom: signataireCer,
-              date_signature_cer: existingStruct.date_signature_cer || new Date().toISOString(),
-              updated_at: new Date().toISOString(),
+              email_contact: shouldInitEmailContact ? email : existingStruct.email_contact,
+              telephone: existingStruct.telephone || p.telephone || null,
+              representant_prenom: existingStruct.representant_prenom || repPrenom || null,
+              representant_nom: existingStruct.representant_nom || repNom || null,
+              representant_fonction: existingStruct.representant_fonction || cleanFonction,
+              signataire_cer_nom: existingStruct.signataire_cer_nom || signataireCer,
+              date_signature_cer: existingStruct.date_signature_cer || nowIso,
+              updated_at: nowIso,
             })
             .eq("id", existingStruct.id)
             .select()
@@ -431,12 +562,22 @@ Deno.serve(async (req) => {
               iban: "",
               bic: "",
               signataire_cer_nom: signataireCer,
-              date_signature_cer: new Date().toISOString(),
+              date_signature_cer: nowIso,
             })
             .select()
             .single();
           if (sErr) throw sErr;
           savedStruct = insStruct;
+        }
+
+        // Si ce compte devient principal (ex. via pré-autorisation principal), rétrograder l'ancien principal actif en secondaire
+        if (targetTier === "principal" && accessStatus === "actif" && existingProfiles.length > 0) {
+          await adminClient
+            .from("profiles")
+            .update({ account_tier: "secondaire", updated_at: nowIso })
+            .eq("structure_id", savedStruct!.id)
+            .eq("role", "association")
+            .eq("account_tier", "principal");
         }
 
         const { error: profErr } = await adminClient.from("profiles").upsert({
@@ -446,45 +587,154 @@ Deno.serve(async (req) => {
           role: "association",
           pole_code: null,
           structure_id: savedStruct!.id,
-          updated_at: new Date().toISOString(),
+          account_tier: targetTier,
+          access_status: accessStatus,
+          asso_permissions: targetPerms,
+          requested_at: nowIso,
+          validated_at: accessStatus === "actif" ? nowIso : null,
+          updated_at: nowIso,
         });
         if (profErr) throw profErr;
 
-        await adminClient.from("ccmvr_otps").update({ consumed_at: new Date().toISOString(), user_id: newUserId }).eq("id", otpRow.id);
+        if (matchedPreauth) {
+          await adminClient
+            .from("association_preauthorizations")
+            .update({ status: "utilisee", updated_at: nowIso })
+            .eq("id", matchedPreauth.id);
+        }
+
+        // Rattacher les éventuelles données Enfance-Jeunesse 2027 historiques présentes sur ce SIREN
+        const { data: enfAsso } = await adminClient
+          .from("demandesub2027_associations")
+          .select("id, structure_id, email_contact")
+          .eq("siren", siren)
+          .maybeSingle();
+        if (enfAsso) {
+          const enfEmail = String(enfAsso.email_contact || "").trim().toLowerCase();
+          await adminClient
+            .from("demandesub2027_associations")
+            .update({
+              structure_id: savedStruct!.id,
+              email_contact: (!enfEmail && accessStatus === "actif") ? email : enfAsso.email_contact,
+            })
+            .eq("id", enfAsso.id);
+        }
+
+        await adminClient.from("ccmvr_otps").update({ consumed_at: nowIso, user_id: newUserId }).eq("id", otpRow.id);
       } catch (dbErr) {
         // Rollback propre de l'utilisateur Auth en cas d'échec BDD
         await adminClient.auth.admin.deleteUser(newUserId).catch(() => {});
         return jsonRes(corsHeaders, 500, { success: false, error: (dbErr as Error)?.message || "Erreur d'enregistrement de la structure." });
       }
 
-      // E-mail de bienvenue non bloquant
-      const welcomeHtml = buildServerEmailHtml({
-        badgeText: "Compte Activé",
-        title: "Bienvenue sur le Portail CCMVR",
-        subtitle: "Création de compte association & accès extranet",
-        contentHtml: `
-          <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour <b>${escapeHtml(signataireCer)}</b>,</p>
-          <p style="font-size:14px;color:#334155;line-height:1.6;">Nous vous confirmons la création réussie de votre espace association sur le <b>Portail Intercommunal des Subventions &amp; Conventions</b> de la CCMVR.</p>
-          <div style="background:#f0fdfa;border-left:4px solid #0f766e;padding:16px;border-radius:6px;margin:20px 0;">
-            <ul style="margin:0;padding-left:18px;font-size:13px;color:#334155;line-height:1.7;">
-              <li><b>Association :</b> ${escapeHtml(nomOfficiel)}</li>
-              <li><b>SIRET :</b> ${escapeHtml(cleanSiret)}</li>
-              <li><b>Identifiant de connexion :</b> ${escapeHtml(email)}</li>
-              <li><b>Contrat d'Engagement Républicain (CER) :</b> Signé &amp; rattaché</li>
-            </ul>
-          </div>
-        `,
-      });
-      await sendViaBrevo({
-        brevoApiKey,
-        senderEmail,
-        to: email,
-        recipientName: nomOfficiel,
-        subject: `[CCMVR] Confirmation de création de votre compte association — ${nomOfficiel}`,
-        htmlContent: welcomeHtml,
-      }).catch(() => {});
+      // E-mails transactionnels Brevo selon le cas (actif vs en attente de validation)
+      if (accessStatus === "en_attente") {
+        const pendingHtml = buildServerEmailHtml({
+          badgeText: "Demande en attente",
+          title: "Demande d'accès enregistrée",
+          subtitle: `Validation requise par le compte principal — ${nomOfficiel}`,
+          contentHtml: `
+            <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour <b>${escapeHtml(signataireCer)}</b>,</p>
+            <p style="font-size:14px;color:#334155;line-height:1.6;">
+              Votre adresse e-mail a bien été vérifiée. L'association <b>${escapeHtml(nomOfficiel)}</b> (SIREN <code>${escapeHtml(siren)}</code>) disposant déjà d'un compte principal sur le portail, votre demande de création de compte secondaire a été transmise au responsable du compte principal pour validation.
+            </p>
+            <p style="font-size:13px;color:#475569;line-height:1.6;">
+              Vous recevrez un courriel dès que votre accès sera activé (ou en cas de refus).
+            </p>
+          `,
+        });
+        await sendViaBrevo({
+          brevoApiKey,
+          senderEmail,
+          to: email,
+          recipientName: signataireCer,
+          subject: `[CCMVR] Demande d'accès en attente de validation — ${nomOfficiel}`,
+          htmlContent: pendingHtml,
+        }).catch(() => {});
 
-      return jsonRes(corsHeaders, 200, { success: true, structure: savedStruct });
+        if (activePrincipal && EMAIL_REGEX.test(String(activePrincipal.email || ""))) {
+          const notifyPrincipalHtml = buildServerEmailHtml({
+            badgeText: "Action requise",
+            title: "Nouvelle demande d'accès à votre espace association",
+            subtitle: `${nomOfficiel} — SIREN ${siren}`,
+            contentHtml: `
+              <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour,</p>
+              <p style="font-size:14px;color:#334155;line-height:1.6;">
+                <b>${escapeHtml(signataireCer)}</b> (<code>${escapeHtml(email)}</code>) vient de demander la création d'un compte secondaire rattaché à votre association <b>${escapeHtml(nomOfficiel)}</b>.
+              </p>
+              <div style="background:#fffbeb;border-left:4px solid #d97706;padding:16px;border-radius:6px;margin:20px 0;font-size:13px;color:#78350f;">
+                Connectez-vous au portail CCMVR et ouvrez l'onglet <b>« Paramètres &amp; Accès »</b> pour accepter cette demande (en choisissant ses droits) ou la refuser.
+              </div>
+            `,
+          });
+          await sendViaBrevo({
+            brevoApiKey,
+            senderEmail,
+            to: String(activePrincipal.email),
+            recipientName: String(activePrincipal.nom_complet || nomOfficiel),
+            subject: `[CCMVR] Demande de compte secondaire à valider — ${nomOfficiel}`,
+            htmlContent: notifyPrincipalHtml,
+          }).catch(() => {});
+        }
+      } else {
+        const welcomeHtml = buildServerEmailHtml({
+          badgeText: targetTier === "principal" ? "Compte Principal Activé" : "Compte Secondaire Activé",
+          title: "Bienvenue sur le Portail CCMVR",
+          subtitle: "Création de compte association & accès extranet",
+          contentHtml: `
+            <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour <b>${escapeHtml(signataireCer)}</b>,</p>
+            <p style="font-size:14px;color:#334155;line-height:1.6;">Nous vous confirmons l'activation de votre accès (${targetTier === "principal" ? "<b>Compte Principal</b>" : "<b>Compte Secondaire</b>"}) sur le <b>Portail Intercommunal des Subventions &amp; Conventions</b> de la CCMVR.</p>
+            <div style="background:#f0fdfa;border-left:4px solid #0f766e;padding:16px;border-radius:6px;margin:20px 0;">
+              <ul style="margin:0;padding-left:18px;font-size:13px;color:#334155;line-height:1.7;">
+                <li><b>Association :</b> ${escapeHtml(nomOfficiel)}</li>
+                <li><b>SIREN / SIRET :</b> ${escapeHtml(siren)} / ${escapeHtml(cleanSiret)}</li>
+                <li><b>Identifiant de connexion :</b> ${escapeHtml(email)}</li>
+                <li><b>Statut du compte :</b> ${targetTier === "principal" ? "Compte Principal (gestion des accès activée)" : "Compte Secondaire habilité"}</li>
+              </ul>
+            </div>
+          `,
+        });
+        await sendViaBrevo({
+          brevoApiKey,
+          senderEmail,
+          to: email,
+          recipientName: nomOfficiel,
+          subject: `[CCMVR] Confirmation de création de votre compte association — ${nomOfficiel}`,
+          htmlContent: welcomeHtml,
+        }).catch(() => {});
+
+        if (targetTier === "principal" && activePrincipal && String(activePrincipal.email || "").toLowerCase() !== email) {
+          const demoteHtml = buildServerEmailHtml({
+            badgeText: "Changement de Compte Principal",
+            title: "Mise à jour des droits d'administration",
+            subtitle: `${nomOfficiel} (SIREN ${siren})`,
+            contentHtml: `
+              <p style="font-size:14px;color:#334155;line-height:1.6;">
+                Le compte pré-autorisé <b>${escapeHtml(signataireCer)}</b> (<code>${escapeHtml(email)}</code>) vient d'être activé en tant que <b>Compte Principal</b> de l'association <b>${escapeHtml(nomOfficiel)}</b>.
+              </p>
+              <p style="font-size:13px;color:#475569;line-height:1.6;">
+                Votre compte est désormais passé au statut de <b>Compte Secondaire</b>.
+              </p>
+            `,
+          });
+          await sendViaBrevo({
+            brevoApiKey,
+            senderEmail,
+            to: String(activePrincipal.email),
+            recipientName: String(activePrincipal.nom_complet || nomOfficiel),
+            subject: `[CCMVR] Changement de compte principal — ${nomOfficiel}`,
+            htmlContent: demoteHtml,
+          }).catch(() => {});
+        }
+      }
+
+      return jsonRes(corsHeaders, 200, {
+        success: true,
+        structure: savedStruct,
+        account_tier: targetTier,
+        access_status: accessStatus,
+        pending_validation: accessStatus === "en_attente",
+      });
     }
 
     // --------------------------------------------------------------------------
@@ -503,7 +753,7 @@ Deno.serve(async (req) => {
 
     const { data: callerProfile } = await adminClient
       .from("profiles")
-      .select("role, structure_id, email")
+      .select("id, role, structure_id, email, nom_complet, account_tier, access_status, asso_permissions")
       .eq("id", userRes.user.id)
       .maybeSingle();
 
@@ -529,8 +779,17 @@ Deno.serve(async (req) => {
       if (!conv) {
         return jsonRes(corsHeaders, 404, { success: false, error: "Convention introuvable." });
       }
-      if (callerProfile.role === "association" && conv.structure_id !== callerProfile.structure_id) {
-        return jsonRes(corsHeaders, 403, { success: false, error: "Accès refusé à cette convention." });
+      if (callerProfile.role === "association") {
+        if ((callerProfile.access_status || "actif") !== "actif") {
+          return jsonRes(corsHeaders, 403, { success: false, error: "Votre compte associatif n'est pas actif." });
+        }
+        if (conv.structure_id !== callerProfile.structure_id) {
+          return jsonRes(corsHeaders, 403, { success: false, error: "Accès refusé à cette convention." });
+        }
+        const perms = normalizeAssoPerms(callerProfile.asso_permissions);
+        if (callerProfile.account_tier === "secondaire" && !perms.sign_and_minibus) {
+          return jsonRes(corsHeaders, 403, { success: false, error: "Votre compte secondaire n'est pas habilité à signer les conventions." });
+        }
       }
       if (callerProfile.role !== "association" && !STAFF_ROLES.has(callerProfile.role)) {
         return jsonRes(corsHeaders, 403, { success: false, error: "Rôle non autorisé." });
@@ -652,8 +911,17 @@ Deno.serve(async (req) => {
       if (!conv) {
         return jsonRes(corsHeaders, 404, { success: false, error: "Convention introuvable." });
       }
-      if (callerProfile.role === "association" && conv.structure_id !== callerProfile.structure_id) {
-        return jsonRes(corsHeaders, 403, { success: false, error: "Accès refusé à cette convention." });
+      if (callerProfile.role === "association") {
+        if ((callerProfile.access_status || "actif") !== "actif") {
+          return jsonRes(corsHeaders, 403, { success: false, error: "Votre compte associatif n'est pas actif." });
+        }
+        if (conv.structure_id !== callerProfile.structure_id) {
+          return jsonRes(corsHeaders, 403, { success: false, error: "Accès refusé à cette convention." });
+        }
+        const perms = normalizeAssoPerms(callerProfile.asso_permissions);
+        if (callerProfile.account_tier === "secondaire" && !perms.sign_and_minibus) {
+          return jsonRes(corsHeaders, 403, { success: false, error: "Votre compte secondaire n'est pas habilité à signer les conventions." });
+        }
       }
       if (!["TRANSMIS_ASSO", "SIGNE_CCMVR"].includes(String(conv.statut_signature || ""))) {
         return jsonRes(corsHeaders, 400, { success: false, error: "Convention non ouverte à la signature." });
@@ -761,6 +1029,575 @@ Deno.serve(async (req) => {
         sealHash,
         auditTrail,
       });
+    }
+
+    // --------------------------------------------------------------------------
+    // ACTION 4B : Gestion multi-comptes Association (Principal actif ou Admin)
+    // --------------------------------------------------------------------------
+    if (action === "manage_asso_account") {
+      const isAdmin = callerProfile.role === "admin";
+      const isPrincipal = callerProfile.role === "association"
+        && (callerProfile.access_status || "actif") === "actif"
+        && (callerProfile.account_tier || "principal") === "principal";
+
+      if (!isAdmin && !isPrincipal) {
+        return jsonRes(corsHeaders, 403, {
+          success: false,
+          error: "Seul le Compte Principal actif ou l'Administrateur peut gérer les accès de l'association.",
+        });
+      }
+
+      const targetStructureId = isAdmin
+        ? String(body.structure_id || callerProfile.structure_id || "").trim()
+        : String(callerProfile.structure_id || "").trim();
+
+      if (!targetStructureId) {
+        return jsonRes(corsHeaders, 400, { success: false, error: "Identifiant de structure requis." });
+      }
+
+      const { data: struct } = await adminClient
+        .from("structures")
+        .select("id, siret, nom_officiel, email_contact")
+        .eq("id", targetStructureId)
+        .maybeSingle();
+      if (!struct) {
+        return jsonRes(corsHeaders, 404, { success: false, error: "Structure introuvable." });
+      }
+      const siren = digitsOnly(struct.siret).slice(0, 9);
+      const subAction = String(body.sub_action || "list").toLowerCase();
+      const nowIso = new Date().toISOString();
+      const portalUrl = String(body.portal_url || "https://mjacquiot.github.io/Conventions-mutualisation-2026/").trim();
+
+      const loadAccountsState = async () => {
+        const [pRes, paRes] = await Promise.all([
+          adminClient
+            .from("profiles")
+            .select("id, email, nom_complet, account_tier, access_status, asso_permissions, requested_at, validated_at, created_at")
+            .eq("structure_id", targetStructureId)
+            .eq("role", "association")
+            .order("created_at", { ascending: true }),
+          adminClient
+            .from("association_preauthorizations")
+            .select("id, email, nom_complet, fonction, target_tier, asso_permissions, status, created_at")
+            .eq("structure_id", targetStructureId)
+            .eq("status", "en_attente_inscription")
+            .order("created_at", { ascending: false }),
+        ]);
+        return {
+          accounts: pRes.data || [],
+          preauthorizations: paRes.data || [],
+        };
+      };
+
+      if (subAction === "list") {
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      if (subAction === "approve_pending") {
+        const targetId = String(body.target_profile_id || "").trim();
+        const perms = normalizeAssoPerms(body.asso_permissions);
+        const { data: targetProf } = await adminClient
+          .from("profiles")
+          .select("*")
+          .eq("id", targetId)
+          .eq("structure_id", targetStructureId)
+          .eq("role", "association")
+          .maybeSingle();
+        if (!targetProf) {
+          return jsonRes(corsHeaders, 404, { success: false, error: "Compte demandeur introuvable." });
+        }
+        await adminClient
+          .from("profiles")
+          .update({
+            access_status: "actif",
+            account_tier: targetProf.account_tier === "principal" ? "principal" : "secondaire",
+            asso_permissions: perms,
+            validated_at: nowIso,
+            validated_by: userRes.user.id,
+            updated_at: nowIso,
+          })
+          .eq("id", targetId);
+
+        const html = buildServerEmailHtml({
+          badgeText: "Accès Validé",
+          title: "Votre accès association est activé",
+          subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+          contentHtml: `
+            <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour <b>${escapeHtml(targetProf.nom_complet || targetProf.email)}</b>,</p>
+            <p style="font-size:14px;color:#334155;line-height:1.6;">
+              Votre demande de rattachement à l'association <b>${escapeHtml(struct.nom_officiel)}</b> a été acceptée. Vous pouvez désormais vous connecter au portail avec votre adresse e-mail <code>${escapeHtml(targetProf.email)}</code>.
+            </p>
+          `,
+        });
+        await sendViaBrevo({
+          brevoApiKey,
+          senderEmail,
+          to: String(targetProf.email),
+          recipientName: String(targetProf.nom_complet || targetProf.email),
+          subject: `[CCMVR] Votre compte secondaire est activé — ${struct.nom_officiel}`,
+          htmlContent: html,
+        }).catch(() => {});
+
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      if (subAction === "reject_pending") {
+        const targetId = String(body.target_profile_id || "").trim();
+        const { data: targetProf } = await adminClient
+          .from("profiles")
+          .select("*")
+          .eq("id", targetId)
+          .eq("structure_id", targetStructureId)
+          .eq("role", "association")
+          .maybeSingle();
+        if (!targetProf) {
+          return jsonRes(corsHeaders, 404, { success: false, error: "Compte demandeur introuvable." });
+        }
+        await adminClient
+          .from("profiles")
+          .update({
+            access_status: "revoque",
+            account_tier: "secondaire",
+            validated_at: nowIso,
+            validated_by: userRes.user.id,
+            updated_at: nowIso,
+          })
+          .eq("id", targetId);
+
+        const html = buildServerEmailHtml({
+          badgeText: "Demande Refusée",
+          title: "Décision sur votre demande d'accès",
+          subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+          contentHtml: `
+            <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour <b>${escapeHtml(targetProf.nom_complet || targetProf.email)}</b>,</p>
+            <p style="font-size:14px;color:#334155;line-height:1.6;">
+              Votre demande d'accès à l'espace de l'association <b>${escapeHtml(struct.nom_officiel)}</b> n'a pas été acceptée par le titulaire du compte principal.
+            </p>
+          `,
+        });
+        await sendViaBrevo({
+          brevoApiKey,
+          senderEmail,
+          to: String(targetProf.email),
+          recipientName: String(targetProf.nom_complet || targetProf.email),
+          subject: `[CCMVR] Demande d'accès non retenue — ${struct.nom_officiel}`,
+          htmlContent: html,
+        }).catch(() => {});
+
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      if (subAction === "update_permissions") {
+        const perms = normalizeAssoPerms(body.asso_permissions);
+        if (body.target_profile_id) {
+          await adminClient
+            .from("profiles")
+            .update({ asso_permissions: perms, updated_at: nowIso })
+            .eq("id", String(body.target_profile_id))
+            .eq("structure_id", targetStructureId)
+            .eq("role", "association");
+        } else if (body.target_preauth_id) {
+          await adminClient
+            .from("association_preauthorizations")
+            .update({ asso_permissions: perms, updated_at: nowIso })
+            .eq("id", String(body.target_preauth_id))
+            .eq("structure_id", targetStructureId);
+        } else {
+          return jsonRes(corsHeaders, 400, { success: false, error: "Cible requise." });
+        }
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      if (subAction === "set_status") {
+        const targetId = String(body.target_profile_id || "").trim();
+        const nextStatus = String(body.next_status || "").trim();
+        if (!["actif", "suspendu", "revoque"].includes(nextStatus)) {
+          return jsonRes(corsHeaders, 400, { success: false, error: "Statut cible invalide." });
+        }
+        const { data: targetProf } = await adminClient
+          .from("profiles")
+          .select("*")
+          .eq("id", targetId)
+          .eq("structure_id", targetStructureId)
+          .eq("role", "association")
+          .maybeSingle();
+        if (!targetProf) {
+          return jsonRes(corsHeaders, 404, { success: false, error: "Compte introuvable." });
+        }
+
+        // Si on suspend/révoque le compte principal, promouvoir un successeur secondaire actif s'il existe
+        if (targetProf.account_tier === "principal" && nextStatus !== "actif") {
+          const successorId = String(body.successor_profile_id || "").trim();
+          let successor: Record<string, unknown> | null = null;
+          if (successorId) {
+            const { data: suc } = await adminClient
+              .from("profiles")
+              .select("*")
+              .eq("id", successorId)
+              .eq("structure_id", targetStructureId)
+              .eq("role", "association")
+              .eq("access_status", "actif")
+              .neq("id", targetId)
+              .maybeSingle();
+            successor = suc;
+          } else {
+            const { data: sucList } = await adminClient
+              .from("profiles")
+              .select("*")
+              .eq("structure_id", targetStructureId)
+              .eq("role", "association")
+              .eq("access_status", "actif")
+              .neq("id", targetId)
+              .order("created_at", { ascending: true })
+              .limit(1);
+            successor = (sucList || [])[0] || null;
+          }
+
+          if (successor) {
+            await adminClient
+              .from("profiles")
+              .update({
+                account_tier: "principal",
+                asso_permissions: DEFAULT_ASSO_PERMS,
+                updated_at: nowIso,
+              })
+              .eq("id", successor.id);
+
+            const sucHtml = buildServerEmailHtml({
+              badgeText: "Nouveau Compte Principal",
+              title: "Vous êtes désormais Compte Principal",
+              subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+              contentHtml: `<p style="font-size:14px;color:#334155;">Suite à la désactivation du précédent compte principal, votre compte <code>${escapeHtml(successor.email)}</code> est automatiquement passé <b>Compte Principal</b> de l'association <b>${escapeHtml(struct.nom_officiel)}</b>.</p>`,
+            });
+            await sendViaBrevo({
+              brevoApiKey,
+              senderEmail,
+              to: String(successor.email),
+              recipientName: String(successor.nom_complet || successor.email),
+              subject: `[CCMVR] Passage en Compte Principal — ${struct.nom_officiel}`,
+              htmlContent: sucHtml,
+            }).catch(() => {});
+          }
+
+          await adminClient
+            .from("profiles")
+            .update({
+              access_status: nextStatus,
+              account_tier: "secondaire",
+              validated_by: userRes.user.id,
+              updated_at: nowIso,
+            })
+            .eq("id", targetId);
+        } else {
+          await adminClient
+            .from("profiles")
+            .update({
+              access_status: nextStatus,
+              validated_at: nextStatus === "actif" ? (targetProf.validated_at || nowIso) : targetProf.validated_at,
+              validated_by: userRes.user.id,
+              updated_at: nowIso,
+            })
+            .eq("id", targetId);
+        }
+
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      if (subAction === "promote_to_principal") {
+        const targetProfileId = String(body.target_profile_id || "").trim();
+        const targetPreauthId = String(body.target_preauth_id || "").trim();
+
+        const { data: oldPrincipals } = await adminClient
+          .from("profiles")
+          .select("id, email, nom_complet")
+          .eq("structure_id", targetStructureId)
+          .eq("role", "association")
+          .eq("account_tier", "principal");
+
+        if (targetProfileId) {
+          const { data: targetProf } = await adminClient
+            .from("profiles")
+            .select("*")
+            .eq("id", targetProfileId)
+            .eq("structure_id", targetStructureId)
+            .eq("role", "association")
+            .maybeSingle();
+          if (!targetProf) {
+            return jsonRes(corsHeaders, 404, { success: false, error: "Compte cible introuvable." });
+          }
+          if (targetProf.access_status !== "actif") {
+            return jsonRes(corsHeaders, 400, { success: false, error: "Seul un compte actif peut être promu Compte Principal." });
+          }
+
+          await adminClient
+            .from("profiles")
+            .update({ account_tier: "secondaire", updated_at: nowIso })
+            .eq("structure_id", targetStructureId)
+            .eq("role", "association")
+            .eq("account_tier", "principal")
+            .neq("id", targetProfileId);
+
+          await adminClient
+            .from("association_preauthorizations")
+            .update({ target_tier: "secondaire", updated_at: nowIso })
+            .eq("structure_id", targetStructureId)
+            .eq("status", "en_attente_inscription")
+            .eq("target_tier", "principal");
+
+          await adminClient
+            .from("profiles")
+            .update({
+              account_tier: "principal",
+              asso_permissions: DEFAULT_ASSO_PERMS,
+              updated_at: nowIso,
+            })
+            .eq("id", targetProfileId);
+
+          const newPrinHtml = buildServerEmailHtml({
+            badgeText: "Compte Principal",
+            title: "Promotion au rôle de Compte Principal",
+            subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+            contentHtml: `<p style="font-size:14px;color:#334155;">Votre compte <code>${escapeHtml(targetProf.email)}</code> est désormais <b>Compte Principal</b> pour l'association <b>${escapeHtml(struct.nom_officiel)}</b>. Vous disposez de l'ensemble des droits et de la gestion des accès.</p>`,
+          });
+          await sendViaBrevo({
+            brevoApiKey,
+            senderEmail,
+            to: String(targetProf.email),
+            recipientName: String(targetProf.nom_complet || targetProf.email),
+            subject: `[CCMVR] Vous êtes désormais Compte Principal — ${struct.nom_officiel}`,
+            htmlContent: newPrinHtml,
+          }).catch(() => {});
+
+          for (const op of (oldPrincipals || [])) {
+            if (op.id !== targetProfileId && EMAIL_REGEX.test(String(op.email || ""))) {
+              const oldPrinHtml = buildServerEmailHtml({
+                badgeText: "Rétrogradation en Secondaire",
+                title: "Changement de Compte Principal",
+                subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+                contentHtml: `<p style="font-size:14px;color:#334155;">Le rôle de <b>Compte Principal</b> pour <b>${escapeHtml(struct.nom_officiel)}</b> a été transféré à <code>${escapeHtml(targetProf.email)}</code>. Votre compte passe au statut de <b>Compte Secondaire</b>.</p>`,
+              });
+              await sendViaBrevo({
+                brevoApiKey,
+                senderEmail,
+                to: String(op.email),
+                recipientName: String(op.nom_complet || op.email),
+                subject: `[CCMVR] Changement de compte principal — ${struct.nom_officiel}`,
+                htmlContent: oldPrinHtml,
+              }).catch(() => {});
+            }
+          }
+        } else if (targetPreauthId) {
+          const { data: targetPa } = await adminClient
+            .from("association_preauthorizations")
+            .select("*")
+            .eq("id", targetPreauthId)
+            .eq("structure_id", targetStructureId)
+            .eq("status", "en_attente_inscription")
+            .maybeSingle();
+          if (!targetPa) {
+            return jsonRes(corsHeaders, 404, { success: false, error: "Pré-autorisation introuvable." });
+          }
+
+          await adminClient
+            .from("profiles")
+            .update({ account_tier: "secondaire", updated_at: nowIso })
+            .eq("structure_id", targetStructureId)
+            .eq("role", "association")
+            .eq("account_tier", "principal");
+
+          await adminClient
+            .from("association_preauthorizations")
+            .update({ target_tier: "secondaire", updated_at: nowIso })
+            .eq("structure_id", targetStructureId)
+            .eq("status", "en_attente_inscription")
+            .neq("id", targetPreauthId);
+
+          await adminClient
+            .from("association_preauthorizations")
+            .update({
+              target_tier: "principal",
+              asso_permissions: DEFAULT_ASSO_PERMS,
+              updated_at: nowIso,
+            })
+            .eq("id", targetPreauthId);
+
+          const paHtml = buildServerEmailHtml({
+            badgeText: "Invitation Compte Principal",
+            title: "Votre e-mail est désigné futur Compte Principal",
+            subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+            contentHtml: `
+              <p style="font-size:14px;color:#334155;line-height:1.6;">
+                Vous avez été désigné(e) comme <b>futur Compte Principal</b> de l'association <b>${escapeHtml(struct.nom_officiel)}</b>.
+              </p>
+              <p style="font-size:13px;color:#334155;line-height:1.6;">
+                Créez dès maintenant votre compte sur <a href="${escapeHtml(portalUrl)}">${escapeHtml(portalUrl)}</a> avec le SIREN <code>${escapeHtml(siren)}</code> et cette adresse e-mail <code>${escapeHtml(targetPa.email)}</code> : vos droits de Compte Principal seront activés automatiquement.
+              </p>
+            `,
+          });
+          await sendViaBrevo({
+            brevoApiKey,
+            senderEmail,
+            to: String(targetPa.email),
+            recipientName: String(targetPa.nom_complet || targetPa.email),
+            subject: `[CCMVR] Désignation Compte Principal — ${struct.nom_officiel}`,
+            htmlContent: paHtml,
+          }).catch(() => {});
+
+          for (const op of (oldPrincipals || [])) {
+            if (EMAIL_REGEX.test(String(op.email || ""))) {
+              const oldPrinHtml = buildServerEmailHtml({
+                badgeText: "Changement de Compte Principal",
+                title: "Passage de votre compte en Secondaire",
+                subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+                contentHtml: `<p style="font-size:14px;color:#334155;">La gestion principale de l'association <b>${escapeHtml(struct.nom_officiel)}</b> a été réattribuée à <code>${escapeHtml(targetPa.email)}</code>. Votre compte passe désormais au statut de <b>Compte Secondaire</b>.</p>`,
+              });
+              await sendViaBrevo({
+                brevoApiKey,
+                senderEmail,
+                to: String(op.email),
+                recipientName: String(op.nom_complet || op.email),
+                subject: `[CCMVR] Changement de compte principal — ${struct.nom_officiel}`,
+                htmlContent: oldPrinHtml,
+              }).catch(() => {});
+            }
+          }
+        } else {
+          return jsonRes(corsHeaders, 400, { success: false, error: "Cible de promotion requise." });
+        }
+
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      if (subAction === "preauthorize") {
+        const preEmail = String(body.email || "").trim().toLowerCase();
+        const nomComplet = String(body.nom_complet || "").trim();
+        const fonction = String(body.fonction || "Membre habilité(e)").trim();
+        const targetTier = (isAdmin && body.target_tier === "principal") ? "principal" : (body.target_tier === "principal" ? "principal" : "secondaire");
+        const perms = targetTier === "principal" ? { ...DEFAULT_ASSO_PERMS } : normalizeAssoPerms(body.asso_permissions);
+
+        if (!EMAIL_REGEX.test(preEmail)) {
+          return jsonRes(corsHeaders, 400, { success: false, error: "Adresse e-mail à pré-autoriser invalide." });
+        }
+
+        const { data: existingProf } = await adminClient
+          .from("profiles")
+          .select("id, role, structure_id, access_status")
+          .ilike("email", preEmail)
+          .maybeSingle();
+        if (existingProf) {
+          if (existingProf.structure_id === targetStructureId) {
+            return jsonRes(corsHeaders, 409, {
+              success: false,
+              error: "Cet e-mail dispose déjà d'un profil sur cette association (gérez-le directement dans la liste ci-dessus).",
+            });
+          }
+          return jsonRes(corsHeaders, 409, {
+            success: false,
+            error: "Cette adresse e-mail est déjà utilisée par un autre compte du portail.",
+          });
+        }
+
+        if (targetTier === "principal") {
+          await adminClient
+            .from("profiles")
+            .update({ account_tier: "secondaire", updated_at: nowIso })
+            .eq("structure_id", targetStructureId)
+            .eq("role", "association")
+            .eq("account_tier", "principal");
+
+          await adminClient
+            .from("association_preauthorizations")
+            .update({ target_tier: "secondaire", updated_at: nowIso })
+            .eq("structure_id", targetStructureId)
+            .eq("status", "en_attente_inscription")
+            .eq("target_tier", "principal");
+        }
+
+        const { data: existingPa } = await adminClient
+          .from("association_preauthorizations")
+          .select("id")
+          .eq("structure_id", targetStructureId)
+          .ilike("email", preEmail)
+          .eq("status", "en_attente_inscription")
+          .maybeSingle();
+
+        if (existingPa) {
+          await adminClient
+            .from("association_preauthorizations")
+            .update({
+              nom_complet: nomComplet || null,
+              fonction,
+              target_tier: targetTier,
+              asso_permissions: perms,
+              updated_at: nowIso,
+            })
+            .eq("id", existingPa.id);
+        } else {
+          await adminClient
+            .from("association_preauthorizations")
+            .insert({
+              structure_id: targetStructureId,
+              siren,
+              email: preEmail,
+              nom_complet: nomComplet || null,
+              fonction,
+              target_tier: targetTier,
+              asso_permissions: perms,
+              status: "en_attente_inscription",
+              created_by: userRes.user.id,
+            });
+        }
+
+        const inviteHtml = buildServerEmailHtml({
+          badgeText: targetTier === "principal" ? "Invitation Principal" : "Invitation Pré-autorisée",
+          title: `Invitation à rejoindre l'espace de ${struct.nom_officiel}`,
+          subtitle: `SIREN ${siren}`,
+          contentHtml: `
+            <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour${nomComplet ? ` <b>${escapeHtml(nomComplet)}</b>` : ""},</p>
+            <p style="font-size:14px;color:#334155;line-height:1.6;">
+              Votre adresse e-mail <code>${escapeHtml(preEmail)}</code> a été pré-autorisée pour accéder à l'espace de l'association <b>${escapeHtml(struct.nom_officiel)}</b> en qualité de <b>${targetTier === "principal" ? "Compte Principal" : "Compte Secondaire"}</b>.
+            </p>
+            <div style="background:#f0fdfa;border-left:4px solid #0f766e;padding:16px;border-radius:6px;margin:20px 0;font-size:13px;color:#334155;line-height:1.7;">
+              <b>Pour activer votre accès :</b><br>
+              1. Rendez-vous sur <a href="${escapeHtml(portalUrl)}">${escapeHtml(portalUrl)}</a><br>
+              2. Cliquez sur <b>« + Créer un compte Association »</b><br>
+              3. Saisissez le SIREN <code>${escapeHtml(siren)}</code> (ou SIRET <code>${escapeHtml(struct.siret)}</code>) et votre e-mail <code>${escapeHtml(preEmail)}</code>.<br>
+              Votre compte sera activé immédiatement sans attente supplémentaire.
+            </div>
+          `,
+        });
+        await sendViaBrevo({
+          brevoApiKey,
+          senderEmail,
+          to: preEmail,
+          recipientName: nomComplet || preEmail,
+          subject: `[CCMVR] Invitation à créer votre compte — ${struct.nom_officiel}`,
+          htmlContent: inviteHtml,
+        }).catch(() => {});
+
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      if (subAction === "cancel_preauthorization") {
+        const preauthId = String(body.target_preauth_id || "").trim();
+        await adminClient
+          .from("association_preauthorizations")
+          .update({ status: "annulee", updated_at: nowIso })
+          .eq("id", preauthId)
+          .eq("structure_id", targetStructureId);
+
+        const stateData = await loadAccountsState();
+        return jsonRes(corsHeaders, 200, { success: true, ...stateData });
+      }
+
+      return jsonRes(corsHeaders, 400, { success: false, error: `Sous-action inconnue : ${subAction}` });
     }
 
     // --------------------------------------------------------------------------

@@ -101,6 +101,21 @@ window.CCMVR.NotificationService = {
         }, false);
     },
 
+    async checkSirenStatus(siret) {
+        return await this._callEmailEdge({
+            action: 'check_siren_status',
+            siret
+        }, false);
+    },
+
+    async manageAssoAccount(params = {}) {
+        return await this._callEmailEdge({
+            action: 'manage_asso_account',
+            portal_url: `${window.location.origin}${window.location.pathname}`,
+            ...params
+        }, true);
+    },
+
     async requestSignatureOtp({ conventionId, signataireId, montant }) {
         return await this._callEmailEdge({
             action: 'request_signature_otp',

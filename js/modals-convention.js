@@ -817,11 +817,15 @@ window.CCMVR.Modules.ModalsConvention = {
                                 <span class="px-3 py-1.5 bg-amber-500/20 text-amber-300 border border-amber-400/40 rounded-lg text-xs font-bold flex items-center gap-1.5">
                                     ⏳ Convention en cours d'édition
                                 </span>
-                            ` : !isSigneAsso ? `
+                            ` : !isSigneAsso ? (store.hasAssoPermission('sign_and_minibus') ? `
                                 <button onclick="CCMVR.App.openElectronicSignatureModal('${conv.id}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-extrabold transition flex items-center gap-1.5 shadow-md animate-pulse">
                                     ✍️ Signer la Convention (E-mail OTP)
                                 </button>
                             ` : `
+                                <span class="px-3 py-1.5 bg-slate-700 text-slate-200 border border-slate-500 rounded-lg text-xs font-bold flex items-center gap-1.5">
+                                    🔒 Signature réservée au Compte Principal
+                                </span>
+                            `) : `
                                 <span class="px-3 py-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 rounded-lg text-xs font-bold flex items-center gap-1.5">
                                     ✓ Convention Signée par l'Association
                                 </span>
@@ -880,13 +884,15 @@ window.CCMVR.Modules.ModalsConvention = {
                             <div class="text-xs space-y-1">
                                 <div class="text-sm font-extrabold text-emerald-950">Convention validée par le Pôle Métier — Prête pour Signature</div>
                                 <p class="text-emerald-800 leading-relaxed">
-                                    Le Pôle Métier a formellement validé la convention ${isSignePres ? '<b>(déjà signée par Madame la Présidente de la CCMVR)</b>' : ''}. Vous pouvez dès à présent apposer la signature électronique de l'association.
+                                    Le Pôle Métier a formellement validé la convention ${isSignePres ? '<b>(déjà signée par Madame la Présidente de la CCMVR)</b>' : ''}. ${store.hasAssoPermission('sign_and_minibus') ? 'Vous pouvez dès à présent apposer la signature électronique de l\'association.' : 'Seul le compte principal (ou un compte habilité) peut signer électroniquement cet acte.'}
                                 </p>
                             </div>
                         </div>
-                        <button onclick="CCMVR.App.openElectronicSignatureModal('${conv.id}')" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-extrabold shrink-0 shadow-sm transition">
-                            ✍️ Signer Maintenant
-                        </button>
+                        ${store.hasAssoPermission('sign_and_minibus') ? `
+                            <button onclick="CCMVR.App.openElectronicSignatureModal('${conv.id}')" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-extrabold shrink-0 shadow-sm transition">
+                                ✍️ Signer Maintenant
+                            </button>
+                        ` : ''}
                     </div>
                 ` : ''}
                 ${isStaff && !isTransmis ? `
@@ -1285,6 +1291,10 @@ window.CCMVR.Modules.ModalsConvention = {
 
     async handleRequestSignatureOtp(convId) {
         const store = window.CCMVR.Store;
+        if (store.currentUser?.role === 'association' && !store.hasAssoPermission('sign_and_minibus')) {
+            this.toast('Votre compte secondaire n\'est pas habilité à signer les conventions.', 'warning');
+            return;
+        }
         const conv = store.state.conventions.find(c => c.id === convId);
         if (!conv) return;
 

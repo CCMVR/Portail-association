@@ -253,6 +253,10 @@ async function bootEmbeddedPortalMode(ctx = null) {
     const targetFocusSiren = ctx?.focus_siren || initialFocusSiren || null;
 
     if (effectiveMode === 'asso' || targetRole === 'association') {
+      const perms = ctx?.asso_permissions || null;
+      const isSecondaire = ctx?.role === 'association' && ctx?.account_tier === 'secondaire';
+      state.portalCanEdit = isSecondaire && perms ? perms.edit_dossiers !== false : true;
+      state.portalCanSubmit = isSecondaire && perms ? (perms.edit_dossiers !== false && perms.submit_dossiers !== false) : true;
       embeddedInitialized = true;
       try {
         await loadByPortalAuth(targetStructureId);

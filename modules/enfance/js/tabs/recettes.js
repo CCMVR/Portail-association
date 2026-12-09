@@ -59,7 +59,7 @@ function refreshRecettesCalculatedCells(container, isService, serviceKey) {
   }
 
   const allKeys = [
-    'total_70_73', 'r70_familles', 'r70_73_ps_caf', 'r70_73_ctg_caf', 'r70_75_cotisations', 'autres_70_73',
+    'total_70_73', 'r70_familles', 'r70_73_ps_caf', 'r70_73_ctg_caf', 'r70_73_autres_caf', 'r70_75_cotisations', 'autres_70_73',
     'total_74', 'r74_ccmvr', 'r74_ajc', 'autres_74',
     'r76_financiers', 'r77_exceptionnels', 'r78_reprises', 'r79_transferts', 'r75_autres',
     'autres_recettes_service', 'sous_total_1', 'val_ben', 'total_gen', 'resultat',
@@ -227,7 +227,7 @@ export function renderRecettesTab(container) {
           </tr>
           <tr>
             <td class="lbl-blue-light text-center">70 ou 73</td>
-            <td class="lbl-blue-light">Prestation de service CAF</td>
+            <td class="lbl-blue-light">PS CAF (Prestation de service CAF)</td>
             <td class="lbl-blue-light text-center">${isService ? esc(activeService.libelle) : 'Détail'}</td>
             ${rowInputs('r70_73_ps_caf')}
             ${evoCells('r70_73_ps_caf')}
@@ -238,6 +238,13 @@ export function renderRecettesTab(container) {
             <td class="lbl-blue-light text-center">${isService ? esc(activeService.libelle) : 'Détail'}</td>
             ${rowInputs('r70_73_ctg_caf')}
             ${evoCells('r70_73_ctg_caf')}
+          </tr>
+          <tr>
+            <td class="lbl-blue-light text-center">70 ou 73</td>
+            <td class="lbl-blue-light">Autres recettes CAF</td>
+            <td class="lbl-blue-light text-center">${isService ? esc(activeService.libelle) : 'Détail'}</td>
+            ${rowInputs('r70_73_autres_caf')}
+            ${evoCells('r70_73_autres_caf')}
           </tr>
 
           ${!isService ? `

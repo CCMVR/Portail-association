@@ -65,6 +65,9 @@ window.CCMVR.Modules.Core = {
         if (!window.CCMVR.Store.isAuthenticated) {
             this.renderAuthScreen();
             return;
+        } else if (window.CCMVR.Store.currentUser?.role === 'association' && window.CCMVR.Store.currentProfile?.access_status && window.CCMVR.Store.currentProfile.access_status !== 'actif') {
+            this.renderRestrictedAccessScreen();
+            return;
         } else {
             const authEl = document.getElementById('auth-screen');
             if (authEl) authEl.style.display = 'none';
@@ -353,6 +356,10 @@ window.CCMVR.Modules.Core = {
         this.showLoader(true);
         try {
             const { user } = await window.CCMVR.Store.loginWithEmailPassword(email, pass, rememberMe);
+            if (user?.role === 'association' && window.CCMVR.Store.currentProfile?.access_status && window.CCMVR.Store.currentProfile.access_status !== 'actif') {
+                this.renderRestrictedAccessScreen();
+                return;
+            }
             document.getElementById('auth-screen').style.display = 'none';
             this.syncDefaultTabForRole();
             this.renderHeader();
@@ -912,15 +919,22 @@ window.CCMVR.Modules.Core = {
             if (document.getElementById('signup-cp')) document.getElementById('signup-cp').value = res.code_postal || '';
             if (document.getElementById('signup-ville')) document.getElementById('signup-ville').value = res.ville || '';
 
-            // L'adresse email n'est pas pré-remplie avec une fausse valeur afin d'apparaître en rouge clair (obligatoire et manquante)
-            const emailEl = document.getElementById('signup-email');
-            if (emailEl && !emailEl.value && res.email) {
-                emailEl.value = res.email;
-            }
-
             if (statusBox) {
                 statusBox.className = 'rounded-xl p-3 text-xs font-semibold bg-emerald-50 border border-emerald-300 text-emerald-900';
                 statusBox.innerHTML = `✓ Données officielles récupérées avec succès via API Gouv : <strong>${esc(res.nom_officiel)}</strong> (SIRET : ${esc(res.siret)}${res.rna ? ' — RNA : ' + esc(res.rna) : ''}).`;
+            }
+
+            // Vérifier anonymement si un compte principal existe déjà sur ce SIREN
+            if (window.CCMVR.NotificationService?.checkSirenStatus) {
+                const sirenCheck = await window.CCMVR.NotificationService.checkSirenStatus(res.siret || query).catch(() => null);
+                if (sirenCheck?.success && sirenCheck.has_active_principal && statusBox) {
+                    statusBox.innerHTML += `
+                        <div class="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 font-semibold">
+                            ℹ️ L'association <strong>${esc(sirenCheck.structure_nom || res.nom_officiel)}</strong> (SIREN ${esc(sirenCheck.siren)}) dispose déjà d'un Compte Principal actif.
+                            Sauf si votre adresse e-mail a été pré-autorisée, votre demande sera transmise au Compte Principal pour validation avant activation de votre accès.
+                        </div>
+                    `;
+                }
             }
             this.toast(`Données INSEE / API Gouv importées : ${res.nom_officiel}`, 'success');
 
@@ -1119,8 +1133,15 @@ window.CCMVR.Modules.Core = {
         this.showLoader(true);
         try {
             const payload = this.pendingSignup.payload;
-            const { structure } = await window.CCMVR.Store.registerNewAssociationAccount(payload, inputCode);
+            const signupRes = await window.CCMVR.Store.registerNewAssociationAccount(payload, inputCode);
+            const { structure, pending_validation } = signupRes;
             this.pendingSignup = null;
+
+            if (pending_validation || window.CCMVR.Store.currentProfile?.access_status !== 'actif') {
+                this.renderRestrictedAccessScreen();
+                this.toast(`Demande transmise au compte principal de « ${structure?.nom_officiel || payload.nom_officiel} ».`, 'info');
+                return;
+            }
 
             document.getElementById('auth-screen').style.display = 'none';
             if (structure && structure.id) {
@@ -1160,6 +1181,78 @@ window.CCMVR.Modules.Core = {
             if (inp) { inp.value = ''; inp.focus(); }
         } catch (err) {
             this.toast('Erreur réexpédition : ' + err.message, 'error');
+        } finally {
+            this.showLoader(false);
+        }
+    },
+
+    renderRestrictedAccessScreen() {
+        const authEl = document.getElementById('auth-screen');
+        if (!authEl) return;
+        const store = window.CCMVR.Store;
+        const esc = window.CCMVR.escapeHtml;
+        const status = store.currentProfile?.access_status || 'en_attente';
+        const email = store.currentProfile?.email || store.loggedInEmail || '';
+
+        const statusMeta = status === 'suspendu'
+            ? {
+                badge: 'Accès Suspendu',
+                badgeCls: 'bg-amber-100 text-amber-900 border-amber-300',
+                title: 'Votre accès est temporairement suspendu',
+                desc: 'Le titulaire du compte principal de votre association (ou l\'administrateur CCMVR) a suspendu votre accès. Aucune donnée de l\'association n\'a été supprimée. Rapprochez-vous du compte principal pour réactivation.'
+            }
+            : status === 'revoque'
+                ? {
+                    badge: 'Accès Révoqué',
+                    badgeCls: 'bg-rose-100 text-rose-900 border-rose-300',
+                    title: 'Votre accès a été révoqué ou refusé',
+                    desc: 'Cet accès n\'est plus autorisé pour cette association. Si vous pensez qu\'il s\'agit d\'une erreur, contactez le compte principal de votre association ou le Contrôle de Gestion CCMVR.'
+                }
+                : {
+                    badge: 'En attente de validation',
+                    badgeCls: 'bg-blue-100 text-blue-900 border-blue-300',
+                    title: 'Demande d\'accès en attente de validation',
+                    desc: 'Votre adresse e-mail a bien été vérifiée. Le Compte Principal de votre association a été notifié par e-mail et doit accepter votre demande dans son onglet « Paramètres & Accès » avant que vous puissiez accéder aux données.'
+                };
+
+        authEl.style.display = 'flex';
+        authEl.innerHTML = `
+            <div class="max-w-lg w-full bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200 my-6 p-8 space-y-5 text-center">
+                <div class="inline-flex px-3 py-1 rounded-full text-xs font-extrabold border ${statusMeta.badgeCls}">
+                    ${esc(statusMeta.badge)}
+                </div>
+                <h2 class="text-xl font-black text-slate-900">${esc(statusMeta.title)}</h2>
+                <p class="text-xs text-slate-600 leading-relaxed">${esc(statusMeta.desc)}</p>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono-code font-bold text-slate-700">
+                    ${esc(email)}
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2.5 justify-center pt-2">
+                    <button type="button" onclick="CCMVR.App.refreshRestrictedAccessStatus()" class="px-5 py-2.5 btn-accent text-xs font-extrabold rounded-xl shadow">
+                        ↻ Vérifier si mon accès est activé
+                    </button>
+                    <button type="button" onclick="CCMVR.App.handleLogout()" class="px-5 py-2.5 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50">
+                        Se déconnecter
+                    </button>
+                </div>
+            </div>
+        `;
+    },
+
+    async refreshRestrictedAccessStatus() {
+        this.showLoader(true);
+        try {
+            const prof = await window.CCMVR.Store.refreshCurrentProfile();
+            if (prof?.access_status === 'actif') {
+                document.getElementById('auth-screen').style.display = 'none';
+                this.syncDefaultTabForRole();
+                this.renderHeader();
+                this.renderNavigation();
+                this.renderMainView();
+                this.toast('✓ Votre accès est désormais actif !', 'success');
+            } else {
+                this.renderRestrictedAccessScreen();
+                this.toast('Statut inchangé pour le moment.', 'info');
+            }
         } finally {
             this.showLoader(false);
         }
@@ -1381,12 +1474,14 @@ window.CCMVR.Modules.Core = {
                 (c.dossier?.categories_nature || []).includes('MINIBUS');
             return isMb && (c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso));
         });
+        const canMinibus = store.hasAssoPermission('sign_and_minibus');
         return [
             { id: 'asso_profil', label: 'Mon Identité SIREN, Statuts & CER', icon: 'building-2', alertCount: 0 },
             { id: 'asso_enfance_2027', label: 'Demande Enfance-Jeunesse 2027', icon: 'file-spreadsheet', alertCount: 0 },
             { id: 'asso_demande', label: 'Déposer une Demande & Budget', icon: 'file-plus-2', alertCount: 0 },
             { id: 'asso_conventions', label: 'Suivre mes Demandes & Conventions', icon: 'clipboard-list', alertCount: counts.asso_conventions },
-            hasSignedMb ? { id: 'asso_minibus', label: 'Réserver Minibus & Aides en Nature', icon: 'truck', alertCount: 0 } : null
+            (hasSignedMb && canMinibus) ? { id: 'asso_minibus', label: 'Réserver Minibus & Aides en Nature', icon: 'truck', alertCount: 0 } : null,
+            { id: 'asso_parametres', label: 'Paramètres & Accès', icon: 'users', alertCount: counts.asso_parametres || 0 }
         ].filter(Boolean);
     },
 
@@ -1742,6 +1837,9 @@ window.CCMVR.Modules.Core = {
                 break;
             case 'asso_conventions':
                 this.renderAssoConventions(container);
+                break;
+            case 'asso_parametres':
+                this.renderAssoParametres(container);
                 break;
 
             // VUES MODULE ENFANCE 2027 & ÉLUS

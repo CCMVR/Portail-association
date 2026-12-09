@@ -106,6 +106,7 @@ export function computeRecettesSummary(row = {}, heuresBenevolat = null, isServi
   const fam = parseNum(row.r70_familles);
   const ps = parseNum(row.r70_73_ps_caf);
   const ctg = parseNum(row.r70_73_ctg_caf);
+  const autresCaf = parseNum(row.r70_73_autres_caf);
   const cotis = parseNum(row.r70_75_cotisations);
   const ccmvr = parseNum(row.r74_ccmvr);
   const ajc = parseNum(row.r74_ajc);
@@ -118,8 +119,8 @@ export function computeRecettesSummary(row = {}, heuresBenevolat = null, isServi
 
   if (!isService) {
     const t70 = parseNum(row.total_70_73);
-    const hasDet70 = [fam, ps, ctg, cotis].some((v) => v !== null);
-    const det70 = (fam || 0) + (ps || 0) + (ctg || 0) + (cotis || 0);
+    const hasDet70 = [fam, ps, ctg, autresCaf, cotis].some((v) => v !== null);
+    const det70 = (fam || 0) + (ps || 0) + (ctg || 0) + (autresCaf || 0) + (cotis || 0);
     total70_73 = t70 !== null ? t70 : (hasDet70 ? Math.round(det70 * 100) / 100 : null);
     if (t70 !== null) {
       autres70_73 = Math.round((t70 - det70) * 100) / 100;
@@ -144,7 +145,7 @@ export function computeRecettesSummary(row = {}, heuresBenevolat = null, isServi
     }
   } else {
     const autresSrv = parseNum(row.autres_recettes_service);
-    const parts = [fam, ps, ctg, ccmvr, ajc, autresSrv];
+    const parts = [fam, ps, ctg, autresCaf, ccmvr, ajc, autresSrv];
     if (parts.some((v) => v !== null)) {
       sousTotal1 = Math.round(parts.reduce((acc, v) => acc + (v || 0), 0) * 100) / 100;
     }

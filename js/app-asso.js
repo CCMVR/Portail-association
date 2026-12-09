@@ -439,9 +439,15 @@ window.CCMVR.Modules.Asso = {
                                 </div>
 
                                 <div class="flex justify-end pt-2">
-                                    <button type="submit" class="px-5 py-2.5 btn-primary text-xs font-bold">
-                                        Enregistrer
-                                    </button>
+                                    ${store.hasAssoPermission('edit_profil') ? `
+                                        <button type="submit" class="px-5 py-2.5 btn-primary text-xs font-bold">
+                                            Enregistrer
+                                        </button>
+                                    ` : `
+                                        <span class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                                            🔒 Compte secondaire en lecture seule sur la fiche identité / IBAN
+                                        </span>
+                                    `}
                                 </div>
                             </form>
                         </div>
@@ -623,6 +629,14 @@ window.CCMVR.Modules.Asso = {
         `;
 
         setTimeout(() => {
+            if (!store.hasAssoPermission('edit_profil')) {
+                const formEl = container.querySelector('form');
+                if (formEl) {
+                    formEl.querySelectorAll('input, select, textarea, button[type="submit"]').forEach(el => {
+                        el.disabled = true;
+                    });
+                }
+            }
             this.applyFormVisualFeedback(container);
             if (!container.dataset.feedbackBound) {
                 container.addEventListener('input', () => this.applyFormVisualFeedback(container));
@@ -733,6 +747,10 @@ window.CCMVR.Modules.Asso = {
 
     async handleSaveAssoProfil(e) {
         e.preventDefault();
+        if (!window.CCMVR.Store.hasAssoPermission('edit_profil')) {
+            this.toast('Votre compte secondaire n\'est pas habilité à modifier la fiche identité ou l\'IBAN.', 'warning');
+            return;
+        }
         const ibanVal = (document.getElementById('asso-iban')?.value || '').trim();
         if (ibanVal) {
             const ibanCheck = window.CCMVR.FinanceEngine.validateIBAN(ibanVal);
@@ -959,6 +977,10 @@ window.CCMVR.Modules.Asso = {
 
 
     openAddSignataireModal(structureId) {
+        if (!window.CCMVR.Store.hasAssoPermission('edit_profil')) {
+            this.toast('Votre compte secondaire n\'est pas habilité à gérer les signataires.', 'warning');
+            return;
+        }
         const modal = document.getElementById('universal-modal');
         const content = document.getElementById('universal-modal-content');
         if (!modal || !content) return;
@@ -1025,6 +1047,10 @@ window.CCMVR.Modules.Asso = {
 
     async handleSaveSignataire(e, structureId) {
         e.preventDefault();
+        if (!window.CCMVR.Store.hasAssoPermission('edit_profil')) {
+            this.toast('Votre compte secondaire n\'est pas habilité à gérer les signataires.', 'warning');
+            return;
+        }
         const prenom = document.getElementById('add-sig-prenom')?.value?.trim();
         const nom = document.getElementById('add-sig-nom')?.value?.trim();
         const fonction = document.getElementById('add-sig-fonction')?.value || 'Mandataire habilité(e)';
@@ -1055,6 +1081,10 @@ window.CCMVR.Modules.Asso = {
     },
 
     async deleteSignataire(structureId, sigId) {
+        if (!window.CCMVR.Store.hasAssoPermission('edit_profil')) {
+            this.toast('Votre compte secondaire n\'est pas habilité à gérer les signataires.', 'warning');
+            return;
+        }
         if (!confirm('Voulez-vous retirer cette personne de la liste des signataires habilités ?')) return;
         const store = window.CCMVR.Store;
         let list = store.getSignatairesHabilites(structureId);
@@ -1072,6 +1102,10 @@ window.CCMVR.Modules.Asso = {
     },
 
     async setDefaultSignataire(structureId, sigId) {
+        if (!window.CCMVR.Store.hasAssoPermission('edit_profil')) {
+            this.toast('Votre compte secondaire n\'est pas habilité à gérer les signataires.', 'warning');
+            return;
+        }
         const store = window.CCMVR.Store;
         const list = store.getSignatairesHabilites(structureId);
         list.forEach(x => { x.est_defaut = (x.id === sigId); });

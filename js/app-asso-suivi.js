@@ -352,6 +352,10 @@ window.CCMVR.Modules.AssoSuivi = {
     async handleAssoReserveMinibus(e, structId, typeId) {
         e.preventDefault();
         const store = window.CCMVR.Store;
+        if (!store.hasAssoPermission('sign_and_minibus')) {
+            this.toast('Votre compte secondaire n\'est pas habilité à réserver les minibus.', 'warning');
+            return;
+        }
         // Vérification de sécurité : existence d'une convention minibus signée des 2 parties
         const conventions = store.getEnrichedConventions().filter(c => c.structure_id === structId);
         const signedMb = conventions.some(c => {
@@ -581,11 +585,15 @@ window.CCMVR.Modules.AssoSuivi = {
                     <td class="py-3 px-4 text-right">
                         ${!isTransmis ? `
                             <span class="text-xs text-slate-400 italic">En attente de transmission</span>
-                        ` : !isSigneAsso ? `
+                        ` : !isSigneAsso ? (store.hasAssoPermission('sign_and_minibus') ? `
                             <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-extrabold shadow-sm animate-pulse">
                                 ✍️ ${c.is_avenant ? 'Signer l\'Avenant' : 'Signer la Convention'}
                             </button>
                         ` : `
+                            <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-slate-600 hover:bg-slate-700 text-white rounded text-xs font-bold">
+                                👁️ Consulter (Signature réservée)
+                            </button>
+                        `) : `
                             <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-bold">
                                 📄 ${c.is_avenant ? 'Consulter l\'Avenant' : 'Consulter la Convention'}
                             </button>
@@ -657,7 +665,7 @@ window.CCMVR.Modules.AssoSuivi = {
                                                         <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-2xs flex items-center gap-1">
                                                             <i data-lucide="file-check" class="w-3.5 h-3.5"></i> PDF Scellé
                                                         </button>
-                                                        ${isMb ? `
+                                                        ${isMb && store.hasAssoPermission('sign_and_minibus') ? `
                                                             <button onclick="CCMVR.App.switchTab('asso_minibus')" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg text-xs font-extrabold shadow-2xs flex items-center gap-1" title="Accéder au planning de réservation du minibus">
                                                                 🚐 Réserver Minibus
                                                             </button>
@@ -858,6 +866,10 @@ window.CCMVR.Modules.AssoSuivi = {
 
     async submitIncompleteComplements(dossierId) {
         const store = window.CCMVR.Store;
+        if (!store.hasAssoPermission('edit_dossiers')) {
+            this.toast('Votre compte secondaire est en lecture seule pour la modification des dossiers.', 'warning');
+            return;
+        }
         const d = store.state.dossiers_subventions.find(x => x.id === dossierId);
         if (!d) return;
 

@@ -1,6 +1,6 @@
 import { fmtNum } from '../calcul-compta.js';
 import { DECLARATION_ITEMS, SUPPORT_EMAIL } from '../config.js';
-import { isReadOnly, notify, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
+import { canSubmitFinal, isReadOnly, notify, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
 import { uploadDocument, uploadDocumentAuth } from '../supabase-client.js';
 import { esc, formatDocTypeLabel, renderPrintReceipt, showToast } from '../ui-helpers.js';
 import { validateDossier } from '../validation.js';
@@ -150,11 +150,16 @@ export function renderDeclarationTab(container) {
               </ul>
             </div>
           ` : ''}
+          ${!canSubmitFinal() ? `
+            <div class="banner banner-yellow mt-1">
+              <strong>Compte secondaire (droits restreints) :</strong> vous pouvez préparer le brouillon, mais seul le compte principal (ou un compte habilité) peut transmettre définitivement la demande.
+            </div>
+          ` : ''}
         </div>
 
         <div class="sheet-nav-footer">
           <button type="button" class="btn btn-outline" id="btn-decl-prev">← Bilan comptable</button>
-          <button type="button" class="btn btn-green" id="btn-submit-final" ${!checkRes.isValid ? 'disabled' : ''}>
+          <button type="button" class="btn btn-green" id="btn-submit-final" ${(!checkRes.isValid || !canSubmitFinal()) ? 'disabled' : ''}>
             Valider et transmettre ma demande 2027
           </button>
         </div>
@@ -203,7 +208,7 @@ export function renderDeclarationTab(container) {
         `;
       }
       const btnSub = document.getElementById('btn-submit-final');
-      if (btnSub) btnSub.disabled = !res.isValid;
+      if (btnSub) btnSub.disabled = !res.isValid || !canSubmitFinal();
     };
 
     container.querySelectorAll('.decl-rad').forEach((rad) => {

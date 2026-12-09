@@ -307,28 +307,11 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
             siret = lookup_siret_api_gouv(siren)
             asso_raw["siret_siege"] = siret
 
-        email = (asso_raw.get("email_contact") or "").strip().lower()
+        email = ""  # Ne pas pré-enregistrer d'e-mail avant la création du compte par l'association
         existing_st = struct_by_siren.get(siren)
+        structure_id = existing_st["id"] if existing_st else None
 
-        if existing_st:
-            structure_id = existing_st["id"]
-        else:
-            st_payload = {
-                "siret": siret,
-                "nom_officiel": asso_raw["nom"],
-                "ville": asso_raw.get("commune") or None,
-                "email_contact": email if is_valid_email(email) else f"contact+{siren}@association.local",
-                "representant_nom": item["dossier"].get("declarant_nom") or None,
-            }
-            created_st = rest_request(
-                base_url, secret_key, "POST",
-                "structures?on_conflict=siret",
-                body=st_payload,
-                prefer="resolution=merge-duplicates,return=representation",
-            )
-            structure_id = created_st[0]["id"]
-            struct_by_siren[siren] = created_st[0]
-
+        asso_raw["email_contact"] = None
         asso_raw["structure_id"] = structure_id
 
         res_asso = rest_request(
@@ -358,8 +341,12 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
             dossier_id = res_dos[0]["id"]
 
             key_to_id = {}
-            if item["services"]:
-                srv_payloads = legacy_mod.normalize_rows([dict(s, dossier_id=dossier_id) for s in item["services"]])
+            filtered_services = [
+                s for s in (item["services"] or [])
+                if not (siren == "484111950" and s.get("client_key") == "autre_caf_clas")
+            ]
+            if filtered_services:
+                srv_payloads = legacy_mod.normalize_rows([dict(s, dossier_id=dossier_id) for s in filtered_services])
                 res_srvs = rest_request(
                     base_url, secret_key, "POST",
                     "demandesub2027_services?on_conflict=dossier_id,client_key",
@@ -373,9 +360,13 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
                 base_url, secret_key, "DELETE",
                 f"demandesub2027_charges?dossier_id=eq.{dossier_id}&annee=in.(2024,2025)",
             )
-            if item["charges"]:
+            filtered_charges = [
+                c for c in (item["charges"] or [])
+                if not (siren == "484111950" and c.get("service_client_key") == "autre_caf_clas")
+            ]
+            if filtered_charges:
                 chg_payloads = []
-                for c in item["charges"]:
+                for c in filtered_charges:
                     c_copy = {k: v for k, v in c.items() if k != "service_client_key"}
                     c_copy["dossier_id"] = dossier_id
                     ck = c.get("service_client_key")
@@ -392,9 +383,13 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
                 base_url, secret_key, "DELETE",
                 f"demandesub2027_recettes?dossier_id=eq.{dossier_id}&annee=in.(2024,2025)",
             )
-            if item["recettes"]:
+            filtered_recettes = [
+                r_row for r_row in (item["recettes"] or [])
+                if not (siren == "484111950" and r_row.get("service_client_key") == "autre_caf_clas")
+            ]
+            if filtered_recettes:
                 rec_payloads = []
-                for r_row in item["recettes"]:
+                for r_row in filtered_recettes:
                     r_copy = {k: v for k, v in r_row.items() if k != "service_client_key"}
                     r_copy["dossier_id"] = dossier_id
                     ck = r_row.get("service_client_key")
@@ -421,21 +416,21 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
                 f"{len(item['services'])} srv | {len(item['charges'])} chg | {len(item['recettes'])} rec | {len(item['bilan'])} bil"
             )
 
-        emails_list = collect_emails_for_item(item, legacy_mod, anomalies)
-        if not emails_list and is_valid_email(email):
+        emails_list = collect_emails_for_item(item, legacy_mod, anomalies) if provision_accounts else []
+        if provision_accounts and not emails_list and is_valid_email(email):
             emails_list = [email]
 
-        if not emails_list:
+        if not provision_accounts or not emails_list:
             publipostage_rows.append({
                 "Nom": asso_row["nom"],
                 "Commune": asso_row.get("commune") or "",
                 "SIREN": siren,
                 "SIRET": siret,
-                "Email": email,
-                "Statut_Compte": "EMAIL_MANQUANT_OU_INVALIDE" if provision_accounts else "NON_PROVISIONNE",
+                "Email": "",
+                "Statut_Compte": "CREATION_AUTONOME_PAR_SIREN" if not provision_accounts else "EMAIL_MANQUANT_OU_INVALIDE",
                 "Mot_De_Passe_Temporaire": "",
                 "Lien_Portail": portal_base_url,
-                "Services": " | ".join(s["libelle"] for s in item["services"]),
+                "Services": " | ".join(s["libelle"] for s in filtered_services),
             })
         else:
             for idx_mail, target_email in enumerate(emails_list):

@@ -48,6 +48,8 @@ window.CCMVR.Modules.EnfanceBridge = {
                     role: user.role || 'association',
                     pole_code: user.pole_code || null,
                     structure_id: store.activeStructureId || null,
+                    account_tier: store.isSuperAdmin ? 'principal' : (store.currentProfile?.account_tier || user.account_tier || 'principal'),
+                    asso_permissions: store.isSuperAdmin ? null : (store.currentProfile?.asso_permissions || user.asso_permissions || null),
                     mode,
                     focus_siren: focusSiren,
                 }, window.location.origin);

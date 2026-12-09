@@ -919,6 +919,11 @@ window.CCMVR.Modules.Cdg = {
                         ${totalNature > 0 ? `<div class="text-[10px] text-emerald-700 font-bold">+ ${fin.formatCurrency(totalNature)} nature</div>` : ''}
                     </td>
                     <td class="py-3 px-3 text-right whitespace-nowrap space-x-1.5">
+                        ${store.isSuperAdmin ? `
+                            <button onclick="CCMVR.App.openAdminAssoAccess('${s.id}')" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-extrabold inline-flex items-center gap-1 transition shadow-2xs" title="Gérer les comptes Principal / Secondaires et pré-autorisations de cette association">
+                                <i data-lucide="users" class="w-3.5 h-3.5"></i> Accès
+                            </button>
+                        ` : ''}
                         <button onclick="CCMVR.App.openEditStructureModal('${s.id}')" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Modifier / rectifier exceptionnellement la fiche de l'association">
                             <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Modifier
                         </button>
@@ -927,9 +932,6 @@ window.CCMVR.Modules.Cdg = {
                         </button>
                         <button onclick="CCMVR.App.openApiEntrepriseDetailModal('${s.id}')" class="px-2.5 py-1.5 bg-slate-900 hover:bg-blue-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Consulter la fiche complète API Entreprise, dirigeants et comptes">
                             <i data-lucide="database" class="w-3.5 h-3.5"></i> Fiche Complète
-                        </button>
-                        <button onclick="CCMVR.App.handleCdgDeleteStructure('${s.id}')" class="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Supprimer cette association">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                         </button>
                     </td>
                 </tr>
@@ -1071,6 +1073,16 @@ window.CCMVR.Modules.Cdg = {
         }
         this.toast(`Comptes annuels officiels ${annee} importés avec succès (Produits : ${fin.formatCurrency(compte.total_produits)}, Charges : ${fin.formatCurrency(compte.total_charges)}, Résultat : ${fin.formatCurrency(compte.total_resultat)}) !`, 'success');
         this.closeModal();
+        this.renderMainView();
+    },
+
+    openAdminAssoAccess(structId) {
+        const store = window.CCMVR.Store;
+        if (!store.isSuperAdmin) return;
+        store.setPersona('STRUCT_' + structId);
+        this.currentTab = 'asso_parametres';
+        this.renderHeader();
+        this.renderNavigation();
         this.renderMainView();
     },
 
@@ -1820,6 +1832,9 @@ Read-Host
                 };
                 existing.role = sp.role || existing.role || 'association';
                 existing.pole_code = sp.pole_code || existing.pole_code || '';
+                existing.structure_id = sp.structure_id || existing.structure_id || null;
+                existing.account_tier = sp.account_tier || 'principal';
+                existing.access_status = sp.access_status || 'actif';
                 if (sp.permissions) existing.permissions = sp.permissions;
                 profilesMap.set(em, existing);
             }
@@ -1847,6 +1862,14 @@ Read-Host
                             <div>
                                 <span class="text-xs font-bold text-slate-900 font-mono-code">${u.email}</span>
                                 ${isSelf ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-blue-100 text-blue-800 font-bold">Vous</span>' : ''}
+                                ${u.role === 'association' ? `
+                                    <span class="ml-1 px-1.5 py-0.2 rounded text-[9px] font-extrabold ${u.account_tier === 'secondaire' ? 'bg-slate-100 text-slate-700' : 'bg-indigo-100 text-indigo-800'}">
+                                        ${u.account_tier === 'secondaire' ? '👤 Secondaire' : '👑 Principal'}
+                                    </span>
+                                    <span class="ml-1 px-1.5 py-0.2 rounded text-[9px] font-bold ${u.access_status === 'actif' ? 'bg-emerald-100 text-emerald-800' : (u.access_status === 'en_attente' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800')}">
+                                        ${u.access_status || 'actif'}
+                                    </span>
+                                ` : ''}
                                 <div class="text-[11px] text-slate-500">${u.nom || ''} ${u.titre ? '• ' + u.titre : ''}</div>
                             </div>
                         </div>
@@ -1879,10 +1902,17 @@ Read-Host
                         </div>
                     </td>
                     <td class="py-3 px-4 text-right">
-                        <button onclick="CCMVR.App.handleSaveUserProfile('${u.email}')" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5 ml-auto">
-                            <i data-lucide="check" class="w-3.5 h-3.5"></i>
-                            <span>Enregistrer</span>
-                        </button>
+                        <div class="inline-flex items-center gap-1.5 justify-end">
+                            ${u.role === 'association' && u.structure_id ? `
+                                <button onclick="CCMVR.App.openAdminAssoAccess('${u.structure_id}')" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold transition">
+                                    👥 Gérer accès
+                                </button>
+                            ` : ''}
+                            <button onclick="CCMVR.App.handleSaveUserProfile('${u.email}')" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5">
+                                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                                <span>Enregistrer</span>
+                            </button>
+                        </div>
                     </td>
                 </tr>
             `;

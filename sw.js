@@ -3,8 +3,8 @@
 // Assure l'installation sur Android/iOS et l'ouverture même hors connexion réseau
 // ==============================================================================
 
-const CACHE_NAME = 'ccmvr-portal-v6-0-3';
-const CDN_CACHE_NAME = 'ccmvr-cdn-v6-0-3';
+const CACHE_NAME = 'ccmvr-portal-v6-1-0';
+const CDN_CACHE_NAME = 'ccmvr-cdn-v6-1-0';
 const TRUSTED_CDN_HOSTS = new Set([
     'cdn.tailwindcss.com',
     'unpkg.com',
@@ -35,6 +35,7 @@ const APP_SHELL_ASSETS = [
     './js/app-asso.js',
     './js/app-asso-demande.js',
     './js/app-asso-suivi.js',
+    './js/app-asso-parametres.js',
     './js/app-enfance-bridge.js',
     './js/app-elu.js',
     './js/modals-dossier.js',

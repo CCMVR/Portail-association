@@ -211,11 +211,6 @@ function renderServiceCard(srv, ro) {
               ${['periscolaire_mercredi', 'extrascolaire', 'ados'].includes(srv.type_service) ? row2Cols("Nombre d'heures de présence enfant / jeune réalisées *", 'heures_realisees') : ''}
               ${['extrascolaire', 'ados'].includes(srv.type_service) ? row2Cols('Rémunération moyenne des animateurs en CEE (€/jour ou €/h brut)', 'remuneration_cee') : ''}
 
-              ${srv.type_service === 'autre_caf' ? `
-                ${row2Cols('Montant Prestation de Service (PS) CAF (€)', 'ps_caf')}
-                ${row2Cols('Montant Bonus CTG CAF (€)', 'ctg_caf')}
-              ` : ''}
-
               ${isEnfanceAlsh ? `
                 ${row2Cols('Heures inclusion handicap — Diagnostic avéré (h)', 'handicap_diag_heures')}
                 ${row2Cols('Heures inclusion handicap — En cours de diagnostic (h)', 'handicap_encours_heures')}
@@ -284,11 +279,6 @@ export function renderDetailsTab(container) {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td class="lbl-blue-dark">Nombre de nouvelles embauches sur l'année</td>
-              <td class="cell-green"><input type="number" min="0" step="1" class="xl-input num rh-glob-inp" data-rkey="embauches_2027" value="${esc(rh.embauches_2027 ?? '')}" ${dis}></td>
-              <td class="cell-green"><input type="number" min="0" step="1" class="xl-input num rh-glob-inp" data-rkey="embauches_2026" value="${esc(rh.embauches_2026 ?? '')}" ${dis}></td>
-            </tr>
             <tr>
               <td class="lbl-blue-dark">Nombre de ruptures conventionnelles sur l'année</td>
               <td class="cell-green"><input type="number" min="0" step="1" class="xl-input num rh-glob-inp" data-rkey="ruptures_2027" value="${esc(rh.ruptures_2027 ?? '')}" ${dis}></td>

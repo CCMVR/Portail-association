@@ -356,7 +356,7 @@ export function renderChargesTab(container) {
   if (!ro) {
     // Saisie cellules
     container.querySelectorAll('.chg-inp').forEach((inp) => {
-      const oldSnapshot = inp.value;
+      let oldSnapshot = inp.value;
       inp.addEventListener('input', (e) => {
         const y = Number(e.target.dataset.year);
         const f = e.target.dataset.field;
@@ -381,6 +381,7 @@ export function renderChargesTab(container) {
             newVal: e.target.value,
             motif: state.histoMotif || 'Correction historique charges',
           });
+          oldSnapshot = e.target.value;
         }
       });
     });

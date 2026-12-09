@@ -324,7 +324,7 @@ export function renderBilanTab(container) {
 
   if (!ro) {
     container.querySelectorAll('.bil-inp').forEach((inp) => {
-      const oldSnapshot = inp.value;
+      let oldSnapshot = inp.value;
       inp.addEventListener('input', (e) => {
         const y = Number(e.target.dataset.year);
         const f = e.target.dataset.field;
@@ -346,6 +346,7 @@ export function renderBilanTab(container) {
             newVal: e.target.value,
             motif: state.histoMotif || 'Correction historique bilan',
           });
+          oldSnapshot = e.target.value;
         }
       });
     });

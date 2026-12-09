@@ -257,7 +257,7 @@ function renderAdminDashboard(container, onBackHome) {
             <option value="to_verify" ${adminCache.filterStatut === 'to_verify' ? 'selected' : ''}>Auto-créées à vérifier</option>
           </select>
         </div>
-        <span class="muted">${filtered.length} dossier(s) affiché(s)</span>
+        <span class="muted" id="adm-filtered-count">${filtered.length} dossier(s) affiché(s)</span>
       </div>
 
       <div class="xl-table-wrap">
@@ -274,7 +274,7 @@ function renderAdminDashboard(container, onBackHome) {
               <th style="width:290px;">Actions</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody id="adm-pilotage-tbody">
             ${filtered.map((b) => {
               const a = b.association;
               const d = b.dossier || {};
@@ -282,13 +282,14 @@ function renderAdminDashboard(container, onBackHome) {
               const sim = simulateDossier2027(b, adminCache.territorialHandicap, '2027');
               const hasPctVent = (b.services || []).some((s) => s.mode_ventilation !== 'analytique_reel');
               const unverified = a.created_by_self && !a.is_verified;
+              const searchHay = `${a.nom} ${a.siren} ${a.commune || ''} ${a.email_contact || ''}`.toLowerCase();
               return `
-                <tr>
+                <tr data-search="${esc(searchHay)}">
                   <td>
                     <strong>${esc(a.nom)}</strong>
                     ${unverified ? `<span class="badge badge-warn">À vérifier</span>` : ''}
                     ${d.portail_dossier_id ? `<span class="badge badge-ok">Lié Portail</span>` : ''}
-                    <div class="muted">${esc(a.siren)} • Code : <code>${esc(a.code_acces)}</code></div>
+                    <div class="muted">${esc(a.siren)}${a.code_acces ? ` • Code : <code>${esc(a.code_acces)}</code>` : ''}</div>
                   </td>
                   <td>${esc(a.commune || '—')}</td>
                   <td class="text-center"><span class="badge badge-${st}">${esc(STATUT_LABELS[st] || st)}</span></td>
@@ -324,9 +325,15 @@ function renderAdminDashboard(container, onBackHome) {
   };
   document.getElementById('adm-search').addEventListener('input', (e) => {
     adminCache.search = e.target.value;
-    renderAdminDashboard(container, onBackHome);
-    const inp = document.getElementById('adm-search');
-    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    const q = adminCache.search.trim().toLowerCase();
+    let visibleCount = 0;
+    document.querySelectorAll('#adm-pilotage-tbody tr').forEach((tr) => {
+      const match = !q || (tr.dataset.search || '').includes(q);
+      tr.style.display = match ? '' : 'none';
+      if (match) visibleCount += 1;
+    });
+    const cntEl = document.getElementById('adm-filtered-count');
+    if (cntEl) cntEl.textContent = `${visibleCount} dossier(s) affiché(s)`;
   });
   document.getElementById('adm-filter-statut').addEventListener('change', (e) => {
     adminCache.filterStatut = e.target.value;
@@ -345,7 +352,13 @@ function renderAdminDashboard(container, onBackHome) {
   if (btnCsv) {
     btnCsv.onclick = () => exportPublipostageCsv(bundles, getBasePortalUrl());
   }
-  document.getElementById('btn-adm-xls-all').onclick = () => exportConsolidatedExcel(bundles, adminCache.territorialHandicap);
+  document.getElementById('btn-adm-xls-all').onclick = async () => {
+    try {
+      await exportConsolidatedExcel(bundles, adminCache.territorialHandicap);
+    } catch (err) {
+      showToast(err.message || 'Erreur export Excel.', 'err');
+    }
+  };
 
   const btnCreate = document.getElementById('btn-adm-create');
   if (btnCreate) {
@@ -403,15 +416,23 @@ function renderAdminDashboard(container, onBackHome) {
   });
   container.querySelectorAll('.btn-adm-copy').forEach((btn) => {
     btn.onclick = async () => {
-      const link = `${getBasePortalUrl()}?t=${btn.dataset.token}`;
-      await navigator.clipboard.writeText(link);
-      showToast('Lien personnalisé copié dans le presse-papiers.', 'ok');
+      try {
+        const link = `${getBasePortalUrl()}?t=${btn.dataset.token}`;
+        await navigator.clipboard.writeText(link);
+        showToast('Lien personnalisé copié dans le presse-papiers.', 'ok');
+      } catch {
+        showToast('Impossible de copier le lien automatiquement.', 'err');
+      }
     };
   });
   container.querySelectorAll('.btn-adm-xlsx').forEach((btn) => {
-    btn.onclick = () => {
-      const b = bundles.find((x) => x.association.id === btn.dataset.id);
-      if (b) exportAssociationExcel(b, adminCache.territorialHandicap);
+    btn.onclick = async () => {
+      try {
+        const b = bundles.find((x) => x.association.id === btn.dataset.id);
+        if (b) await exportAssociationExcel(b, adminCache.territorialHandicap);
+      } catch (err) {
+        showToast(err.message || 'Erreur export Excel.', 'err');
+      }
     };
   });
   container.querySelectorAll('.btn-adm-del').forEach((btn) => {
@@ -556,13 +577,24 @@ function renderAdminDetailView(container, bundle, onBackHome) {
     const btnApplyPortail = document.getElementById('btn-adm-apply-portail');
     if (btnApplyPortail) {
       btnApplyPortail.onclick = async () => {
-        const val = Number(document.getElementById('adm-prop-montant').value || 0);
+        const val = Number(document.getElementById('adm-prop-montant').value);
+        if (!Number.isFinite(val) || val < 0) {
+          showToast('Saisissez un montant proposé valide (≥ 0 €).', 'err');
+          return;
+        }
+        const notesInput = document.getElementById('adm-notes-txt')?.value ?? d.admin_notes ?? '';
         try {
           btnApplyPortail.disabled = true;
-          const res = await applyPropositionToPortail(d.id, val, d.admin_notes || null);
+          if (notesInput !== (d.admin_notes || '')) {
+            const updatedNotes = await adminUpdateDossier(d.id, { admin_notes: notesInput });
+            bundle.dossier = { ...bundle.dossier, ...updatedNotes };
+            d.admin_notes = notesInput;
+          }
+          const res = await applyPropositionToPortail(d.id, val, notesInput || null);
           d.portail_dossier_id = res.portail_dossier_id;
+          d.subvention_proposee_admin = res.montant_propose_pole;
           showToast(`Proposition de ${fmtEuro(res.montant_propose_pole)} reportée sur le Portail Général.`, 'ok');
-          if (window.parent && window.parent !== window) {
+          if (window.parent && window.parent !== window && window.location.origin !== 'null') {
             window.parent.postMessage({
               type: 'CCMVR_ENFANCE_PROPOSITION_APPLIED',
               portail_dossier_id: res.portail_dossier_id,
@@ -585,14 +617,22 @@ function renderAdminDetailView(container, bundle, onBackHome) {
         body.querySelectorAll('.adm-site-ferme').forEach((chk) => {
           sitesFermes[chk.dataset.key] = chk.checked;
         });
-        const ovTreso = document.getElementById('adm-ov-treso').value;
-        const ovSub74 = document.getElementById('adm-ov-sub74').value;
+        const ovTresoRaw = document.getElementById('adm-ov-treso').value.trim();
+        const ovSub74Raw = document.getElementById('adm-ov-sub74').value.trim();
+        const ovTresoNum = ovTresoRaw === '' ? null : Number(ovTresoRaw);
+        const ovSub74Num = ovSub74Raw === '' ? null : Number(ovSub74Raw);
+        if ((ovTresoNum !== null && (!Number.isFinite(ovTresoNum) || ovTresoNum < 0))
+            || (ovSub74Num !== null && (!Number.isFinite(ovSub74Num) || ovSub74Num < 0))) {
+          showToast('Les valeurs forcées doivent être des nombres positifs valides.', 'err');
+          return;
+        }
         const params = {
-          override_jours_treso: ovTreso === '' ? null : Number(ovTreso),
-          override_sub74: ovSub74 === '' ? null : Number(ovSub74),
+          override_jours_treso: ovTresoNum,
+          override_sub74: ovSub74Num,
           sites_fermes: sitesFermes,
         };
         try {
+          btnSaveNotes.disabled = true;
           const updated = await adminUpdateDossier(d.id, {
             admin_notes: document.getElementById('adm-notes-txt').value,
             admin_simulation_params: params,
@@ -602,6 +642,8 @@ function renderAdminDetailView(container, bundle, onBackHome) {
           renderAdminDetailView(container, bundle, onBackHome);
         } catch (err) {
           showToast(err.message, 'err');
+        } finally {
+          btnSaveNotes.disabled = false;
         }
       };
     }
@@ -702,7 +744,13 @@ function renderAdminDetailView(container, bundle, onBackHome) {
       renderAdminDetailView(container, bundle, onBackHome);
     };
   });
-  document.getElementById('btn-adm-exp-one').onclick = () => exportAssociationExcel(bundle, adminCache.territorialHandicap);
+  document.getElementById('btn-adm-exp-one').onclick = async () => {
+    try {
+      await exportAssociationExcel(bundle, adminCache.territorialHandicap);
+    } catch (err) {
+      showToast(err.message || 'Erreur export Excel.', 'err');
+    }
+  };
 
   const btnOpenAsso = document.getElementById('btn-adm-open-asso');
   if (btnOpenAsso) {
@@ -714,27 +762,54 @@ function renderAdminDetailView(container, bundle, onBackHome) {
   const btnVerify = document.getElementById('btn-adm-verify');
   if (btnVerify) {
     btnVerify.onclick = async () => {
-      bundle.association = await adminUpdateAssociation(a.id, { is_verified: true });
-      showToast('Association marquée comme vérifiée.', 'ok');
-      renderAdminDetailView(container, bundle, onBackHome);
+      try {
+        btnVerify.disabled = true;
+        bundle.association = await adminUpdateAssociation(a.id, { is_verified: true });
+        showToast('Association marquée comme vérifiée.', 'ok');
+        renderAdminDetailView(container, bundle, onBackHome);
+      } catch (err) {
+        showToast(err.message, 'err');
+      } finally {
+        btnVerify.disabled = false;
+      }
     };
   }
   const btnReopen = document.getElementById('btn-adm-reopen');
   if (btnReopen) {
     btnReopen.onclick = async () => {
-      const updated = await staffSetDossierStatut(d.id, 'a_corriger');
-      bundle.dossier = { ...bundle.dossier, ...updated };
-      showToast('Dossier rouvert pour correction par l’association.', 'ok');
-      renderAdminDetailView(container, bundle, onBackHome);
+      try {
+        btnReopen.disabled = true;
+        const updated = await staffSetDossierStatut(d.id, 'a_corriger');
+        bundle.dossier = { ...bundle.dossier, ...updated };
+        if (window.parent && window.parent !== window && window.location.origin !== 'null') {
+          window.parent.postMessage({ type: 'CCMVR_ENFANCE_STATUS_UPDATED', statut: 'a_corriger' }, window.location.origin);
+        }
+        showToast('Dossier rouvert pour correction par l’association.', 'ok');
+        renderAdminDetailView(container, bundle, onBackHome);
+      } catch (err) {
+        showToast(err.message, 'err');
+      } finally {
+        btnReopen.disabled = false;
+      }
     };
   }
   const btnValidate = document.getElementById('btn-adm-validate');
   if (btnValidate) {
     btnValidate.onclick = async () => {
-      const updated = await staffSetDossierStatut(d.id, 'valide');
-      bundle.dossier = { ...bundle.dossier, ...updated };
-      showToast('Dossier validé CCMVR.', 'ok');
-      renderAdminDetailView(container, bundle, onBackHome);
+      try {
+        btnValidate.disabled = true;
+        const updated = await staffSetDossierStatut(d.id, 'valide');
+        bundle.dossier = { ...bundle.dossier, ...updated };
+        if (window.parent && window.parent !== window && window.location.origin !== 'null') {
+          window.parent.postMessage({ type: 'CCMVR_ENFANCE_STATUS_UPDATED', statut: 'valide' }, window.location.origin);
+        }
+        showToast('Dossier validé CCMVR.', 'ok');
+        renderAdminDetailView(container, bundle, onBackHome);
+      } catch (err) {
+        showToast(err.message, 'err');
+      } finally {
+        btnValidate.disabled = false;
+      }
     };
   }
 }

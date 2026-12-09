@@ -48,7 +48,7 @@ window.CCMVR.Modules.ModalsConvention = {
         const annee = store.activeMillesime;
         const dateDebut = existingConv?.date_debut || `${annee}-01-01`;
         const dateFin = existingConv?.date_fin || (normType === 'HORS_CADRE' ? `${annee}-12-31` : `${annee + 2}-12-31`);
-        const intituleVal = existingConv?.intitule_specifique || customMeta.intitule || typeInfo.label;
+        const intituleVal = customMeta.intitule || existingConv?.intitule || existingConv?.intitule_specifique || typeInfo.label;
         const prescriptionsVal = customMeta.prescriptions_specifiques || '';
 
         const modal = document.getElementById('universal-modal');
@@ -76,6 +76,7 @@ window.CCMVR.Modules.ModalsConvention = {
         const content = document.getElementById('universal-modal-content');
         if (!content) return;
 
+        const esc = window.CCMVR.escapeHtml || ((s) => String(s ?? ''));
         const typeInfo = cfg.TYPES_CONVENTIONS[state.normType] || cfg.TYPES_CONVENTIONS.COM_OBJECTIFS;
         const isHorsCadre = state.normType === 'HORS_CADRE';
         const dossiersForStruct = (store.state.dossiers_subventions || []).filter(d => d.structure_id === state.selectedStructId);
@@ -111,7 +112,7 @@ window.CCMVR.Modules.ModalsConvention = {
                             <label class="block font-bold text-slate-700 mb-1">2. Association bénéficiaire *</label>
                             <select id="conv-modal-struct" onchange="CCMVR.App.onConvModalTypeOrStructChange()" class="input-clean font-bold">
                                 ${store.state.structures.map(s => `
-                                    <option value="${s.id}" ${s.id === state.selectedStructId ? 'selected' : ''}>${s.nom_officiel} (SIREN ${(s.siret || '').slice(0, 9)})</option>
+                                    <option value="${esc(s.id)}" ${s.id === state.selectedStructId ? 'selected' : ''}>${esc(s.nom_officiel)} (SIREN ${esc((s.siret || '').slice(0, 9))})</option>
                                 `).join('')}
                             </select>
                         </div>
@@ -169,7 +170,7 @@ window.CCMVR.Modules.ModalsConvention = {
                                             <input type="text" data-modal-body-titre="${idx}" value="${(art.titre || '').replace(/"/g, '&quot;')}" class="input-clean font-bold py-1 text-xs flex-1"/>
                                             <button type="button" onclick="CCMVR.App.removeClauseInConvModal('BODY', ${idx})" class="text-rose-600 hover:text-rose-800 font-bold px-2">✕</button>
                                         </div>
-                                        <textarea data-modal-body-contenu="${idx}" rows="2" class="input-clean text-xs">${art.contenu || ''}</textarea>
+                                        <textarea data-modal-body-contenu="${idx}" rows="2" class="input-clean text-xs">${esc(art.contenu || '')}</textarea>
                                     </div>
                                 `).join('')}
                             </div>
@@ -201,7 +202,7 @@ window.CCMVR.Modules.ModalsConvention = {
                         </div>
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Prescriptions particulières additionnelles (créneaux, immatriculation minibus, salle, horaires, agents...)</label>
-                            <textarea id="conv-modal-prescriptions" rows="2" class="input-clean bg-white" placeholder="Ex: Créneaux attribués : Mardi et Jeudi de 18h à 21h — Gymnase intercommunal / Véhicule Renault Trafic...">${state.prescriptionsVal || ''}</textarea>
+                            <textarea id="conv-modal-prescriptions" rows="2" class="input-clean bg-white" placeholder="Ex: Créneaux attribués : Mardi et Jeudi de 18h à 21h — Gymnase intercommunal / Véhicule Renault Trafic...">${esc(state.prescriptionsVal || '')}</textarea>
                         </div>
                     </div>
 
@@ -429,7 +430,7 @@ window.CCMVR.Modules.ModalsConvention = {
                             <span class="px-2 py-0.5 rounded text-xs font-bold bg-purple-100 text-purple-900">Avenant Modificateur N° ${nextNum}</span>
                         </div>
                         <h2 class="text-base font-extrabold text-slate-900 mt-1">Éditer et Générer un Avenant Contractuel</h2>
-                        <p class="text-xs text-slate-500">Pour <strong>${structure.nom_officiel || 'Association'}</strong> — Rattaché à la Convention d'origine <strong>#${parentConv.code_hex}</strong> (Exercice ${annee})</p>
+                        <p class="text-xs text-slate-500">Pour <strong>${(window.CCMVR.escapeHtml || (x => x))(structure.nom_officiel || 'Association')}</strong> — Rattaché à la Convention d'origine <strong>#${(window.CCMVR.escapeHtml || (x => x))(parentConv.code_hex)}</strong> (Exercice ${annee})</p>
                     </div>
                     <button onclick="CCMVR.App.closeModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">✕</button>
                 </div>
@@ -500,13 +501,13 @@ window.CCMVR.Modules.ModalsConvention = {
                                     <div class="flex items-center justify-between gap-2">
                                         <div class="flex items-center gap-2 flex-1">
                                             <span class="px-2 py-0.5 rounded bg-purple-700 text-white text-[10px] font-extrabold uppercase">Art. ${idx + 1}</span>
-                                            <input type="text" id="av-art-titre-${idx}" value="${art.titre || ''}" class="input-clean font-bold text-xs bg-white" placeholder="Titre de l'article..."/>
+                                            <input type="text" id="av-art-titre-${idx}" value="${(window.CCMVR.escapeHtml || (x => x))(art.titre || '')}" class="input-clean font-bold text-xs bg-white" placeholder="Titre de l'article..."/>
                                         </div>
                                         <button type="button" onclick="CCMVR.App.handleRemoveAvenantModalArticle(${idx})" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-[10px] font-bold">
                                             Supprimer
                                         </button>
                                     </div>
-                                    <textarea id="av-art-contenu-${idx}" rows="2" class="input-clean text-xs bg-white leading-relaxed" placeholder="Contenu de la disposition contractuelle modifiée...">${art.contenu || ''}</textarea>
+                                    <textarea id="av-art-contenu-${idx}" rows="2" class="input-clean text-xs bg-white leading-relaxed" placeholder="Contenu de la disposition contractuelle modifiée...">${(window.CCMVR.escapeHtml || (x => x))(art.contenu || '')}</textarea>
                                 </div>
                             `).join('')}
                         </div>
@@ -681,6 +682,9 @@ window.CCMVR.Modules.ModalsConvention = {
         if (conv) {
             const savedScan = localStorage.getItem(`ccmvr_scan_conv_${conv.id}`);
             if (savedScan) conv.scan_signe_nom = savedScan;
+            else if (conv.scan_storage_path && !conv.scan_signe_nom) {
+                conv.scan_signe_nom = conv.nom_fichier_pdf || 'Convention_Signee_Presidente.pdf';
+            }
         }
 
         const structure = (d && d.structure) || (conv && store.state.structures.find(s => s.id === conv.structure_id)) || store.state.structures[0];
@@ -753,7 +757,7 @@ window.CCMVR.Modules.ModalsConvention = {
                                     <span class="px-2.5 py-1.5 bg-emerald-900/60 border border-emerald-500/60 text-emerald-200 rounded-lg text-xs font-bold flex items-center gap-1">
                                         ✓ Signé Présidente
                                     </span>
-                                    ${conv.scan_signe_nom ? `
+                                    ${(conv.scan_signe_nom || conv.scan_storage_path) ? `
                                         <button onclick="CCMVR.App.openArchivedSignedScan('${conv.id}')" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 rounded-lg text-xs font-bold flex items-center gap-1" title="Consulter le fichier scanné déposé">
                                             📎 Voir Scan
                                         </button>
@@ -788,7 +792,7 @@ window.CCMVR.Modules.ModalsConvention = {
                                 </button>
                             ` : `
                                 <span class="px-2.5 py-1.5 bg-teal-900/60 border border-teal-500/60 text-teal-200 rounded-lg text-xs font-semibold flex items-center gap-1" title="Transmise pour signature">
-                                    ✓ Transmise à l'association ${conv.date_transmission_formatted ? `(${conv.date_transmission_formatted})` : ''}
+                                    ✓ Transmise à l'association ${(conv.date_transmission_asso || conv.date_transmission) ? `(${new Date(conv.date_transmission_asso || conv.date_transmission).toLocaleDateString('fr-FR')})` : ''}
                                 </span>
                             `}
                             ${isSigneAsso ? `
@@ -804,7 +808,7 @@ window.CCMVR.Modules.ModalsConvention = {
                     ` : `
                         <!-- VUE ASSOCIATION -->
                         ${conv ? `
-                            ${conv.scan_signe_nom ? `
+                            ${(conv.scan_signe_nom || conv.scan_storage_path) ? `
                                 <button onclick="CCMVR.App.openArchivedSignedScan('${conv.id}')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-400/40 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs" title="Consulter la version scannée signée par Madame la Présidente">
                                     📎 Voir la Convention signée Présidente
                                 </button>
@@ -982,108 +986,86 @@ window.CCMVR.Modules.ModalsConvention = {
         try {
             this.toast('⏳ Analyse et extraction de la signature en cours...', 'info');
 
+            let uploadFile = file;
             let base64Data = '';
             let stamp = '';
             let finalFileName = file.name;
             const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
             if (isPdf && window.PDFLib && window.PDFLib.PDFDocument) {
-                // Lecture binaire du PDF pour analyse avec pdf-lib
                 const arrayBuffer = await file.arrayBuffer();
                 const srcDoc = await window.PDFLib.PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
                 const totalPages = srcDoc.getPageCount();
 
                 if (totalPages > 1) {
-                    // L'agent a scanné l'intégralité du document (ex: 4 ou 5 pages).
-                    // On isole et on n'archive STRICTEMENT que la dernière page (la feuille de clôture et de signatures).
-                    // Cela évite de stocker les pages de texte redondantes et allège drastiquement le stockage.
                     const singleDoc = await window.PDFLib.PDFDocument.create();
                     const [lastPage] = await singleDoc.copyPages(srcDoc, [totalPages - 1]);
                     singleDoc.addPage(lastPage);
 
                     const pdfBytes = await singleDoc.save();
-
-                    // Conversion par blocs sécurisée de Uint8Array vers base64 Data URL
-                    let binary = '';
-                    const len = pdfBytes.byteLength;
-                    const chunkSize = 8192;
-                    for (let i = 0; i < len; i += chunkSize) {
-                        const slice = pdfBytes.subarray(i, Math.min(i + chunkSize, len));
-                        binary += String.fromCharCode.apply(null, slice);
-                    }
-                    base64Data = 'data:application/pdf;base64,' + btoa(binary);
+                    finalFileName = `${file.name.replace(/\.pdf$/i, '')}_page_${totalPages}_sur_${totalPages}_signee.pdf`;
+                    uploadFile = new File([pdfBytes], finalFileName, { type: 'application/pdf' });
+                    stamp = `${finalFileName} (feuille signature p.${totalPages}/${totalPages} extraite le ${new Date().toLocaleDateString('fr-FR')})`;
 
                     const origKb = Math.round(file.size / 1024);
                     const finalKb = Math.round(pdfBytes.byteLength / 1024);
                     const pctSaved = Math.max(0, Math.round((1 - (pdfBytes.byteLength / file.size)) * 100));
-
-                    finalFileName = `${file.name.replace(/\.pdf$/i, '')}_page_${totalPages}_sur_${totalPages}_signee.pdf`;
-                    stamp = `${finalFileName} (feuille signature p.${totalPages}/${totalPages} extraite le ${new Date().toLocaleDateString('fr-FR')})`;
-
                     this.toast(`✓ Scan multipage analysé (${totalPages} pages) : seule la feuille de signature (${totalPages}/${totalPages}) a été extraite et archivée (${finalKb} Ko au lieu de ${origKb} Ko, économie de ${pctSaved}% d'espace) !`, 'success');
                 } else {
-                    // Le fichier déposé est déjà une feuille unique
-                    const reader = new FileReader();
-                    base64Data = await new Promise((resolve, reject) => {
-                        reader.onload = () => resolve(reader.result);
-                        reader.onerror = reject;
-                        reader.readAsDataURL(file);
-                    });
                     stamp = `${file.name} (déposé le ${new Date().toLocaleDateString('fr-FR')})`;
                     this.toast(`✓ Feuille de signature scannée archivée (${Math.round(file.size / 1024)} Ko) !`, 'success');
                 }
             } else {
-                // Image (JPG, PNG) ou fallback si PDFLib n'est pas encore initialisé
-                const reader = new FileReader();
-                base64Data = await new Promise((resolve, reject) => {
-                    reader.onload = () => resolve(reader.result);
-                    reader.onerror = reject;
-                    reader.readAsDataURL(file);
-                });
                 stamp = `${file.name} (déposé le ${new Date().toLocaleDateString('fr-FR')})`;
                 this.toast(`✓ Scan de signature (« ${file.name} ») archivé avec succès !`, 'success');
             }
 
-            // Sauvegarde locale du scan
-            try {
-                localStorage.setItem(`ccmvr_scan_conv_${convId}`, stamp);
-                localStorage.setItem(`ccmvr_scan_data_${convId}`, base64Data);
-            } catch (storageErr) {
-                console.warn('Erreur quota localStorage scan:', storageErr);
-            }
+            const store = window.CCMVR.Store;
+            const conv = store.state.conventions.find(c => c.id === convId);
 
-            // Mise à jour de la convention dans l'état applicatif
-            const conv = window.CCMVR.Store.state.conventions.find(c => c.id === convId);
-            if (conv) {
-                conv.scan_signe_nom = stamp;
-                conv.scan_signe_data = base64Data;
-                conv.isSignePresidente = true;
-                // La convention n'est transmise à l'association que lors du clic sur le bouton dédié !
-                conv.date_signature_ccmvr = conv.date_signature_ccmvr || new Date().toISOString();
-                if (window.CCMVR.Store.supabase) {
-                    try {
-                        await window.CCMVR.Store.supabase
-                            .from('conventions')
-                            .update({ nom_fichier_pdf: finalFileName, date_signature_ccmvr: conv.date_signature_ccmvr })
-                            .eq('id', convId);
-                    } catch (_) {}
+            if (store.supabase && store.supabase.storage) {
+                const upRes = await store.uploadConventionScanPdf(convId, conv?.structure_id, uploadFile);
+                if (conv && upRes?.storagePath) conv.scan_storage_path = upRes.storagePath;
+            } else {
+                // Fallback localStorage uniquement hors-ligne
+                base64Data = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = reject;
+                    reader.readAsDataURL(uploadFile);
+                });
+                try {
+                    localStorage.setItem(`ccmvr_scan_data_${convId}`, base64Data);
+                } catch (storageErr) {
+                    console.warn('Erreur quota localStorage scan:', storageErr);
                 }
             }
-            const customMeta = window.CCMVR.Store.getConventionCustomMeta(conv || { id: convId });
-            customMeta.scan_signe_nom = stamp;
-            customMeta.isSignePresidente = true;
-            window.CCMVR.Store.saveConventionCustomMeta(convId, conv?.code_hex, customMeta);
-            // Double écriture de compatibilité ascendante
+
             try {
-                const allCustomMeta = JSON.parse(localStorage.getItem('ccmvr_custom_conventions_meta') || '{}');
-                allCustomMeta[convId] = customMeta;
-                localStorage.setItem('ccmvr_custom_conventions_meta', JSON.stringify(allCustomMeta));
+                localStorage.setItem(`ccmvr_scan_conv_${convId}`, stamp);
             } catch (_) {}
 
-            // On signe STRICTEMENT et UNIQUEMENT pour la collectivité (Présidente CCMVR).
-            // L'association n'a pas encore signé et la convention n'est pas encore transmise automatiquement !
+            if (conv) {
+                conv.scan_signe_nom = stamp;
+                if (base64Data) conv.scan_signe_data = base64Data;
+                conv.isSignePresidente = true;
+                conv.date_signature_ccmvr = conv.date_signature_ccmvr || new Date().toISOString();
+                if (store.supabase) {
+                    const { error: updErr } = await store.supabase
+                        .from('conventions')
+                        .update({ nom_fichier_pdf: finalFileName, date_signature_ccmvr: conv.date_signature_ccmvr })
+                        .eq('id', convId);
+                    if (updErr) console.warn('Erreur mise à jour scan convention:', updErr);
+                }
+            }
+            const customMeta = store.getConventionCustomMeta(conv || { id: convId });
+            customMeta.scan_signe_nom = stamp;
+            customMeta.isSignePresidente = true;
+            if (conv?.scan_storage_path) customMeta.scan_storage_path = conv.scan_storage_path;
+            await store.saveConventionCustomMeta(convId, conv?.code_hex, customMeta);
+
             try {
-                await window.CCMVR.Store.signConvention(convId, 'CCMVR');
+                await store.signConvention(convId, 'CCMVR');
             } catch (_) {}
 
             const modal = document.getElementById('universal-modal');
@@ -1106,28 +1088,31 @@ window.CCMVR.Modules.ModalsConvention = {
         localStorage.removeItem(`ccmvr_scan_data_${convId}`);
 
         const conv = window.CCMVR.Store.state.conventions.find(c => c.id === convId);
+        const oldStoragePath = conv?.scan_storage_path;
         if (conv) {
             conv.scan_signe_nom = null;
             conv.scan_signe_data = null;
+            conv.scan_storage_path = null;
             conv.isSignePresidente = false;
             conv.date_signature_ccmvr = null;
             conv.statut_signature = conv.transmis_asso ? 'TRANSMIS_ASSO' : 'ATTENTE_TRANSMISSION';
         }
         const customMeta = window.CCMVR.Store.getConventionCustomMeta(conv || { id: convId });
         delete customMeta.scan_signe_nom;
+        delete customMeta.scan_storage_path;
         customMeta.isSignePresidente = false;
-        window.CCMVR.Store.saveConventionCustomMeta(convId, conv?.code_hex, customMeta);
-        try {
-            const allCustomMeta = JSON.parse(localStorage.getItem('ccmvr_custom_conventions_meta') || '{}');
-            allCustomMeta[convId] = customMeta;
-            localStorage.setItem('ccmvr_custom_conventions_meta', JSON.stringify(allCustomMeta));
-        } catch (_) {}
+        await window.CCMVR.Store.saveConventionCustomMeta(convId, conv?.code_hex, customMeta);
 
         if (window.CCMVR.Store.supabase) {
+            if (oldStoragePath && window.CCMVR.Store.supabase.storage) {
+                try {
+                    await window.CCMVR.Store.supabase.storage.from('justificatifs-subventions').remove([oldStoragePath]);
+                } catch (_) {}
+            }
             try {
                 await window.CCMVR.Store.supabase
                     .from('conventions')
-                    .update({ date_signature_ccmvr: null, nom_fichier_pdf: null })
+                    .update({ date_signature_ccmvr: null, nom_fichier_pdf: null, scan_storage_path: null })
                     .eq('id', convId);
             } catch (_) {}
         }
@@ -1140,9 +1125,26 @@ window.CCMVR.Modules.ModalsConvention = {
         this.renderMainView();
     },
 
-    openArchivedSignedScan(convId) {
+    async openArchivedSignedScan(convId) {
+        const store = window.CCMVR.Store;
+        const conv = store.state.conventions.find(c => c.id === convId);
+        const storagePath = conv?.scan_storage_path || store.getConventionCustomMeta(conv || { id: convId })?.scan_storage_path;
+        if (storagePath && store.supabase && store.supabase.storage) {
+            try {
+                const { data, error } = await store.supabase.storage
+                    .from('justificatifs-subventions')
+                    .createSignedUrl(storagePath, 3600);
+                if (!error && data?.signedUrl) {
+                    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+                    this.toast(`Ouverture de la convention signée archivée.`);
+                    return;
+                }
+            } catch (e) {
+                console.warn('Erreur signedUrl scan:', e);
+            }
+        }
         const dataUrl = localStorage.getItem(`ccmvr_scan_data_${convId}`);
-        const name = localStorage.getItem(`ccmvr_scan_conv_${convId}`) || 'Convention_Signee_Presidente.pdf';
+        const name = localStorage.getItem(`ccmvr_scan_conv_${convId}`) || conv?.scan_signe_nom || 'Convention_Signee_Presidente.pdf';
         if (dataUrl) {
             const cleanName = name.split(' (déposé le')[0].split(' (feuille signature')[0].trim() || 'Convention_Signee_Presidente.pdf';
             try {
@@ -1206,10 +1208,11 @@ window.CCMVR.Modules.ModalsConvention = {
         const formattedMontant = fin.formatCurrency(montant);
         const contactEmail = structure.email_contact || store.currentUser?.email || 'contact@marchesduvelayrochebaron.fr';
 
+        const esc = window.CCMVR.escapeHtml || ((s) => String(s ?? ''));
         const signataires = store.getSignatairesHabilites(structure.id);
         const sigOptionsHtml = signataires.map(s => `
-            <option value="${s.id}" data-email="${s.email || contactEmail}" data-nom="${s.prenom} ${s.nom}" data-fonction="${s.fonction}" ${s.est_defaut ? 'selected' : ''}>
-                ${s.prenom} ${s.nom} — ${s.fonction}${s.email ? ' (' + s.email + ')' : ''}
+            <option value="${esc(s.id)}" data-email="${esc(s.email || contactEmail)}" data-nom="${esc(s.prenom)} ${esc(s.nom)}" data-fonction="${esc(s.fonction)}" ${s.est_defaut ? 'selected' : ''}>
+                ${esc(s.prenom)} ${esc(s.nom)} — ${esc(s.fonction)}${s.email ? ' (' + esc(s.email) + ')' : ''}
             </option>
         `).join('');
 
@@ -1240,7 +1243,7 @@ window.CCMVR.Modules.ModalsConvention = {
                     </div>
                     <div class="flex justify-between">
                         <span class="text-slate-500">Bénéficiaire :</span>
-                        <span class="font-bold text-slate-800">${structure.nom_officiel}</span>
+                        <span class="font-bold text-slate-800">${esc(structure.nom_officiel)}</span>
                     </div>
                     <div class="flex justify-between">
                         <span class="text-slate-500">Concours public voté :</span>
@@ -1290,13 +1293,12 @@ window.CCMVR.Modules.ModalsConvention = {
         const montant = parseFloat(conv.montant_vote || dossier?.montant_vote || 0);
 
         const sigSelect = document.getElementById('sig-signataire-select');
-        const selectedOption = sigSelect?.options[sigSelect.selectedIndex];
         const selectedSigId = sigSelect?.value;
         const signataires = store.getSignatairesHabilites(structure.id);
         const currentSig = signataires.find(s => s.id === selectedSigId) || signataires[0];
 
         const repName = currentSig ? `${currentSig.prenom} ${currentSig.nom}` : (`${structure.representant_prenom || ''} ${structure.representant_nom || ''}`.trim() || 'Président(e)');
-        const contactEmail = (currentSig && currentSig.email) || structure.email_contact || store.currentUser?.email || 'contact@marchesduvelayrochebaron.fr';
+        const contactEmail = (currentSig && currentSig.email) || structure.email_contact || store.currentUser?.email || '';
         const repFonction = currentSig ? currentSig.fonction : (structure.representant_fonction || 'Président(e)');
         const btn = document.getElementById('sig-request-code-btn');
         const errBox = document.getElementById('sig-error-box');
@@ -1305,33 +1307,26 @@ window.CCMVR.Modules.ModalsConvention = {
             btn.disabled = true;
             btn.innerHTML = 'Envoi du code...';
         }
+        if (errBox) errBox.classList.add('hidden');
 
         try {
-            const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-            sessionStorage.setItem('ccmvr_sig_otp', JSON.stringify({
-                convId: conv.id,
-                email: contactEmail,
-                repName: repName,
-                repFonction: repFonction,
-                code: otpCode,
-                expires: Date.now() + 15 * 60 * 1000
-            }));
-
-            await window.CCMVR.NotificationService.sendSignatureOtpCode({
-                email: contactEmail,
-                nomAsso: structure.nom_officiel,
-                code: otpCode,
-                conventionCode: conv.code_hex || 'ACTE',
-                signataireNom: repName,
-                montant,
-                expireMinutes: 15
+            const res = await window.CCMVR.NotificationService.requestSignatureOtp({
+                conventionId: convId,
+                signataireId: selectedSigId || null,
+                montant
             });
+            if (!res || !res.success) {
+                throw new Error(res?.error || 'Échec de génération du code OTP.');
+            }
 
-            this.toast(`Code de signature envoyé à ${contactEmail}`, 'success');
-            this.renderSignatureStep2(convId, contactEmail, repName);
+            const targetEmail = res.email || contactEmail;
+            const targetRep = res.repName || repName;
+            const targetFonction = res.repFonction || repFonction;
+            this.toast(`Code de signature envoyé à ${targetEmail}`, 'success');
+            this.renderSignatureStep2(convId, targetEmail, targetRep, targetFonction);
         } catch (err) {
             if (errBox) {
-                errBox.textContent = 'Erreur d\'envoi : ' + err.message;
+                errBox.textContent = 'Erreur d\'envoi : ' + (err.message || err);
                 errBox.classList.remove('hidden');
             }
             if (btn) {
@@ -1341,9 +1336,11 @@ window.CCMVR.Modules.ModalsConvention = {
         }
     },
 
-    renderSignatureStep2(convId, email, repName) {
+    renderSignatureStep2(convId, email, repName, repFonction = 'Mandataire habilité(e)') {
         const content = document.getElementById('universal-modal-content');
         if (!content) return;
+        const esc = window.CCMVR.escapeHtml || ((s) => String(s ?? ''));
+        this._pendingSignatureContext = { convId, email, repName, repFonction };
 
         content.innerHTML = `
             <div class="bg-gradient-to-r from-emerald-950 via-teal-900 to-slate-900 text-white px-6 py-4 flex items-center justify-between">
@@ -1353,18 +1350,18 @@ window.CCMVR.Modules.ModalsConvention = {
                     </div>
                     <div>
                         <h3 class="font-extrabold text-white text-base">Validation du Consentement</h3>
-                        <p class="text-[11px] text-emerald-200">Code secret expédié à ${email}</p>
+                        <p class="text-[11px] text-emerald-200">Code secret expédié à ${esc(email)}</p>
                     </div>
                 </div>
-                <button type="button" onclick="CCMVR.App.openConventionPreviewModal(null, '${convId}')" class="text-slate-400 hover:text-white p-1 rounded-md transition">✕</button>
+                <button type="button" onclick="CCMVR.App.openConventionPreviewModal(null, '${esc(convId)}')" class="text-slate-400 hover:text-white p-1 rounded-md transition">✕</button>
             </div>
 
             <div class="p-6 space-y-4 text-xs">
                 <div class="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg">
-                    Consultez votre boîte e-mail (<b>${email}</b>) et saisissez le code à 6 chiffres pour parfaire la signature.
+                    Consultez votre boîte e-mail (<b>${esc(email)}</b>) et saisissez le code à 6 chiffres pour parfaire la signature.
                 </div>
 
-                <form onsubmit="CCMVR.App.handleConfirmElectronicSignature(event, '${convId}')" class="space-y-4">
+                <form onsubmit="CCMVR.App.handleConfirmElectronicSignature(event, '${esc(convId)}')" class="space-y-4">
                     <div>
                         <label class="block font-bold text-slate-700 mb-1">Code de validation reçu par e-mail *</label>
                         <input type="text" id="sig-otp-input" required maxlength="6" placeholder="Ex : 592814" class="input-clean font-mono-code text-center text-xl tracking-widest font-black text-emerald-800"/>
@@ -1374,7 +1371,7 @@ window.CCMVR.Modules.ModalsConvention = {
                         <label class="flex items-start gap-2.5 cursor-pointer">
                             <input type="checkbox" id="sig-consent-checkbox" required class="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4"/>
                             <span class="text-slate-700 leading-relaxed text-[11px]">
-                                En cochant cette case, je confirme en qualité de représentant(e) habilité(e) (<b>${repName}</b>) avoir pris connaissance des 12 articles du socle commun et des annexes, et j'appose la signature de l'association avec pleine valeur contractuelle (art. 1367 du Code civil).
+                                En cochant cette case, je confirme en qualité de représentant(e) habilité(e) (<b>${esc(repName)}</b>) avoir pris connaissance des 12 articles du socle commun et des annexes, et j'appose la signature de l'association avec pleine valeur contractuelle (art. 1367 du Code civil).
                             </span>
                         </label>
                     </div>
@@ -1382,7 +1379,7 @@ window.CCMVR.Modules.ModalsConvention = {
                     <div id="sig-step2-error-box" class="hidden p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium"></div>
 
                     <div class="pt-2 flex items-center justify-between">
-                        <button type="button" onclick="CCMVR.App.openElectronicSignatureModal('${convId}')" class="text-slate-500 hover:text-slate-800 font-bold">
+                        <button type="button" onclick="CCMVR.App.openElectronicSignatureModal('${esc(convId)}')" class="text-slate-500 hover:text-slate-800 font-bold">
                             &larr; Renvoyer un code
                         </button>
                         <button type="submit" id="sig-confirm-btn" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg shadow-sm transition">
@@ -1413,73 +1410,49 @@ window.CCMVR.Modules.ModalsConvention = {
             showError('Vous devez cocher la case d\'engagement pour valider la signature.');
             return;
         }
-
-        const storedOtpRaw = sessionStorage.getItem('ccmvr_sig_otp');
-        if (!storedOtpRaw) {
-            showError('Session de signature expirée ou inexistante. Veuillez redemander un code.');
-            return;
-        }
-
-        const storedOtp = JSON.parse(storedOtpRaw);
-        if (storedOtp.convId !== convId) {
-            showError('Incohérence de convention.');
-            return;
-        }
-        if (Date.now() > storedOtp.expires) {
-            showError('Le code de signature a expiré. Veuillez redemander un nouveau code.');
-            return;
-        }
-        if (storedOtp.code !== codeInput) {
-            showError('Code de signature incorrect. Vérifiez le code à 6 chiffres reçu dans votre boîte e-mail.');
+        if (!codeInput || !/^\d{6}$/.test(codeInput)) {
+            showError('Veuillez saisir le code à 6 chiffres reçu par e-mail.');
             return;
         }
 
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.innerHTML = 'Validation en cours...';
+            submitBtn.innerHTML = 'Validation cryptographique...';
         }
 
         const store = window.CCMVR.Store;
         const conv = store.state.conventions.find(c => c.id === convId);
-        const structure = store.state.structures.find(s => s.id === conv?.structure_id) || store.state.structures[0];
-        const dossier = store.state.dossiers_subventions.find(d => d.id === conv?.dossier_id);
-        const montant = parseFloat(conv?.montant_vote || dossier?.montant_vote || 0);
-        const repName = storedOtp.repName || `${structure.representant_prenom || ''} ${structure.representant_nom || ''}`.trim() || 'Président(e)';
-        const dateIso = new Date().toISOString();
-        const sealHash = 'SES-ASSO-' + Math.random().toString(36).substring(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
-
-        const auditTrail = {
-            signataire_nom: repName,
-            signataire_fonction: storedOtp.repFonction || structure.representant_fonction || 'Mandataire habilité(e)',
-            email: storedOtp.email,
-            date: dateIso,
-            hash: sealHash,
-            type: 'SES_EMAIL_OTP',
-            code_hex: conv?.code_hex || 'ACTE'
-        };
+        const ctx = (this._pendingSignatureContext && this._pendingSignatureContext.convId === convId)
+            ? this._pendingSignatureContext
+            : {};
 
         try {
-            await store.signConvention(convId, 'ASSO', auditTrail);
-            sessionStorage.removeItem('ccmvr_sig_otp');
-
-            // Envoi officiel du récépissé d'émargement électronique
-            window.CCMVR.NotificationService.sendSignatureReceipt({
-                email: storedOtp.email,
-                nomAsso: structure.nom_officiel,
-                conventionCode: conv?.code_hex || 'ACTE',
-                signataireNom: repName,
-                horodatage: new Date().toLocaleString('fr-FR'),
-                sealHash,
-                montant
-            }).catch(e => {
-                console.warn('Échec envoi récépissé signature :', e);
+            const res = await window.CCMVR.NotificationService.verifySignatureOtp({
+                conventionId: convId,
+                code: codeInput,
+                repName: ctx.repName,
+                repFonction: ctx.repFonction
             });
+            if (!res || !res.success) {
+                throw new Error(res?.error || 'Code de signature invalide ou expiré.');
+            }
+
+            if (conv && res.convention) {
+                Object.assign(conv, res.convention);
+                if (res.auditTrail) conv.audit_signature_asso = res.auditTrail;
+                const customMeta = store.getConventionCustomMeta(conv);
+                if (res.auditTrail) customMeta.audit_signature_asso = res.auditTrail;
+                store.saveConventionCustomMeta(conv.id, conv.code_hex, customMeta).catch(() => {});
+            } else if (store.supabase) {
+                await store.fetchAllFromSupabase();
+            }
+            this._pendingSignatureContext = null;
 
             this.toast(`✓ Convention #${conv?.code_hex || ''} signée électroniquement avec succès ! Récépissé expédié par e-mail.`, 'success');
             this.openConventionPreviewModal(null, convId);
             this.renderMainView();
         } catch (err) {
-            showError('Erreur signature : ' + err.message);
+            showError('Erreur signature : ' + (err.message || err));
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '✓ Valider & Signer Électroniquement';

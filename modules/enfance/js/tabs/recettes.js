@@ -394,7 +394,7 @@ export function renderRecettesTab(container) {
 
   if (!ro) {
     container.querySelectorAll('.rec-inp').forEach((inp) => {
-      const oldSnapshot = inp.value;
+      let oldSnapshot = inp.value;
       inp.addEventListener('input', (e) => {
         const y = Number(e.target.dataset.year);
         const f = e.target.dataset.field;
@@ -416,6 +416,7 @@ export function renderRecettesTab(container) {
             newVal: e.target.value,
             motif: state.histoMotif || 'Correction historique recettes',
           });
+          oldSnapshot = e.target.value;
         }
       });
     });

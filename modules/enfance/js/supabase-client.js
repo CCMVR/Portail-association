@@ -1,4 +1,4 @@
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/+esm';
 import {
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY,
@@ -161,7 +161,10 @@ export async function uploadDocumentAuth(structureId, dossierId, docType, file, 
     p_size_bytes: file.size,
     p_structure_id: structureId,
   });
-  if (regErr) throw new Error(regErr.message);
+  if (regErr) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]).catch(() => {});
+    throw new Error(regErr.message);
+  }
   return data;
 }
 
@@ -251,7 +254,10 @@ export async function uploadDocument(token, dossierId, docType, file, options = 
     p_mime_type: file.type,
     p_size_bytes: file.size,
   });
-  if (regErr) throw new Error(regErr.message);
+  if (regErr) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]).catch(() => {});
+    throw new Error(regErr.message);
+  }
   return data;
 }
 
@@ -292,31 +298,47 @@ export async function getAdminSession() {
   return { session: data.session, profile };
 }
 
+async function fetchAllPages(queryBuilderFactory) {
+  const pageSize = 1000;
+  let from = 0;
+  const allRows = [];
+  while (true) {
+    const { data, error } = await queryBuilderFactory().range(from, from + pageSize - 1);
+    if (error) throw new Error(error.message);
+    const chunk = data || [];
+    allRows.push(...chunk);
+    if (chunk.length < pageSize) break;
+    from += pageSize;
+  }
+  return allRows;
+}
+
 export async function staffFetchAllData() {
-  const [assos, dossiers, services, charges, recettes, bilans, docs, histo] = await Promise.all([
-    supabase.from('demandesub2027_associations').select('*').order('nom'),
-    supabase.from('demandesub2027_dossiers').select('*').eq('annee_campagne', 2027),
-    supabase.from('demandesub2027_services').select('*').order('ordre'),
-    supabase.from('demandesub2027_charges').select('*'),
-    supabase.from('demandesub2027_recettes').select('*'),
-    supabase.from('demandesub2027_bilan').select('*'),
-    supabase.from('demandesub2027_documents').select('*').order('uploaded_at', { ascending: false }),
-    supabase.from('demandesub2027_historique_modifs').select('*').order('created_at', { ascending: false }),
+  const profile = await getPortalUserProfile();
+  const isElu = (profile?.effectiveRole || profile?.role) === 'elu';
+  const assoSource = isElu ? 'v_demandesub2027_associations_elu' : 'demandesub2027_associations';
+  const dossierSource = isElu ? 'v_demandesub2027_dossiers_elu' : 'demandesub2027_dossiers';
+
+  const [associations, dossiers, services, charges, recettes, bilans, documents, historique_modifs] = await Promise.all([
+    fetchAllPages(() => supabase.from(assoSource).select('*').order('nom')),
+    fetchAllPages(() => supabase.from(dossierSource).select('*').eq('annee_campagne', 2027)),
+    fetchAllPages(() => supabase.from('demandesub2027_services').select('*').order('ordre')),
+    fetchAllPages(() => supabase.from('demandesub2027_charges').select('*')),
+    fetchAllPages(() => supabase.from('demandesub2027_recettes').select('*')),
+    fetchAllPages(() => supabase.from('demandesub2027_bilan').select('*')),
+    fetchAllPages(() => supabase.from('demandesub2027_documents').select('*').order('uploaded_at', { ascending: false })),
+    fetchAllPages(() => supabase.from('demandesub2027_historique_modifs').select('*').order('created_at', { ascending: false })),
   ]);
 
-  for (const res of [assos, dossiers, services, charges, recettes, bilans, docs, histo]) {
-    if (res.error) throw new Error(res.error.message);
-  }
-
   return {
-    associations: assos.data || [],
-    dossiers: dossiers.data || [],
-    services: services.data || [],
-    charges: charges.data || [],
-    recettes: recettes.data || [],
-    bilans: bilans.data || [],
-    documents: docs.data || [],
-    historique_modifs: histo.data || [],
+    associations,
+    dossiers,
+    services,
+    charges,
+    recettes,
+    bilans,
+    documents,
+    historique_modifs,
   };
 }
 
@@ -391,7 +413,10 @@ export async function adminCreateAssociation({ siren, siret_siege, nom, commune,
       parcours: parcours || 'en_ligne',
       statut: 'non_commence',
     });
-  if (errD) throw new Error(errD.message);
+  if (errD) {
+    await supabase.from('demandesub2027_associations').delete().eq('id', asso.id).catch(() => {});
+    throw new Error(errD.message);
+  }
   return asso;
 }
 
@@ -402,7 +427,8 @@ export async function adminDeleteAssociation(assoId) {
   if (error) throw new Error(error.message);
   const paths = Array.isArray(data?.storage_paths) ? data.storage_paths : [];
   if (paths.length > 0) {
-    await supabase.storage.from(STORAGE_BUCKET).remove(paths);
+    const { error: rmErr } = await supabase.storage.from(STORAGE_BUCKET).remove(paths);
+    if (rmErr) console.warn('Suppression partielle Storage Enfance :', rmErr.message);
   }
   return data;
 }

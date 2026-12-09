@@ -10,18 +10,20 @@ window.CCMVR.Modules.EnfanceBridge = {
     _enfanceBridgeListenerBound: false,
     _enfanceFocusSiren: null,
     _enfanceActiveMode: 'asso',
+    _enfanceDirty: false,
 
     initEnfanceBridgeListener() {
         if (this._enfanceBridgeListenerBound) return;
         this._enfanceBridgeListenerBound = true;
 
         window.addEventListener('message', async (event) => {
-            if (event.origin !== window.location.origin) return;
+            if (window.location.origin === 'null' || event.origin !== window.location.origin) return;
             const msg = event.data;
             if (!msg || typeof msg !== 'object') return;
 
             const store = window.CCMVR.Store;
             const iframe = document.getElementById('enfance-module-iframe');
+            if (!iframe || !iframe.contentWindow || event.source !== iframe.contentWindow) return;
 
             if (msg.type === 'CCMVR_ENFANCE_READY') {
                 if (!iframe || !iframe.contentWindow) return;
@@ -52,7 +54,26 @@ window.CCMVR.Modules.EnfanceBridge = {
                 return;
             }
 
+            if (msg.type === 'CCMVR_ENFANCE_DIRTY') {
+                this._enfanceDirty = Boolean(msg.dirty);
+                return;
+            }
+
+            if (msg.type === 'CCMVR_ENFANCE_STATUS_UPDATED') {
+                try {
+                    if (store && typeof store.fetchAllFromSupabase === 'function') {
+                        await store.fetchAllFromSupabase();
+                    }
+                    this.renderHeader?.();
+                    this.renderNavigation?.();
+                } catch (err) {
+                    console.warn('Refresh post-statut Enfance :', err);
+                }
+                return;
+            }
+
             if (msg.type === 'CCMVR_ENFANCE_SUBMITTED') {
+                this._enfanceDirty = false;
                 try {
                     if (store && typeof store.fetchAllFromSupabase === 'function') {
                         await store.fetchAllFromSupabase();

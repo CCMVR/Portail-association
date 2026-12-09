@@ -34,6 +34,7 @@ window.CCMVR.Store = {
         tarifs_millesimes: [],
         prestations_nature_consommees: [],
         conventions: [],
+        justificatifs_dossiers: [],
         agents_techniques: [],
         equipements_sites: [],
         interventions_techniques: [],
@@ -128,12 +129,21 @@ window.CCMVR.Store = {
                 const { data: sessData } = await this.supabase.auth.getSession();
                 const session = sessData?.session || null;
                 if (session?.user) {
-                    this.accessToken = session.access_token;
-                    await this._hydrateAuthenticatedSession(session.user);
-                    await this.fetchAllFromSupabase();
-                    this._syncDesktopBridgeAuth();
-                    this.isConnected = true;
+                    const noPersistFlag = localStorage.getItem('ccmvr_no_persist') === '1';
+                    const sessionOnlyAlive = sessionStorage.getItem('ccmvr_session_only') === '1';
+                    if (noPersistFlag && !sessionOnlyAlive) {
+                        await this.supabase.auth.signOut().catch(() => {});
+                        localStorage.removeItem('ccmvr_no_persist');
+                        this.isConnected = true;
+                    } else {
+                        this.accessToken = session.access_token;
+                        await this._hydrateAuthenticatedSession(session.user);
+                        await this.fetchAllFromSupabase();
+                        this._syncDesktopBridgeAuth();
+                        this.isConnected = true;
+                    }
                 } else {
+                    localStorage.removeItem('ccmvr_no_persist');
                     this.isConnected = true;
                 }
             }
@@ -154,7 +164,7 @@ window.CCMVR.Store = {
                 this.state.structures = JSON.parse(localStorage.getItem('ccmvr_saved_structures')) || [];
                 this.isAuthenticated = true;
                 this.loggedInEmail = localStorage.getItem('ccmvr_logged_email') || null;
-                this.setPersona(savedPersona);
+                this.setPersona(savedPersona, true);
             }
         }
 
@@ -235,7 +245,7 @@ window.CCMVR.Store = {
             this.isSuperAdmin = false;
             this.isAuthenticated = true;
             this.loggedInEmail = `TECH:${ag.identifiant}`;
-            this.setPersona('TECH_' + ag.id);
+            this.setPersona('TECH_' + ag.id, true);
             return;
         }
 
@@ -246,7 +256,7 @@ window.CCMVR.Store = {
         if (role === 'admin') {
             this.isSuperAdmin = true;
             const pKey = foundPersona?.id || 'admin';
-            this.setPersona(pKey);
+            this.setPersona(pKey, true);
             this.currentUser = {
                 ...this.currentUser,
                 email: cleanEmail,
@@ -258,7 +268,7 @@ window.CCMVR.Store = {
             this.isSuperAdmin = false;
             const matchingPersona = foundPersona || Object.values(personas).find(p => p.role === role && (!poleCode || p.pole_code === poleCode));
             if (matchingPersona) {
-                this.setPersona(matchingPersona.id);
+                this.setPersona(matchingPersona.id, true);
                 this.currentUser = {
                     ...this.currentUser,
                     email: cleanEmail,
@@ -279,14 +289,23 @@ window.CCMVR.Store = {
             }
         } else {
             this.isSuperAdmin = false;
+            this.activeStructureId = profile?.structure_id || null;
+            this.currentUser = {
+                ...(personas.association || {
+                    id: 'association',
+                    titre: 'Espace Extranet Association',
+                    role: 'association',
+                    badgeColor: 'bg-indigo-600 text-white'
+                }),
+                email: cleanEmail,
+                nom: profile?.nom_complet || personas.association?.nom || 'Espace Association',
+                role: 'association'
+            };
             if (profile?.structure_id) {
-                this.activeStructureId = profile.structure_id;
-                this.setPersona('STRUCT_' + profile.structure_id);
-            } else {
-                this.setPersona('association');
-            }
-            if (this.currentUser) {
-                this.currentUser.email = cleanEmail;
+                this.setPersona('STRUCT_' + profile.structure_id, true);
+                if (this.currentUser) {
+                    this.currentUser.email = cleanEmail;
+                }
             }
         }
 
@@ -320,8 +339,8 @@ window.CCMVR.Store = {
         return true;
     },
 
-    // Inscription complète d'une nouvelle association (100% Supabase Auth)
-    async registerNewAssociationAccount(signupPayload) {
+    // Inscription complète d'une nouvelle association (100% Supabase Auth + OTP Serveur)
+    async registerNewAssociationAccount(signupPayload, otpCode = null) {
         const cleanEmail = (signupPayload.email || signupPayload.email_contact || '').trim().toLowerCase();
         const password = (signupPayload.password || '').trim();
         if (!cleanEmail || !password || password.length < 6) {
@@ -330,71 +349,25 @@ window.CCMVR.Store = {
 
         const cfg = window.CCMVR?.CONFIG || {};
         if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-        }
-
-        // 1. Création du compte dans Supabase Authentication EN PREMIER pour obtenir un JWT authenticated
-        const { data: signUpData, error: signUpErr } = await this.supabase.auth.signUp({
-            email: cleanEmail,
-            password: password,
-            options: {
-                data: {
-                    nom_officiel: signupPayload.nom_officiel,
-                    siret: signupPayload.siret
-                }
-            }
-        });
-        if (signUpErr) {
-            throw new Error(`Création de compte refusée : ${signUpErr.message}`);
-        }
-        if (!signUpData?.session) {
-            throw new Error('Compte créé ! Veuillez valider l\'e-mail de confirmation reçu dans votre boîte mail avant de vous connecter.');
-        }
-
-        this.accessToken = signUpData.session.access_token;
-
-        // 2. Sauvegarde de la structure dans Supabase (sans IBAN obligatoire à la création)
-        const savedStruct = await this.saveStructure({
-            siret: signupPayload.siret,
-            rna: signupPayload.rna || '',
-            nom_officiel: signupPayload.nom_officiel,
-            nom_dusage: signupPayload.nom_dusage || signupPayload.nom_officiel,
-            adresse_siege: signupPayload.adresse_siege || '',
-            code_postal: signupPayload.code_postal || '',
-            ville: signupPayload.ville || '',
-            email_contact: cleanEmail,
-            telephone: signupPayload.telephone || '',
-            representant_prenom: signupPayload.representant_prenom || '',
-            representant_nom: signupPayload.representant_nom || '',
-            representant_fonction: signupPayload.representant_fonction || 'Président(e) dûment habilité(e)',
-            iban: '',
-            bic: '',
-            signataire_cer_nom: `${signupPayload.representant_prenom || ''} ${signupPayload.representant_nom || ''}`.trim(),
-            date_signature_cer: new Date().toISOString()
-        });
-
-        // 3. Création du profil rattaché à l'auth.uid() et à la structure
-        if (signUpData.user?.id) {
-            await this.supabase.from('profiles').upsert({
-                id: signUpData.user.id,
-                email: cleanEmail,
-                nom_complet: `${signupPayload.representant_prenom || ''} ${signupPayload.representant_nom || ''}`.trim() || savedStruct.nom_officiel,
-                role: 'association',
-                structure_id: savedStruct.id
+            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+                auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
             });
         }
 
-        if (window.CCMVR && window.CCMVR.NotificationService) {
-            window.CCMVR.NotificationService.notifyNewAccountCreated({
-                email: cleanEmail,
-                nom_officiel: savedStruct.nom_officiel,
-                siret: savedStruct.siret
-            }).catch(() => {});
+        if (otpCode && window.CCMVR?.NotificationService?.completeSignupWithOtp) {
+            const res = await window.CCMVR.NotificationService.completeSignupWithOtp({
+                payload: { ...signupPayload, email: cleanEmail, password },
+                code: String(otpCode).trim()
+            });
+            if (!res || !res.success || !res.structure) {
+                throw new Error(res?.error || 'Impossible de finaliser l\'inscription associative.');
+            }
+            const savedStruct = res.structure;
+            await this.loginWithEmailPassword(cleanEmail, password, true);
+            return { ...savedStruct, structure: savedStruct };
         }
 
-        await this._hydrateAuthenticatedSession(signUpData.user);
-        await this.fetchAllFromSupabase();
-        return { ...savedStruct, structure: savedStruct };
+        throw new Error('Vérification OTP serveur requise pour finaliser l\'inscription.');
     },
 
     persistAuthSession({ isAuthenticated = true, isSuperAdmin = false, loggedInEmail = null, personaKey = null, rememberMe = true }) {
@@ -404,16 +377,21 @@ window.CCMVR.Store = {
         if (personaKey) sessionStorage.setItem('ccmvr_active_persona', personaKey);
 
         if (rememberMe) {
+            sessionStorage.removeItem('ccmvr_session_only');
+            localStorage.removeItem('ccmvr_no_persist');
             localStorage.setItem('ccmvr_remember_me', 'true');
             localStorage.setItem('ccmvr_auth_active', isAuthenticated ? 'true' : 'false');
             localStorage.setItem('ccmvr_is_super_admin', isSuperAdmin ? 'true' : 'false');
             if (loggedInEmail) localStorage.setItem('ccmvr_logged_email', loggedInEmail);
             if (personaKey) localStorage.setItem('ccmvr_active_persona', personaKey);
         } else {
+            sessionStorage.setItem('ccmvr_session_only', '1');
+            localStorage.setItem('ccmvr_no_persist', '1');
             localStorage.removeItem('ccmvr_remember_me');
             localStorage.removeItem('ccmvr_auth_active');
             localStorage.removeItem('ccmvr_is_super_admin');
             localStorage.removeItem('ccmvr_logged_email');
+            localStorage.removeItem('ccmvr_active_persona');
         }
     },
 
@@ -428,7 +406,9 @@ window.CCMVR.Store = {
 
         const cfg = window.CCMVR?.CONFIG || {};
         if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+                auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+            });
         }
         if (!this.supabase || !this.supabase.auth) {
             throw new Error('Connexion impossible : client Supabase indisponible.');
@@ -473,7 +453,9 @@ window.CCMVR.Store = {
 
         const cfg = window.CCMVR?.CONFIG || {};
         if (!this.supabase && window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+            this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+                auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+            });
         }
         if (!this.supabase || !this.supabase.auth) {
             throw new Error('Service d\'authentification indisponible.');
@@ -510,18 +492,20 @@ window.CCMVR.Store = {
         this.isSuperAdmin = false;
         this.loggedInEmail = null;
         this.accessToken = null;
+        this.activeStructureId = null;
         this._clearDesktopBridgeAuth();
-        [
-            'ccmvr_auth_active',
-            'ccmvr_is_super_admin',
-            'ccmvr_logged_email',
-            'ccmvr_remember_me',
-            'ccmvr_active_tech_agent',
-            'ccmvr_active_persona'
-        ].forEach(k => {
-            sessionStorage.removeItem(k);
-            localStorage.removeItem(k);
-        });
+        try {
+            const hasPendingTechQueue = (this.state.offline_tech_queue || []).length > 0;
+            Object.keys(localStorage).forEach(k => {
+                if (k.startsWith('ccmvr_')) {
+                    if (hasPendingTechQueue && k === 'ccmvr_offline_tech_queue') return;
+                    localStorage.removeItem(k);
+                }
+            });
+            Object.keys(sessionStorage).forEach(k => {
+                if (k.startsWith('ccmvr_')) sessionStorage.removeItem(k);
+            });
+        } catch (_) {}
     },
 
     initFallbackSeedData() {
@@ -559,6 +543,7 @@ window.CCMVR.Store = {
         }
 
         const dossiersSource = this.currentUser?.role === 'association' ? 'v_dossiers_association' : 'dossiers_subventions';
+        const structuresSource = this.currentUser?.role === 'agent_technique' ? 'v_structures_directory' : 'structures';
 
         const [
             resPoles,
@@ -570,10 +555,11 @@ window.CCMVR.Store = {
             resTypesNat,
             resTarifs,
             resPrestations,
-            resConventions
+            resConventions,
+            resJustifs
         ] = await Promise.all([
             this.supabase.from('poles').select('*').order('code'),
-            this.supabase.from('structures').select('*').order('nom_officiel'),
+            this.supabase.from(structuresSource).select('*').order('nom_officiel'),
             this.supabase.from('criteres_metiers').select('*').order('ordre_affichage'),
             this.supabase.from(dossiersSource).select('*').order('created_at', { ascending: false }),
             this.supabase.from('valeurs_criteres').select('*'),
@@ -581,7 +567,8 @@ window.CCMVR.Store = {
             this.supabase.from('types_prestations_nature').select('*').order('code'),
             this.supabase.from('tarifs_millesimes').select('*').order('annee_millesime'),
             this.supabase.from('prestations_nature_consommees').select('*').order('date_debut', { ascending: false }),
-            this.supabase.from('conventions').select('*').order('created_at', { ascending: false })
+            this.supabase.from('conventions').select('*').order('created_at', { ascending: false }),
+            this.supabase.from('justificatifs_dossiers').select('*').order('created_at', { ascending: false })
         ]);
 
         if (resPoles.data && resPoles.data.length > 0) {
@@ -630,6 +617,12 @@ window.CCMVR.Store = {
         } else {
             this.activeStructureId = null;
         }
+        if (this.currentUser?.role === 'association' && this.activeStructureId) {
+            this.setPersona('STRUCT_' + this.activeStructureId, true);
+            if (this.currentUser && this.loggedInEmail) {
+                this.currentUser.email = this.loggedInEmail;
+            }
+        }
         if (resCriteres && resCriteres.data) this.state.criteres_metiers = resCriteres.data;
 
         if (resDossiers && !resDossiers.error) {
@@ -674,6 +667,7 @@ window.CCMVR.Store = {
             });
 
             // Si Supabase est connecté, Supabase fait foi. On applique uniquement les enrichissements locaux aux dossiers existants dans Supabase
+            const isAssoSession = this.currentUser?.role === 'association';
             const localDossiers = JSON.parse(localStorage.getItem('ccmvr_custom_dossiers')) || [];
             const mergedDossiers = mappedSupabaseDossiers.map(sd => {
                 const ld = localDossiers.find(x => x.id === sd.id || (x.code_hex && x.code_hex === sd.code_hex));
@@ -682,16 +676,20 @@ window.CCMVR.Store = {
                         ...ld,
                         ...sd, // Supabase FAIT FOI pour tous les statuts et montants officiels
                         statut_workflow: sd.statut_workflow || ld.statut_workflow,
-                        montant_propose_pole: sd.montant_propose_pole !== null && sd.montant_propose_pole !== undefined ? sd.montant_propose_pole : ld.montant_propose_pole,
-                        montant_vote: sd.montant_vote !== null && sd.montant_vote !== undefined ? sd.montant_vote : ld.montant_vote,
-                        notes_internes_pole: sd.notes_internes_pole || ld.notes_internes_pole,
+                        montant_propose_pole: isAssoSession
+                            ? sd.montant_propose_pole
+                            : (sd.montant_propose_pole !== null && sd.montant_propose_pole !== undefined ? sd.montant_propose_pole : ld.montant_propose_pole),
+                        montant_vote: isAssoSession
+                            ? sd.montant_vote
+                            : (sd.montant_vote !== null && sd.montant_vote !== undefined ? sd.montant_vote : ld.montant_vote),
+                        notes_internes_pole: isAssoSession ? sd.notes_internes_pole : (sd.notes_internes_pole || ld.notes_internes_pole),
                         // Préservation des champs métiers locaux si non encore en base
                         nature_demande: sd.nature_demande || ld.nature_demande || 'NUMERAIRE',
                         nature_categories: sd.nature_categories || ld.nature_categories || [],
                         nature_details: sd.nature_details || ld.nature_details || '',
                         description_projet: sd.description_projet || ld.description_projet || '',
                         motivation_demande: sd.motivation_demande || ld.motivation_demande || '',
-                        historique_etapes: sd.historique_etapes || ld.historique_etapes || []
+                        historique_etapes: isAssoSession ? (sd.historique_etapes || []) : (sd.historique_etapes || ld.historique_etapes || [])
                     };
                 }
                 return sd;
@@ -717,24 +715,45 @@ window.CCMVR.Store = {
         }
 
         if (resConventions && !resConventions.error) {
+            if (!this.state.conventions_custom_meta) this.state.conventions_custom_meta = {};
             const localConvs = JSON.parse(localStorage.getItem('ccmvr_custom_conventions')) || [];
             const mergedConvs = (resConventions.data || []).map(sc => {
-                const lc = localConvs.find(x => x.id === sc.id || (x.code_hex && x.code_hex === sc.code_hex));
-                if (lc) {
-                    return {
-                        ...lc,
-                        ...sc, // Supabase FAIT FOI pour l'état d'avancement de la convention
-                        statut_signature: sc.statut_signature || lc.statut_signature,
-                        date_signature_asso: sc.date_signature_asso || lc.date_signature_asso,
-                        date_signature_ccmvr: sc.date_signature_ccmvr || lc.date_signature_ccmvr,
-                        audit_signature_asso: sc.audit_signature_asso || lc.audit_signature_asso,
-                        audit_signature_ccmvr: sc.audit_signature_ccmvr || lc.audit_signature_ccmvr
-                    };
+                if (sc.custom_meta && typeof sc.custom_meta === 'object' && Object.keys(sc.custom_meta).length > 0) {
+                    this.state.conventions_custom_meta[sc.id] = sc.custom_meta;
+                    if (sc.code_hex) this.state.conventions_custom_meta[sc.code_hex] = sc.custom_meta;
                 }
-                return sc;
+                const lc = localConvs.find(x => x.id === sc.id || (x.code_hex && x.code_hex === sc.code_hex));
+                const meta = this.getConventionCustomMeta(sc) || {};
+                const derivedYear = sc.annee || lc?.annee || meta.annee || (sc.date_debut ? Number(String(sc.date_debut).slice(0, 4)) : null);
+                const isAv = Boolean(sc.is_avenant || sc.type_convention === 'AVENANT' || sc.parent_convention_id || lc?.is_avenant || meta.is_avenant);
+                const base = lc ? {
+                    ...lc,
+                    ...sc, // Supabase FAIT FOI pour l'état d'avancement de la convention
+                    statut_signature: sc.statut_signature || lc.statut_signature,
+                    date_signature_asso: sc.date_signature_asso || lc.date_signature_asso,
+                    date_signature_ccmvr: sc.date_signature_ccmvr || lc.date_signature_ccmvr,
+                    audit_signature_asso: sc.audit_signature_asso || lc.audit_signature_asso,
+                    audit_signature_ccmvr: sc.audit_signature_ccmvr || lc.audit_signature_ccmvr
+                } : { ...sc };
+                return {
+                    ...base,
+                    is_avenant: isAv,
+                    parent_convention_id: sc.parent_convention_id || lc?.parent_convention_id || meta.parent_convention_id || null,
+                    montant_delta: sc.montant_delta ?? lc?.montant_delta ?? meta.montant_delta ?? 0,
+                    montant_nouveau: sc.montant_nouveau ?? lc?.montant_nouveau ?? meta.montant_nouveau ?? null,
+                    annee: derivedYear
+                };
             });
             this.state.conventions = mergedConvs;
             localStorage.setItem('ccmvr_custom_conventions', JSON.stringify(this.state.conventions));
+            localStorage.setItem('ccmvr_conventions_custom_meta', JSON.stringify(this.state.conventions_custom_meta));
+        }
+
+        if (resJustifs && !resJustifs.error && Array.isArray(resJustifs.data)) {
+            this.state.justificatifs_dossiers = resJustifs.data;
+            try {
+                localStorage.setItem('ccmvr_justificatifs_subventions', JSON.stringify(resJustifs.data));
+            } catch (_) {}
         }
 
         if (resStructures && !resStructures.error) {
@@ -797,7 +816,9 @@ window.CCMVR.Store = {
             });
         }
 
-        await this.ensureDefaultCriteriaAndBudgets();
+        if (['admin', 'pole_metier'].includes(this.currentUser?.role)) {
+            await this.ensureDefaultCriteriaAndBudgets();
+        }
     },
 
     // S'assure que tous les pôles ont des critères de démo et que tous les dossiers ont un budget
@@ -817,19 +838,11 @@ window.CCMVR.Store = {
         }
     },
 
-    // 3. Changement de Persona / Rôle (incluant tous les comptes CCMVR + Agents Techniques + toutes les structures créées)
-    setPersona(personaKey) {
-        // Protection d'élévation de privilèges : les comptes associations ne peuvent pas basculer en admin ou pôle métier
-        const isInternalAccount = !this.loggedInEmail
-            || this.loggedInEmail.endsWith('@ccmvr.fr')
-            || this.loggedInEmail.endsWith('@marchesduvelayrochebaron.fr')
-            || this.loggedInEmail.startsWith('TECH:')
-            || this.isSuperAdmin;
-        if (this.isAuthenticated && !isInternalAccount) {
-            if (personaKey === 'admin' || (personaKey && personaKey.startsWith('TECH_')) || (window.CCMVR.CONFIG.PERSONAS[personaKey] && window.CCMVR.CONFIG.PERSONAS[personaKey].role !== 'association')) {
-                console.warn('[CCMVR Sécurité] Élévation de privilèges bloquée pour :', this.loggedInEmail);
-                return;
-            }
+    // 3. Changement de Persona / Rôle (strictement réservé au Super-Admin ou à l'hydratation interne)
+    setPersona(personaKey, internalHydration = false) {
+        if (this.isAuthenticated && !internalHydration && !this.isSuperAdmin) {
+            console.warn('[CCMVR Sécurité] Changement de persona bloqué (réservé Super-Admin) pour :', this.loggedInEmail);
+            return;
         }
 
         if (personaKey && personaKey.startsWith('TECH_')) {
@@ -1007,6 +1020,9 @@ window.CCMVR.Store = {
 
     getConventionCustomMeta(convOrId) {
         if (!convOrId) return {};
+        if (typeof convOrId === 'object' && convOrId.custom_meta && typeof convOrId.custom_meta === 'object' && Object.keys(convOrId.custom_meta).length > 0) {
+            return convOrId.custom_meta;
+        }
         const dict = this.state.conventions_custom_meta || {};
         if (typeof convOrId === 'string') {
             return dict[convOrId] || {};
@@ -1019,6 +1035,14 @@ window.CCMVR.Store = {
         if (convId) this.state.conventions_custom_meta[convId] = metaObj;
         if (codeHex) this.state.conventions_custom_meta[codeHex] = metaObj;
         localStorage.setItem('ccmvr_conventions_custom_meta', JSON.stringify(this.state.conventions_custom_meta));
+        if (this.supabase && convId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(convId))) {
+            this.supabase
+                .from('conventions')
+                .update({ custom_meta: metaObj })
+                .eq('id', convId)
+                .then(() => {})
+                .catch(() => {});
+        }
     },
 
     getEnrichedConventions() {
@@ -1039,9 +1063,9 @@ window.CCMVR.Store = {
                 visaCdgHorsCadre: normType === 'HORS_CADRE'
             };
             const isHorsCadre = normType === 'HORS_CADRE';
-            const visaCdgHorsCadrePending = isHorsCadre && (c.statut_signature === 'ATTENTE_VISA_CDG' || (!customMeta.visa_cdg_valide && c.statut_signature !== 'VALIDE'));
+            const visaCdgHorsCadrePending = isHorsCadre && !c.visa_cdg_valide && (c.statut_signature === 'ATTENTE_VISA_CDG' || (!customMeta.visa_cdg_valide && c.statut_signature !== 'VALIDE'));
             const intitule = customMeta.intitule || customMeta.objet_specifique || c.nom_fichier_docx || dossier?.intitule_projet || typeInfo.label;
-            const scanSignePres = c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`);
+            const scanSignePres = c.scan_storage_path || c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`);
 
             const isSignePresidente = Boolean(
                 c.isSignePresidente ||
@@ -1068,7 +1092,7 @@ window.CCMVR.Store = {
                 ? this.state.conventions.find(p => p.id === c.parent_convention_id)
                 : null;
             const soumisVisaCdg = Boolean(c.soumis_visa_cdg || customMeta.soumis_visa_cdg);
-            const isViseCdg = (c.statut_visa_cdg === 'VISE_CDG' || customMeta.statut_visa_cdg === 'VISE_CDG');
+            const isViseCdg = Boolean(c.visa_cdg_valide || c.statut_visa_cdg === 'VISE_CDG' || customMeta.statut_visa_cdg === 'VISE_CDG');
             const visaCdgAvenantPending = isAvenant && soumisVisaCdg && !isViseCdg && c.statut_signature !== 'VALIDE';
 
             return {
@@ -1124,12 +1148,11 @@ window.CCMVR.Store = {
         }, 0);
 
         // Prise en compte des avenants de l'exercice
-        const avenants = (this.state.conventions || []).filter(c =>
-            c.is_avenant &&
-            c.structure_id === structId &&
-            Number(c.annee || annee) === annee &&
-            c.statut_signature !== 'REJETE'
-        );
+        const avenants = (this.state.conventions || []).filter(c => {
+            const isAv = Boolean(c.is_avenant || c.type_convention === 'AVENANT' || c.parent_convention_id);
+            const avAnnee = Number(c.annee || (c.date_debut ? String(c.date_debut).slice(0, 4) : annee));
+            return isAv && c.structure_id === structId && avAnnee === annee && c.statut_signature !== 'REJETE';
+        });
         const cumulAvenants = avenants.reduce((sum, av) => sum + (parseFloat(av.montant_delta) || 0), 0);
 
         return (cumulAutres + cumulAvenants + montantDemande) >= 23000;
@@ -1149,12 +1172,11 @@ window.CCMVR.Store = {
         }, 0);
 
         // Prise en compte des variations financières des avenants de l'exercice
-        const avenants = (this.state.conventions || []).filter(c =>
-            c.is_avenant &&
-            c.structure_id === structureId &&
-            Number(c.annee || targetAnnee) === targetAnnee &&
-            c.statut_signature !== 'REJETE'
-        );
+        const avenants = (this.state.conventions || []).filter(c => {
+            const isAv = Boolean(c.is_avenant || c.type_convention === 'AVENANT' || c.parent_convention_id);
+            const avAnnee = Number(c.annee || (c.date_debut ? String(c.date_debut).slice(0, 4) : targetAnnee));
+            return isAv && c.structure_id === structureId && avAnnee === targetAnnee && c.statut_signature !== 'REJETE';
+        });
         for (const av of avenants) {
             total += (parseFloat(av.montant_delta) || 0);
         }
@@ -1221,8 +1243,9 @@ window.CCMVR.Store = {
             try {
                 const isStructUuid = typeof parentConv.structure_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parentConv.structure_id);
                 const isDossierUuid = typeof parentConv.dossier_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parentConv.dossier_id);
+                const isParentUuid = typeof parentConv.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parentConv.id);
                 if (isStructUuid) {
-                    const sbAvRow = {
+                    const sbAvRowBase = {
                         code_hex: codeHex,
                         structure_id: parentConv.structure_id,
                         dossier_id: isDossierUuid ? parentConv.dossier_id : null,
@@ -1234,7 +1257,17 @@ window.CCMVR.Store = {
                         statut_signature: (isOver23k && !isAdmin) ? 'ATTENTE_VISA_CDG' : 'EN_ATTENTE',
                         nom_fichier_docx: (avenantRow.objet_avenant || 'Avenant').slice(0, 250)
                     };
-                    const { data, error } = await this.supabase.from('conventions').insert(sbAvRow).select().single();
+                    const sbAvRowFull = {
+                        ...sbAvRowBase,
+                        parent_convention_id: isParentUuid ? parentConv.id : null,
+                        montant_delta: montantDelta,
+                        montant_nouveau: montantNouveau
+                    };
+                    let { data, error } = await this.supabase.from('conventions').insert(sbAvRowFull).select().single();
+                    if (error) {
+                        console.warn('[Supabase] Insertion avenant avec colonnes étendues échouée, repli schéma standard :', error.message);
+                        ({ data, error } = await this.supabase.from('conventions').insert(sbAvRowBase).select().single());
+                    }
                     if (!error && data) savedAv = data;
                 }
             } catch (_) {}
@@ -1267,8 +1300,10 @@ window.CCMVR.Store = {
         const av = this.state.conventions.find(c => c.id === avenantId);
         if (!av) throw new Error("Avenant introuvable.");
 
+        const dateIso = new Date().toISOString();
         av.statut_visa_cdg = 'VISE_CDG';
-        av.date_visa_cdg = new Date().toISOString();
+        av.visa_cdg_valide = true;
+        av.date_visa_cdg = dateIso;
         av.vise_par = this.currentUser?.nom || 'Contrôle de Gestion CCMVR';
         if (av.statut_signature === 'ATTENTE_VISA_CDG') {
             av.statut_signature = 'EN_ATTENTE';
@@ -1276,10 +1311,27 @@ window.CCMVR.Store = {
 
         const meta = this.getConventionCustomMeta(av);
         meta.statut_visa_cdg = 'VISE_CDG';
-        meta.date_visa_cdg = av.date_visa_cdg;
+        meta.date_visa_cdg = dateIso;
         meta.visa_cdg_valide = true;
-        this.saveConventionCustomMeta(av.id, av.code_hex, meta);
+        av.custom_meta = meta;
 
+        if (this.supabase && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(av.id))) {
+            const { data, error } = await this.supabase
+                .from('conventions')
+                .update({
+                    statut_signature: av.statut_signature,
+                    visa_cdg_valide: true,
+                    date_visa_cdg: dateIso,
+                    custom_meta: meta
+                })
+                .eq('id', av.id)
+                .select()
+                .single();
+            if (error) throw new Error(error.message);
+            if (data) Object.assign(av, data);
+        }
+
+        this.saveConventionCustomMeta(av.id, av.code_hex, meta);
         localStorage.setItem('ccmvr_custom_conventions', JSON.stringify(this.state.conventions));
         return av;
     },
@@ -1358,6 +1410,16 @@ window.CCMVR.Store = {
                 s.representant_fonction = def.fonction;
                 s.signataire_cer_nom = `${def.prenom} ${def.nom}`.trim();
             }
+            if (this.supabase && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s.id))) {
+                const patch = { signataires_habilites: list };
+                if (def) {
+                    patch.representant_prenom = def.prenom;
+                    patch.representant_nom = def.nom;
+                    patch.representant_fonction = def.fonction;
+                    patch.signataire_cer_nom = `${def.prenom} ${def.nom}`.trim();
+                }
+                this.supabase.from('structures').update(patch).eq('id', s.id).then(() => {}).catch(() => {});
+            }
         }
     },
     async saveStructure(structPayload) {
@@ -1393,11 +1455,18 @@ window.CCMVR.Store = {
             try {
                 const isUuid = typeof structPayload.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(structPayload.id);
                 const upsertPayload = isUuid ? { id: structPayload.id, ...clean } : clean;
-                const { data, error } = await this.supabase
-                    .from('structures')
-                    .upsert(upsertPayload, { onConflict: 'siret' })
-                    .select()
-                    .single();
+                const { data, error } = isUuid && this.currentUser?.role === 'association'
+                    ? await this.supabase
+                        .from('structures')
+                        .update(clean)
+                        .eq('id', structPayload.id)
+                        .select()
+                        .single()
+                    : await this.supabase
+                        .from('structures')
+                        .upsert(upsertPayload, { onConflict: 'siret' })
+                        .select()
+                        .single();
                 if (!error && data) {
                     const mergedData = { ...data, ...extraGov };
                     const idx = this.state.structures.findIndex(s => s.id === structPayload.id || s.id === data.id || s.siret === data.siret);
@@ -1463,6 +1532,11 @@ window.CCMVR.Store = {
             montant_propose_pole: dossierPayload.montant_propose_pole ?? (dossierPayload.nature_demande === 'NATURE' ? 0 : null),
             statut_workflow: dossierPayload.statut_workflow || 'DEPOSE',
             date_depot: new Date().toISOString(),
+            nature_demande: dossierPayload.nature_demande || 'MONETAIRE',
+            nature_categories: dossierPayload.nature_categories || [],
+            nature_details: dossierPayload.nature_details || '',
+            description_projet: dossierPayload.description_projet || '',
+            motivation_demande: dossierPayload.motivation_demande || '',
             notes_internes_pole: serializedNotes
         };
 
@@ -1478,28 +1552,48 @@ window.CCMVR.Store = {
                     }
                 }
                 const targetDossierId = dossierPayload.id || this._genUuid();
+                const isAssoRole = this.currentUser?.role === 'association';
                 if (dossierPayload.id) {
-                    const { error: dErr } = await this.supabase
-                        .from('dossiers_subventions')
-                        .update(supabaseDossierRow)
-                        .eq('id', targetDossierId);
-                    if (!dErr) {
-                        const viewName = this.currentUser?.role === 'association' ? 'v_dossiers_association' : 'dossiers_subventions';
-                        const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
-                        savedDossier = data || { id: targetDossierId, ...supabaseDossierRow };
+                    if (isAssoRole) {
+                        const { error: rpcErr } = await this.supabase.rpc('ccmvr_asso_update_dossier', {
+                            p_dossier_id: targetDossierId,
+                            p_patch: {
+                                intitule_projet: supabaseDossierRow.intitule_projet,
+                                montant_demande: supabaseDossierRow.montant_demande,
+                                statut_workflow: supabaseDossierRow.statut_workflow,
+                                notes_internes_pole: supabaseDossierRow.notes_internes_pole,
+                                commentaire_association: dossierPayload.commentaire_association || null,
+                                description_projet: dossierPayload.description_projet || null,
+                                motivation_demande: dossierPayload.motivation_demande || null,
+                                nature_demande: dossierPayload.nature_demande || null,
+                                nature_categories: dossierPayload.nature_categories || null,
+                                nature_details: dossierPayload.nature_details || null,
+                                historique_etapes: dossierPayload.historique_etapes || null
+                            }
+                        });
+                        if (rpcErr) throw rpcErr;
+                    } else {
+                        const { error: dErr } = await this.supabase
+                            .from('dossiers_subventions')
+                            .update(supabaseDossierRow)
+                            .eq('id', targetDossierId);
+                        if (dErr) throw dErr;
                     }
+                    const viewName = isAssoRole ? 'v_dossiers_association' : 'dossiers_subventions';
+                    const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
+                    savedDossier = data || { id: targetDossierId, ...supabaseDossierRow };
                 } else {
                     const { error: dErr } = await this.supabase
                         .from('dossiers_subventions')
                         .insert({ id: targetDossierId, ...supabaseDossierRow });
-                    if (!dErr) {
-                        const viewName = this.currentUser?.role === 'association' ? 'v_dossiers_association' : 'dossiers_subventions';
-                        const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
-                        savedDossier = data || { id: targetDossierId, ...supabaseDossierRow };
-                    }
+                    if (dErr) throw dErr;
+                    const viewName = isAssoRole ? 'v_dossiers_association' : 'dossiers_subventions';
+                    const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
+                    savedDossier = data || { id: targetDossierId, ...supabaseDossierRow };
                 }
             } catch (err) {
-                console.warn('Exception Supabase insert/update dossier_subvention :', err);
+                console.error('Erreur Supabase insert/update dossier_subvention :', err);
+                throw new Error(err?.message || 'Échec de l\'enregistrement du dossier dans la base de données.');
             }
         }
         if (!savedDossier) {
@@ -1507,6 +1601,12 @@ window.CCMVR.Store = {
                 id: dossierPayload.id || ('dos-' + Date.now() + '-' + Math.floor(Math.random() * 1000)),
                 ...supabaseDossierRow
             };
+        }
+
+        try {
+            await this.bindDraftJustificatifsToDossier(savedDossier.id, savedDossier.structure_id || supabaseDossierRow.structure_id);
+        } catch (errBind) {
+            console.warn('[Justificatifs] Liaison des brouillons différée:', errBind);
         }
 
         const fullMemoryDossier = {
@@ -1556,18 +1656,23 @@ window.CCMVR.Store = {
             try {
                 const { data, error: bErr } = await this.supabase
                     .from('budgets_exercices')
-                    .insert(budgetRow)
+                    .upsert(budgetRow, { onConflict: 'dossier_id' })
                     .select()
                     .single();
                 if (!bErr && data) {
                     savedBudget = data;
                 } else if (bErr) {
-                    console.warn('Erreur Supabase insert budget_exercice :', bErr);
+                    console.warn('Erreur Supabase upsert budget_exercice :', bErr);
                 }
             } catch (_) {}
         }
         const fullMemoryBudget = { ...budgetPayload, ...(savedBudget || { id: 'bud-' + Date.now(), ...budgetRow }) };
-        this.state.budgets_exercices.push(fullMemoryBudget);
+        const existingBudgetIdx = this.state.budgets_exercices.findIndex(b => b.dossier_id === savedDossier.id);
+        if (existingBudgetIdx >= 0) {
+            this.state.budgets_exercices[existingBudgetIdx] = { ...this.state.budgets_exercices[existingBudgetIdx], ...fullMemoryBudget };
+        } else {
+            this.state.budgets_exercices.push(fullMemoryBudget);
+        }
         fullMemoryDossier.budget = fullMemoryBudget;
         localStorage.setItem('ccmvr_custom_budgets', JSON.stringify(this.state.budgets_exercices));
 
@@ -1605,11 +1710,18 @@ window.CCMVR.Store = {
 
             if (this.supabase && supabaseRows.length > 0) {
                 try {
-                    await this.supabase
+                    if (dossierPayload.id) {
+                        await this.supabase.from('valeurs_criteres').delete().eq('dossier_id', savedDossier.id);
+                    }
+                    const { error: vcErr } = await this.supabase
                         .from('valeurs_criteres')
                         .insert(supabaseRows);
-                } catch (_) {}
+                    if (vcErr) console.warn('Erreur insertion valeurs_criteres:', vcErr);
+                } catch (eVc) {
+                    console.warn('Exception insertion valeurs_criteres:', eVc);
+                }
             }
+            this.state.valeurs_criteres = (this.state.valeurs_criteres || []).filter(v => v.dossier_id !== savedDossier.id);
             this.state.valeurs_criteres.push(...memoryRows);
             localStorage.setItem('ccmvr_custom_valeurs_criteres', JSON.stringify(this.state.valeurs_criteres));
         }
@@ -1620,47 +1732,48 @@ window.CCMVR.Store = {
     async updateDossierInstruction(dossierId, patch) {
         let updated = null;
         if (this.supabase) {
-            try {
-                // Filtrer pour n'envoyer à Supabase que les colonnes réellement existantes dans PostgreSQL
-                const cleanPatch = {};
-                const allowedSupabaseCols = [
-                    'statut_workflow', 'montant_propose_pole', 'montant_vote',
-                    'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande',
-                    'motif_incomplet', 'date_visa_cdg', 'date_vote_conseil',
-                    'nature_demande', 'nature_categories', 'nature_details',
-                    'description_projet', 'motivation_demande', 'historique_etapes', 'commentaire_association'
-                ];
-                for (const k of Object.keys(patch)) {
-                    if (allowedSupabaseCols.includes(k) && patch[k] !== undefined) cleanPatch[k] = patch[k];
-                }
-                cleanPatch.updated_at = new Date().toISOString();
+            // Filtrer pour n'envoyer à Supabase que les colonnes réellement existantes dans PostgreSQL
+            const cleanPatch = {};
+            const allowedSupabaseCols = [
+                'statut_workflow', 'montant_propose_pole', 'montant_vote',
+                'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande',
+                'motif_incomplet', 'date_avis_pole', 'date_retour_cdg', 'date_visa_cdg', 'date_commission', 'date_vote_conseil',
+                'nature_demande', 'nature_categories', 'nature_details',
+                'description_projet', 'motivation_demande', 'historique_etapes', 'commentaire_association',
+                'document_complementaire_path', 'document_complementaire_nom'
+            ];
+            for (const k of Object.keys(patch)) {
+                if (allowedSupabaseCols.includes(k) && patch[k] !== undefined) cleanPatch[k] = patch[k];
+            }
+            cleanPatch.updated_at = new Date().toISOString();
 
-                let { data, error } = await this.supabase
+            const { data, error } = await this.supabase
+                .from('dossiers_subventions')
+                .update(cleanPatch)
+                .eq('id', dossierId)
+                .select()
+                .single();
+            if (!error && data) {
+                updated = data;
+            } else if (error) {
+                console.warn('[Supabase] update dossier tentative étendue échouée, repli sur colonnes de base:', error);
+                const baseCols = ['statut_workflow', 'montant_propose_pole', 'montant_vote', 'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande', 'motif_incomplet', 'date_visa_cdg', 'date_vote_conseil'];
+                const minimalPatch = {};
+                for (const k of baseCols) {
+                    if (cleanPatch[k] !== undefined) minimalPatch[k] = cleanPatch[k];
+                }
+                minimalPatch.updated_at = cleanPatch.updated_at;
+                const { data: fbData, error: fbErr } = await this.supabase
                     .from('dossiers_subventions')
-                    .update(cleanPatch)
+                    .update(minimalPatch)
                     .eq('id', dossierId)
                     .select()
                     .single();
-                if (!error && data) {
-                    updated = data;
-                } else if (error) {
-                    console.warn('[Supabase] update dossier tentative étendue échouée, repli sur colonnes de base:', error);
-                    const baseCols = ['statut_workflow', 'montant_propose_pole', 'montant_vote', 'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande', 'motif_incomplet', 'date_visa_cdg', 'date_vote_conseil'];
-                    const minimalPatch = {};
-                    for (const k of baseCols) {
-                        if (cleanPatch[k] !== undefined) minimalPatch[k] = cleanPatch[k];
-                    }
-                    minimalPatch.updated_at = cleanPatch.updated_at;
-                    const { data: fbData } = await this.supabase
-                        .from('dossiers_subventions')
-                        .update(minimalPatch)
-                        .eq('id', dossierId)
-                        .select()
-                        .single();
-                    if (fbData) updated = fbData;
+                if (!fbErr && fbData) {
+                    updated = fbData;
+                } else {
+                    throw new Error(fbErr?.message || error.message || 'Échec de mise à jour du dossier dans Supabase.');
                 }
-            } catch (err) {
-                console.warn('Supabase update dossier exception:', err);
             }
         }
         const idx = this.state.dossiers_subventions.findIndex(d => d.id === dossierId);
@@ -1850,15 +1963,14 @@ window.CCMVR.Store = {
                 }
             }
             if (this.supabase) {
-                try {
-                    const { data, error } = await this.supabase
-                        .from('conventions')
-                        .update(patchRow)
-                        .eq('id', payload.id)
-                        .select()
-                        .single();
-                    if (!error && data) savedConv = data;
-                } catch (_) {}
+                const { data, error } = await this.supabase
+                    .from('conventions')
+                    .update(patchRow)
+                    .eq('id', payload.id)
+                    .select()
+                    .single();
+                if (error) throw new Error(error.message || 'Échec de mise à jour de la convention.');
+                savedConv = data;
             }
             if (!savedConv) {
                 savedConv = { ...(existing || {}), id: payload.id, ...patchRow };
@@ -1867,7 +1979,7 @@ window.CCMVR.Store = {
             if (idx >= 0) this.state.conventions[idx] = savedConv;
         } else {
             const codeHex = fin.generateHexId();
-            const initialStatut = (isHorsCadre && !isAdmin) ? 'ATTENTE_VISA_CDG' : 'EN_ATTENTE';
+            const initialStatut = payload.statut_signature || ((isHorsCadre && !isAdmin) ? 'ATTENTE_VISA_CDG' : 'EN_ATTENTE');
             const convRow = {
                 code_hex: codeHex,
                 structure_id: payload.structure_id,
@@ -1879,19 +1991,20 @@ window.CCMVR.Store = {
                 duree_mois: dureeMois,
                 statut_signature: initialStatut,
                 date_signature_asso: null,
-                date_signature_ccmvr: null,
+                date_signature_ccmvr: payload.date_signature_ccmvr || null,
+                visa_cdg_valide: isHorsCadre ? isAdmin : true,
+                date_visa_cdg: (isHorsCadre && isAdmin) ? new Date().toISOString() : null,
                 nom_fichier_docx: intituleText.slice(0, 250),
                 nom_fichier_pdf: `${annee}_${pole.code || 'CCMVR'}_${normType}_${cleanNom}_${codeHex}.pdf`
             };
             if (this.supabase) {
-                try {
-                    const { data, error } = await this.supabase
-                        .from('conventions')
-                        .insert(convRow)
-                        .select()
-                        .single();
-                    if (!error && data) savedConv = data;
-                } catch (_) {}
+                const { data, error } = await this.supabase
+                    .from('conventions')
+                    .insert(convRow)
+                    .select()
+                    .single();
+                if (error) throw new Error(error.message || 'Échec de création de la convention.');
+                savedConv = data;
             }
             if (!savedConv) {
                 savedConv = { id: 'conv-' + Date.now() + '-' + Math.floor(Math.random() * 1000), ...convRow };
@@ -1919,7 +2032,7 @@ window.CCMVR.Store = {
             date_visa_cdg: (isHorsCadre && isAdmin && !existingMeta.date_visa_cdg) ? new Date().toISOString() : (existingMeta.date_visa_cdg || null),
             updated_at: new Date().toISOString()
         };
-        this.saveConventionCustomMeta(savedConv.id, savedConv.code_hex, metaObj);
+        await this.saveConventionCustomMeta(savedConv.id, savedConv.code_hex, metaObj);
         localStorage.setItem('ccmvr_custom_conventions', JSON.stringify(this.state.conventions));
 
         return savedConv;
@@ -1929,27 +2042,28 @@ window.CCMVR.Store = {
         const conv = this.state.conventions.find(c => c.id === conventionId);
         if (!conv) return;
         const meta = this.getConventionCustomMeta(conv);
+        const nowIso = new Date().toISOString();
         meta.visa_cdg_valide = true;
         meta.statut_visa_cdg = 'VISE_CDG';
-        meta.date_visa_cdg = new Date().toISOString();
+        meta.date_visa_cdg = nowIso;
         meta.vise_par = this.currentUser?.nom || 'Contrôleur de Gestion CCMVR';
-        this.saveConventionCustomMeta(conv.id, conv.code_hex, meta);
+        await this.saveConventionCustomMeta(conv.id, conv.code_hex, meta);
 
         const nextStatus = conv.statut_signature === 'ATTENTE_VISA_CDG' ? 'EN_ATTENTE' : conv.statut_signature;
-        let updated = { ...conv, statut_signature: nextStatus };
+        let updated = { ...conv, statut_signature: nextStatus, visa_cdg_valide: true, date_visa_cdg: nowIso };
         if (this.supabase) {
-            try {
-                const { data, error } = await this.supabase
-                    .from('conventions')
-                    .update({ statut_signature: nextStatus })
-                    .eq('id', conventionId)
-                    .select()
-                    .single();
-                if (!error && data) updated = data;
-            } catch (_) {}
+            const { data, error } = await this.supabase
+                .from('conventions')
+                .update({ statut_signature: nextStatus, visa_cdg_valide: true, date_visa_cdg: nowIso })
+                .eq('id', conventionId)
+                .select()
+                .single();
+            if (error) throw new Error(error.message || 'Échec du visa CDG sur la convention.');
+            if (data) updated = { ...data, custom_meta: meta };
         }
         const idx = this.state.conventions.findIndex(c => c.id === conventionId);
         if (idx >= 0) this.state.conventions[idx] = updated;
+        localStorage.setItem('ccmvr_custom_conventions', JSON.stringify(this.state.conventions));
         return updated;
     },
 
@@ -1974,9 +2088,9 @@ window.CCMVR.Store = {
                 if (isUuid(resolvedStructId)) {
                     await this.supabase.from('conventions').delete().eq('structure_id', resolvedStructId);
                     await this.supabase.from('prestations_nature_consommees').delete().eq('structure_id', resolvedStructId);
+                    await this.supabase.from('justificatifs_dossiers').delete().eq('structure_id', resolvedStructId);
                     await this.supabase.from('dossiers_subventions').delete().eq('structure_id', resolvedStructId);
                     try { await this.supabase.from('profiles').delete().eq('structure_id', resolvedStructId); } catch (_) {}
-                    try { await this.supabase.from('profiles').delete().eq('association_id', resolvedStructId); } catch (_) {}
                     if (emailContact) {
                         try { await this.supabase.from('profiles').delete().eq('email', emailContact); } catch (_) {}
                     }
@@ -2018,45 +2132,54 @@ window.CCMVR.Store = {
 
         // 1. Suppression dans Supabase
         if (this.supabase) {
-            try {
-                // Repérer les conventions mères liées à ce dossier
-                const convsToPurge = this.state.conventions.filter(c =>
-                    c.dossier_id === resolvedId || (c.code_hex && c.code_hex === codeHex)
-                );
+            if (this.currentUser?.role === 'association') {
+                if (!isUuid(resolvedId)) throw new Error('Identifiant de brouillon invalide.');
+                const { error: rpcErr } = await this.supabase.rpc('ccmvr_asso_delete_draft_dossier', { p_dossier_id: resolvedId });
+                if (rpcErr) throw new Error(rpcErr.message || 'Impossible de supprimer ce brouillon.');
+            } else {
+                try {
+                    // Repérer les conventions mères liées à ce dossier
+                    const convsToPurge = this.state.conventions.filter(c =>
+                        c.dossier_id === resolvedId || (c.code_hex && c.code_hex === codeHex)
+                    );
 
-                // 1.1 Supprimer les avenants enfants rattachés par code_hex (ex: #HEX-AV%)
-                if (codeHex) {
-                    await this.supabase.from('conventions').delete().like('code_hex', `${codeHex}-AV%`);
-                }
-                for (const c of convsToPurge) {
-                    if (c.code_hex && c.code_hex !== codeHex) {
-                        await this.supabase.from('conventions').delete().like('code_hex', `${c.code_hex}-AV%`);
+                    // 1.1 Supprimer les avenants enfants rattachés par code_hex (ex: #HEX-AV%)
+                    if (codeHex) {
+                        await this.supabase.from('conventions').delete().like('code_hex', `${codeHex}-AV%`);
                     }
-                }
+                    for (const c of convsToPurge) {
+                        if (c.code_hex && c.code_hex !== codeHex) {
+                            await this.supabase.from('conventions').delete().like('code_hex', `${c.code_hex}-AV%`);
+                        }
+                    }
 
-                // 1.2 Supprimer les conventions par dossier_id ET par code_hex
-                if (isUuid(resolvedId)) {
-                    await this.supabase.from('conventions').delete().eq('dossier_id', resolvedId);
-                }
-                if (codeHex) {
-                    await this.supabase.from('conventions').delete().eq('code_hex', codeHex);
-                }
+                    // 1.2 Supprimer les conventions par dossier_id ET par code_hex
+                    if (isUuid(resolvedId)) {
+                        await this.supabase.from('conventions').delete().eq('dossier_id', resolvedId);
+                    }
+                    if (codeHex) {
+                        await this.supabase.from('conventions').delete().eq('code_hex', codeHex);
+                    }
 
-                // 1.3 Supprimer budgets, prestations et valeurs critères
-                if (isUuid(resolvedId)) {
-                    await this.supabase.from('prestations_nature_consommees').delete().eq('dossier_id', resolvedId);
-                    await this.supabase.from('budgets_exercices').delete().eq('dossier_id', resolvedId);
-                    await this.supabase.from('valeurs_criteres').delete().eq('dossier_id', resolvedId);
-                    const { error: dErr } = await this.supabase.from('dossiers_subventions').delete().eq('id', resolvedId);
-                    if (dErr) console.warn('Supabase delete dossier error:', dErr);
+                    // 1.3 Supprimer justificatifs, budgets, prestations et valeurs critères
+                    if (isUuid(resolvedId)) {
+                        await this.supabase.from('justificatifs_dossiers').delete().eq('dossier_id', resolvedId);
+                        await this.supabase.from('prestations_nature_consommees').delete().eq('dossier_id', resolvedId);
+                        await this.supabase.from('budgets_exercices').delete().eq('dossier_id', resolvedId);
+                        await this.supabase.from('valeurs_criteres').delete().eq('dossier_id', resolvedId);
+                        const { error: dErr } = await this.supabase.from('dossiers_subventions').delete().eq('id', resolvedId);
+                        if (dErr) throw new Error(dErr.message || 'Échec de suppression du dossier.');
+                    }
+                    if (codeHex) {
+                        await this.supabase.from('dossiers_subventions').delete().eq('code_hex', codeHex);
+                    }
+                } catch (err) {
+                    console.warn('Supabase delete dossier exception :', err);
+                    throw err;
                 }
-                if (codeHex) {
-                    await this.supabase.from('dossiers_subventions').delete().eq('code_hex', codeHex);
-                }
-            } catch (err) {
-                console.warn('Supabase delete dossier exception :', err);
             }
         }
+        this.state.justificatifs_dossiers = (this.state.justificatifs_dossiers || []).filter(j => j.dossier_id !== resolvedId);
 
         // 2. Nettoyage mémoire et localStorage des conventions, avenants et documents associés
         const convIdsToDelete = new Set();
@@ -2287,7 +2410,7 @@ window.CCMVR.Store = {
         }
     },
 
-    savePoleCategory(poleCode, categoryObj) {
+    async savePoleCategory(poleCode, categoryObj) {
         if (!poleCode || !categoryObj) return null;
         const cats = this.getPoleCategories(poleCode);
         const idx = cats.findIndex(c => c.id === categoryObj.id);
@@ -2299,14 +2422,14 @@ window.CCMVR.Store = {
             }
             cats.push(categoryObj);
         }
-        this.savePoleCategories(poleCode, cats);
+        await this.savePoleCategories(poleCode, cats);
         return categoryObj;
     },
 
-    deletePoleCategory(poleCode, categoryId) {
+    async deletePoleCategory(poleCode, categoryId) {
         if (!poleCode || !categoryId) return false;
         const cats = this.getPoleCategories(poleCode).filter(c => c.id !== categoryId);
-        this.savePoleCategories(poleCode, cats);
+        await this.savePoleCategories(poleCode, cats);
         return true;
     },
 
@@ -2344,55 +2467,68 @@ window.CCMVR.Store = {
 
         let meta = {};
         if (d.notes_internes_pole) {
-            try { meta = JSON.parse(d.notes_internes_pole); } catch(e){}
+            try {
+                const parsed = typeof d.notes_internes_pole === 'string' ? JSON.parse(d.notes_internes_pole) : d.notes_internes_pole;
+                if (parsed && typeof parsed === 'object') meta = { ...parsed };
+            } catch (_) {}
         }
+        // Préserver les champs métier déjà extraits par fetchAllFromSupabase()
+        if (d.nature_demande && !meta.nature_demande) meta.nature_demande = d.nature_demande;
+        if (Array.isArray(d.nature_categories) && d.nature_categories.length > 0 && !meta.nature_categories) meta.nature_categories = d.nature_categories;
+        if (d.nature_details && !meta.nature_details) meta.nature_details = d.nature_details;
+        if (d.description_projet && !meta.description_projet) meta.description_projet = d.description_projet;
+        if (d.motivation_demande && !meta.motivation_demande) meta.motivation_demande = d.motivation_demande;
+        if (d.criteres_reponses && !meta.criteres_reponses) meta.criteres_reponses = d.criteres_reponses;
+
         meta.categorie_id = categorieId;
         meta.categorie_nom = categorieNom;
         const serialized = JSON.stringify(meta);
 
         if (this.supabase) {
-            try {
-                await this.supabase
-                    .from('dossiers_subventions')
-                    .update({ notes_internes_pole: serialized })
-                    .eq('id', d.id);
-            } catch(e){}
+            const { error } = await this.supabase
+                .from('dossiers_subventions')
+                .update({ notes_internes_pole: serialized })
+                .eq('id', d.id);
+            if (error) {
+                console.warn('Erreur Supabase updateDossierCategory:', error);
+                throw new Error(error.message || 'Échec de mise à jour de la catégorie.');
+            }
         }
         localStorage.setItem('ccmvr_custom_dossiers', JSON.stringify(this.state.dossiers_subventions));
         return true;
     },
 
-    // Téléversement d'un justificatif (avec support Supabase Storage et fallback local sécurisé)
+    // Téléversement d'un justificatif (Storage Supabase + métadonnées PostgreSQL)
     async uploadJustificatifFile(file, meta = {}) {
         const timestamp = Date.now();
         const safeName = (file.name || 'document.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
         const dossierId = meta.dossierId || 'draft';
         const voletId = meta.voletId || 'volet';
-        const storagePath = dossierId + '/' + voletId + '_' + timestamp + '_' + safeName;
+        const structureId = meta.structureId || meta.structure_id || this.activeStructureId || this.currentUser?.structure_id || 'common';
+        const storagePath = `${structureId}/${dossierId}/${voletId}_${timestamp}_${safeName}`;
 
         let fileUrl = null;
         let storageSuccess = false;
 
         if (this.supabase && this.supabase.storage) {
-            try {
-                const { data, error } = await this.supabase.storage
-                    .from('justificatifs-subventions')
-                    .upload(storagePath, file, { upsert: true });
+            const { data, error } = await this.supabase.storage
+                .from('justificatifs-subventions')
+                .upload(storagePath, file, { upsert: true });
 
-                if (!error && data) {
-                    const { data: signedData } = await this.supabase.storage
-                        .from('justificatifs-subventions')
-                        .createSignedUrl(storagePath, 3600);
-                    fileUrl = signedData?.signedUrl || null;
-                    storageSuccess = true;
-                }
-            } catch (err) {
-                console.warn('[Storage] Upload Supabase ignoré ou indisponible (utilisation du fallback):', err);
+            if (error) {
+                throw new Error(error.message || 'Échec du téléversement du justificatif vers le stockage sécurisé.');
+            }
+            if (data) {
+                const { data: signedData } = await this.supabase.storage
+                    .from('justificatifs-subventions')
+                    .createSignedUrl(storagePath, 3600);
+                fileUrl = signedData?.signedUrl || null;
+                storageSuccess = true;
             }
         }
 
-        // Si hors-ligne ou absence de bucket, stockage de la data URL
-        if (!fileUrl) {
+        // Fallback dataURL uniquement si mode hors-ligne sans client Supabase
+        if (!storageSuccess && !this.supabase) {
             fileUrl = await new Promise((resolve) => {
                 const reader = new FileReader();
                 reader.onload = (e) => resolve(e.target.result);
@@ -2402,8 +2538,9 @@ window.CCMVR.Store = {
         }
 
         const docRecord = {
-            id: 'justif_' + timestamp + '_' + Math.floor(Math.random() * 1000),
+            id: this._genUuid(),
             dossier_id: dossierId,
+            structure_id: structureId,
             volet_id: voletId,
             code_variable: meta.critereCode || null,
             nom_fichier: file.name,
@@ -2415,263 +2552,168 @@ window.CCMVR.Store = {
             date_depot: new Date().toISOString()
         };
 
-        try {
-            const existingAll = JSON.parse(localStorage.getItem('ccmvr_justificatifs_subventions') || '[]');
-            // Remplacer si même dossier et même volet/critère
-            const filtered = existingAll.filter(j => !(j.dossier_id === dossierId && j.volet_id === voletId && j.code_variable === meta.critereCode));
-            filtered.push(docRecord);
-            localStorage.setItem('ccmvr_justificatifs_subventions', JSON.stringify(filtered));
-        } catch(e){
-            console.warn('[Justificatifs] Quota localstorage atteint pour les justificatifs volumineux');
+        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+        if (storageSuccess && this.supabase && isUuid(dossierId) && isUuid(structureId)) {
+            const dbRow = {
+                id: docRecord.id,
+                dossier_id: dossierId,
+                structure_id: structureId,
+                volet_id: voletId,
+                code_variable: docRecord.code_variable,
+                nom_fichier: docRecord.nom_fichier,
+                taille_octets: docRecord.taille_octets,
+                type_mime: docRecord.type_mime,
+                storage_path: storagePath,
+                storage_type: 'SUPABASE_STORAGE'
+            };
+            const { data: savedMeta, error: metaErr } = await this.supabase
+                .from('justificatifs_dossiers')
+                .insert(dbRow)
+                .select()
+                .single();
+            if (!metaErr && savedMeta) {
+                Object.assign(docRecord, savedMeta);
+                if (!this.state.justificatifs_dossiers) this.state.justificatifs_dossiers = [];
+                this.state.justificatifs_dossiers = this.state.justificatifs_dossiers.filter(
+                    j => !(j.dossier_id === dossierId && j.volet_id === voletId && j.code_variable === docRecord.code_variable && j.id !== docRecord.id)
+                );
+                this.state.justificatifs_dossiers.push(docRecord);
+            } else if (metaErr) {
+                console.warn('[Justificatifs] Erreur enregistrement métadonnées DB:', metaErr);
+            }
+        } else {
+            // Pour un brouillon avant création de l'UUID du dossier, mémoriser les métadonnées légères (sans dataURL si déjà en Storage)
+            try {
+                const existingAll = JSON.parse(localStorage.getItem('ccmvr_justificatifs_subventions') || '[]');
+                const filtered = existingAll.filter(j => !(j.dossier_id === dossierId && j.volet_id === voletId && j.code_variable === meta.critereCode));
+                const cacheRecord = storageSuccess ? { ...docRecord, url: null } : docRecord;
+                filtered.push(cacheRecord);
+                localStorage.setItem('ccmvr_justificatifs_subventions', JSON.stringify(filtered));
+            } catch (_) {}
         }
 
         return docRecord;
     },
 
-    getJustificatifsForDossier(dossierId) {
+    async bindDraftJustificatifsToDossier(dossierId, structureId) {
+        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+        if (!isUuid(dossierId) || !isUuid(structureId)) return;
+        let drafts = [];
         try {
             const existingAll = JSON.parse(localStorage.getItem('ccmvr_justificatifs_subventions') || '[]');
-            return existingAll.filter(j => j.dossier_id === dossierId || (dossierId === 'draft' && j.dossier_id === 'draft'));
-        } catch(e){
-            return [];
+            drafts = existingAll.filter(j => j.dossier_id === 'draft');
+            const remaining = existingAll.filter(j => j.dossier_id !== 'draft');
+            if (drafts.length === 0) return;
+            if (this.supabase) {
+                const dbRows = drafts
+                    .filter(j => j.storage_path)
+                    .map(j => ({
+                        id: isUuid(j.id) ? j.id : this._genUuid(),
+                        dossier_id: dossierId,
+                        structure_id: structureId,
+                        volet_id: j.volet_id || 'volet',
+                        code_variable: j.code_variable || null,
+                        nom_fichier: j.nom_fichier || 'document.pdf',
+                        taille_octets: j.taille_octets || null,
+                        type_mime: j.type_mime || 'application/pdf',
+                        storage_path: j.storage_path,
+                        storage_type: 'SUPABASE_STORAGE'
+                    }));
+                if (dbRows.length > 0) {
+                    const { data: inserted, error } = await this.supabase
+                        .from('justificatifs_dossiers')
+                        .upsert(dbRows, { onConflict: 'id' })
+                        .select();
+                    if (!error && inserted) {
+                        if (!this.state.justificatifs_dossiers) this.state.justificatifs_dossiers = [];
+                        this.state.justificatifs_dossiers.push(...inserted);
+                    }
+                }
+            }
+            localStorage.setItem('ccmvr_justificatifs_subventions', JSON.stringify(remaining));
+        } catch (e) {
+            console.warn('[Justificatifs] Erreur liaison brouillons:', e);
         }
     },
 
-    deleteJustificatifFile(justifId) {
+    async getJustificatifSignedUrl(justif) {
+        if (!justif) return null;
+        if (justif.storage_path && this.supabase && this.supabase.storage) {
+            try {
+                const { data, error } = await this.supabase.storage
+                    .from('justificatifs-subventions')
+                    .createSignedUrl(justif.storage_path, 3600);
+                if (!error && data?.signedUrl) return data.signedUrl;
+            } catch (_) {}
+        }
+        return justif.url || null;
+    },
+
+    async uploadConventionScanPdf(convId, structureId, file) {
+        if (!file) throw new Error('Aucun fichier sélectionné.');
+        if (!this.supabase || !this.supabase.storage) {
+            throw new Error('Connexion au stockage sécurisé requise pour déposer un scan PDF.');
+        }
+        const safeName = (file.name || 'convention_signee.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const structPrefix = structureId || this.activeStructureId || this.currentUser?.structure_id || 'common';
+        const storagePath = `${structPrefix}/conventions/${convId}_${Date.now()}_${safeName}`;
+
+        const { error: upErr } = await this.supabase.storage
+            .from('justificatifs-subventions')
+            .upload(storagePath, file, { upsert: true });
+        if (upErr) throw new Error(upErr.message || 'Échec du téléversement du scan PDF.');
+
+        const { data: signedData } = await this.supabase.storage
+            .from('justificatifs-subventions')
+            .createSignedUrl(storagePath, 3600);
+
+        const { data: updatedConv, error: updErr } = await this.supabase
+            .from('conventions')
+            .update({ scan_storage_path: storagePath, nom_fichier_pdf: safeName })
+            .eq('id', convId)
+            .select()
+            .single();
+        if (updErr) throw new Error(updErr.message || 'Échec de mise à jour du chemin scan sur la convention.');
+
+        const idx = this.state.conventions.findIndex(c => c.id === convId);
+        if (idx >= 0 && updatedConv) this.state.conventions[idx] = { ...this.state.conventions[idx], ...updatedConv };
+        return { storagePath, signedUrl: signedData?.signedUrl || null, convention: updatedConv };
+    },
+
+    getJustificatifsForDossier(dossierId) {
+        const dbItems = (this.state.justificatifs_dossiers || []).filter(j => j.dossier_id === dossierId);
+        let localItems = [];
+        try {
+            const existingAll = JSON.parse(localStorage.getItem('ccmvr_justificatifs_subventions') || '[]');
+            localItems = existingAll.filter(j => j.dossier_id === dossierId || (dossierId === 'draft' && j.dossier_id === 'draft'));
+        } catch (_) {}
+        const byId = new Map();
+        dbItems.forEach(j => byId.set(j.id, j));
+        localItems.forEach(j => { if (!byId.has(j.id)) byId.set(j.id, j); });
+        return Array.from(byId.values());
+    },
+
+    async deleteJustificatifFile(justifId) {
+        const dbItem = (this.state.justificatifs_dossiers || []).find(j => j.id === justifId);
+        if (this.supabase) {
+            if (dbItem?.storage_path && this.supabase.storage) {
+                try {
+                    await this.supabase.storage.from('justificatifs-subventions').remove([dbItem.storage_path]);
+                } catch (_) {}
+            }
+            const isUuid = typeof justifId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(justifId);
+            if (isUuid) {
+                try {
+                    await this.supabase.from('justificatifs_dossiers').delete().eq('id', justifId);
+                } catch (_) {}
+            }
+        }
+        this.state.justificatifs_dossiers = (this.state.justificatifs_dossiers || []).filter(j => j.id !== justifId);
         try {
             const existingAll = JSON.parse(localStorage.getItem('ccmvr_justificatifs_subventions') || '[]');
             const filtered = existingAll.filter(j => j.id !== justifId);
             localStorage.setItem('ccmvr_justificatifs_subventions', JSON.stringify(filtered));
-        } catch(e){}
-    },
-
-    // 7. Gestion des Prestations en Nature, Minibus & Grilles Tarifaires Millésimées
-    async addPrestationNature(payload) {
-        const tarif = payload.tarif_unitaire_applique !== undefined ? Number(payload.tarif_unitaire_applique) : this.getTarifUnitaire(payload.type_prestation_id, payload.annee);
-        const qte = Number(payload.quantite) || 0;
-        const totalVal = payload.montant_total_valorise !== undefined ? Number(payload.montant_total_valorise) : (qte * Number(tarif));
-        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-        const autoUuid = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('00000000-0000-4000-8000-' + Date.now().toString(16).padStart(12, '0'));
-        const genId = isUuid(payload.id) ? payload.id : autoUuid;
-
-        const row = {
-            id: genId,
-            structure_id: payload.structure_id,
-            type_prestation_id: payload.type_prestation_id,
-            annee: Number(payload.annee) || this.activeMillesime || 2027,
-            date_debut: payload.date_debut || new Date().toISOString().slice(0, 10),
-            date_fin: payload.date_fin || payload.date_debut || new Date().toISOString().slice(0, 10),
-            quantite: qte,
-            tarif_unitaire_applique: Number(tarif) || 0,
-            montant_total_valorise: totalVal,
-            observations: payload.observations || '',
-            statut: payload.statut || 'VALIDE',
-            saisi_par_agent: payload.saisi_par_agent || (this.currentUser ? this.currentUser.email : 'agent@ccmvr.fr')
-        };
-        if (isUuid(payload.dossier_id)) {
-            row.dossier_id = payload.dossier_id;
-        }
-
-        let saved = null;
-        if (this.supabase) {
-            try {
-                // Suppression de montant_total_valorise car GENERATED ALWAYS AS dans PostgreSQL
-                const supabasePayload = { ...row };
-                delete supabasePayload.montant_total_valorise;
-                if (!supabasePayload.dossier_id) delete supabasePayload.dossier_id;
-
-                const { data, error } = await this.supabase
-                    .from('prestations_nature_consommees')
-                    .insert(supabasePayload)
-                    .select()
-                    .single();
-                if (!error && data) {
-                    saved = data;
-                } else if (error) {
-                    console.warn('[Supabase] addPrestationNature erreur:', error);
-                }
-            } catch (err) {
-                console.warn('[Supabase] addPrestationNature exception:', err);
-            }
-        }
-
-        const finalItem = { ...row, ...(saved || {}) };
-        this.state.prestations_nature_consommees.unshift(finalItem);
-        try {
-            localStorage.setItem('ccmvr_prestations_nature_consommees', JSON.stringify(this.state.prestations_nature_consommees));
         } catch (_) {}
-        return finalItem;
-    },
-
-    async updatePrestationNature(id, patch) {
-        let updated = null;
-        if (this.supabase) {
-            try {
-                const supabasePatch = { ...patch };
-                delete supabasePatch.montant_total_valorise;
-                const { data, error } = await this.supabase
-                    .from('prestations_nature_consommees')
-                    .update(supabasePatch)
-                    .eq('id', id)
-                    .select()
-                    .single();
-                if (!error && data) updated = data;
-            } catch (_) {}
-        }
-        const idx = this.state.prestations_nature_consommees.findIndex(p => p.id === id);
-        if (idx >= 0) {
-            this.state.prestations_nature_consommees[idx] = {
-                ...this.state.prestations_nature_consommees[idx],
-                ...patch,
-                ...(updated || {})
-            };
-            try {
-                localStorage.setItem('ccmvr_prestations_nature_consommees', JSON.stringify(this.state.prestations_nature_consommees));
-            } catch (_) {}
-            return this.state.prestations_nature_consommees[idx];
-        }
-        return updated;
-    },
-
-    // Attribution d'Office d'une Aide en Nature par le Pôle Métier ou Contrôleur de Gestion
-    async attributeDirectNatureGrant({ structure_id, pole_id, type_prestation_id, annee, date_debut, date_fin, quantite, tarif_unitaire, observations, generer_convention = true }) {
-        const s = this.state.structures.find(x => x.id === structure_id);
-        if (!s) throw new Error("Association introuvable.");
-
-        const t = this.state.types_prestations_nature.find(x => x.id === type_prestation_id) || this.state.types_prestations_nature[0];
-        const tarif = tarif_unitaire !== undefined ? Number(tarif_unitaire) : this.getTarifUnitaire(t.id, annee);
-        const qte = Number(quantite) || 1;
-        const totalVal = qte * Number(tarif);
-
-        const pres = await this.addPrestationNature({
-            structure_id,
-            type_prestation_id: t.id,
-            annee: Number(annee) || this.activeMillesime,
-            date_debut: date_debut || new Date().toISOString().slice(0, 10),
-            date_fin: date_fin || date_debut || new Date().toISOString().slice(0, 10),
-            quantite: qte,
-            tarif_unitaire_applique: tarif,
-            montant_total_valorise: totalVal,
-            observations: observations || `Attribution d'office CCMVR (${t.libelle})`,
-            statut: 'VALIDE',
-            saisi_par_agent: this.currentUser ? this.currentUser.email : 'agent@ccmvr.fr'
-        });
-
-        let conv = null;
-        if (generer_convention) {
-            let convType = 'CONV_MINIBUS';
-            const codeUpper = (t.code || '').toUpperCase();
-            if (codeUpper.includes('SALLE') || codeUpper.includes('BATIMENT') || codeUpper.includes('LOCAL')) convType = 'CONV_LOCAUX';
-            else if (codeUpper.includes('PERSONNEL')) convType = 'CONV_PERSONNEL';
-
-            conv = await this.createOrUpdateCustomConvention({
-                structure_id,
-                dossier_id: null,
-                annee: Number(annee) || this.activeMillesime,
-                type_convention: convType,
-                titre: `Convention de concours en nature d'office — ${t.libelle} (${s.nom_officiel})`,
-                objet: `Mise à disposition ${t.libelle} pour ${s.nom_officiel} : ${qte} ${t.unite_mesure} valorisé(s) à ${totalVal.toFixed(2)} € (Barème CCMVR Art. L. 2313-1 CGCT).`,
-                montant_vote: 0,
-                montant_nature_valorise: totalVal,
-                statut_signature: 'VALIDE',
-                date_signature_ccmvr: new Date().toISOString(),
-                date_debut: pres.date_debut,
-                date_fin: pres.date_fin || `${annee}-12-31`,
-                notes_privees: observations || 'Attribution directe ex-officio'
-            });
-        }
-
-        return { prestation: pres, convention: conv, montant_total_valorise: totalVal };
-    },
-
-    // Valorisation d'une Demande en Nature par un Agent CCMVR
-    async valuateDossierInKind({ dossierId, type_prestation_id, quantite, observations, date_debut, date_fin }) {
-        const d = this.state.dossiers_subventions.find(x => x.id === dossierId);
-        if (!d) throw new Error("Dossier introuvable.");
-
-        const t = this.state.types_prestations_nature.find(x => x.id === type_prestation_id) || this.state.types_prestations_nature[0];
-        const tarif = this.getTarifUnitaire(t.id, d.annee);
-        const qte = Number(quantite) || 1;
-        const totalVal = qte * Number(tarif);
-
-        const pres = await this.addPrestationNature({
-            structure_id: d.structure_id,
-            dossier_id: d.id,
-            type_prestation_id: t.id,
-            annee: d.annee,
-            date_debut: date_debut || new Date().toISOString().slice(0, 10),
-            date_fin: date_fin || date_debut || new Date().toISOString().slice(0, 10),
-            quantite: qte,
-            tarif_unitaire_applique: tarif,
-            montant_total_valorise: totalVal,
-            observations: observations || `Valorisation dossier #${d.code_hex} (${t.libelle})`,
-            statut: 'VALIDE',
-            saisi_par_agent: this.currentUser ? this.currentUser.email : 'agent@ccmvr.fr'
-        });
-
-        const existingVal = Number(d.montant_valorise_nature) || 0;
-        const newVal = existingVal + totalVal;
-        await this.updateDossierInstruction(dossierId, {
-            montant_valorise_nature: newVal,
-            statut_nature: 'VALORISE',
-            nature_details: d.nature_details ? `${d.nature_details}\n[Valorisation ${new Date().toLocaleDateString('fr-FR')}] : ${qte} ${t.unite_mesure} de ${t.libelle} = ${totalVal.toFixed(2)} €` : `[Valorisation] : ${qte} ${t.unite_mesure} de ${t.libelle} = ${totalVal.toFixed(2)} €`
-        });
-
-        return { prestation: pres, nouveau_total_valorise: newVal };
-    },
-
-    async addTypePrestationNature(payload) {
-        const { data, error } = await this.supabase
-            .from('types_prestations_nature')
-            .insert({
-                pole_gestionnaire: payload.pole_gestionnaire || 'BATIMENTS',
-                code: (payload.code || payload.libelle).toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30),
-                libelle: payload.libelle,
-                unite_mesure: payload.unite_mesure || 'heure'
-            })
-            .select()
-            .single();
-        if (error) throw error;
-        this.state.types_prestations_nature.push(data);
-
-        // Ajout du tarif pour l'année active
-        if (payload.tarif_initial !== undefined) {
-            await this.upsertTarifMillesime(data.id, this.activeMillesime, payload.tarif_initial);
-        }
-        return data;
-    },
-
-    async upsertTarifMillesime(typePrestationId, annee, tarifUnitaire) {
-        let saved = null;
-        if (this.supabase && typePrestationId && /^[0-9a-f]{8}-/i.test(String(typePrestationId))) {
-            try {
-                const { data, error } = await this.supabase
-                    .from('tarifs_millesimes')
-                    .upsert({
-                        type_prestation_id: typePrestationId,
-                        annee_millesime: Number(annee),
-                        tarif_unitaire_ht: Number(tarifUnitaire)
-                    }, { onConflict: 'type_prestation_id,annee_millesime' })
-                    .select()
-                    .single();
-                if (!error && data) saved = data;
-            } catch (_) {}
-        }
-        const localRow = saved || {
-            id: 'tarif-' + typePrestationId + '-' + annee,
-            type_prestation_id: typePrestationId,
-            annee_millesime: Number(annee),
-            tarif_unitaire_ht: Number(tarifUnitaire)
-        };
-        const idx = this.state.tarifs_millesimes.findIndex(
-            t => t.type_prestation_id === typePrestationId && Number(t.annee_millesime) === Number(annee)
-        );
-        if (idx >= 0) this.state.tarifs_millesimes[idx] = localRow;
-        else this.state.tarifs_millesimes.push(localRow);
-        try {
-            localStorage.setItem('ccmvr_custom_tarifs_millesimes', JSON.stringify(this.state.tarifs_millesimes));
-        } catch (_) {}
-        return localRow;
     },
 
 
@@ -2818,8 +2860,9 @@ window.CCMVR.Store = {
 
             // 2. Persistance universelle dans criteres_metiers (_SYS_SOCLES_CONFIG)
             try {
-                const cdgPole = (this.state.poles || []).find(p => p.code === 'CDG');
-                const poleId = cdgPole?.id || '5f9034cb-c1a8-489f-a468-47aad9135867';
+                const cdgPole = (this.state.poles || []).find(p => p.code === 'CDG') || (this.state.poles || [])[0];
+                const poleId = cdgPole?.id;
+                if (!poleId) throw new Error('Aucun pôle disponible pour enregistrer _SYS_SOCLES_CONFIG.');
                 const existingConfig = (this.state.criteres_metiers || []).find(c => c.code_variable === '_SYS_SOCLES_CONFIG');
                 const payload = {
                     pole_id: poleId,
@@ -2903,43 +2946,6 @@ window.CCMVR.Store = {
         return true;
     },
 
-    async saveEtatDesLieuxPrestation(prestationId, edlPayload) {
-        const p = (this.state.prestations_nature_consommees || []).find(x => x.id === prestationId);
-        if (!p) throw new Error('Prestation introuvable : ' + prestationId);
-
-        const obsString = JSON.stringify(edlPayload);
-        p.observations = obsString;
-
-        const updates = {
-            observations: obsString
-        };
-
-        if (edlPayload.retour_km_parcourus !== undefined && edlPayload.retour_km_parcourus !== null && edlPayload.retour_km_parcourus !== '') {
-            const km = parseFloat(edlPayload.retour_km_parcourus) || 0;
-            p.quantite = km;
-            const tarif = parseFloat(p.tarif_unitaire_applique) || 0;
-            p.montant_total_valorise = km * tarif;
-            updates.quantite = km;
-            // Ne pas envoyer montant_total_valorise à Supabase car c'est une colonne GENERATED ALWAYS en SQL
-        }
-
-        if (edlPayload.etat_des_lieux_clos) {
-            p.statut = 'VALIDE';
-            updates.statut = 'VALIDE';
-        }
-
-        if (this.supabase) {
-            const { montant_total_valorise, ...cleanUpdates } = updates;
-            const { error } = await this.supabase
-                .from('prestations_nature_consommees')
-                .update(cleanUpdates)
-                .eq('id', prestationId);
-            if (error) throw error;
-        }
-
-        localStorage.setItem('ccmvr_prestations_nature_consommees', JSON.stringify(this.state.prestations_nature_consommees));
-        return p;
-    },
 
     getTroncCommunArticles() {
         return this.getSocleCommunArticles('COM_OBJECTIFS');
@@ -3006,440 +3012,4 @@ window.CCMVR.Store = {
         };
     },
 
-    // ==========================================================================
-    // 10. MODULE SERVICES TECHNIQUES : AGENTS, ÉQUIPEMENTS, AGENDA & HORS-LIGNE
-    // ==========================================================================
-
-    _genUuid() {
-        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-            return crypto.randomUUID();
-        }
-        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-            const r = (Math.random() * 16) | 0;
-            return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-        });
-    },
-
-    _isTableMissingError(err) {
-        if (!err) return false;
-        const msg = String(err.message || err.details || err.hint || '').toLowerCase();
-        return err.code === '42P01' || err.code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table');
-    },
-
-    async fetchTechDataFromSupabase() {
-        if (!this.supabase) return;
-        try {
-            const [resAg, resEq, resInt] = await Promise.all([
-                this.supabase.from('agents_techniques').select('*').order('nom'),
-                this.supabase.from('equipements_sites').select('*').order('nom'),
-                this.supabase.from('interventions_techniques').select('*').order('date_intervention', { ascending: false })
-            ]);
-
-            if (this._isTableMissingError(resAg.error) || this._isTableMissingError(resEq.error) || this._isTableMissingError(resInt.error)) {
-                this.state.tech_tables_ready = false;
-                this.state.agents_techniques = JSON.parse(localStorage.getItem('ccmvr_agents_techniques')) || [];
-                this.state.equipements_sites = JSON.parse(localStorage.getItem('ccmvr_equipements_sites')) || [];
-                this.state.interventions_techniques = JSON.parse(localStorage.getItem('ccmvr_interventions_techniques')) || [];
-                return;
-            }
-
-            this.state.tech_tables_ready = true;
-            if (!resAg.error && Array.isArray(resAg.data)) {
-                this.state.agents_techniques = resAg.data;
-                localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(resAg.data));
-            }
-            if (!resEq.error && Array.isArray(resEq.data)) {
-                this.state.equipements_sites = resEq.data;
-                localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(resEq.data));
-            }
-            if (!resInt.error && Array.isArray(resInt.data)) {
-                const pendingIds = new Set((this.state.offline_tech_queue || []).map(q => q.id));
-                const localPending = (this.state.interventions_techniques || []).filter(it => pendingIds.has(it.id));
-                const remoteFiltered = resInt.data.filter(it => !pendingIds.has(it.id));
-                this.state.interventions_techniques = [...localPending, ...remoteFiltered];
-                localStorage.setItem('ccmvr_interventions_techniques', JSON.stringify(this.state.interventions_techniques));
-            }
-        } catch (err) {
-            console.warn('[Services Techniques] Chargement repli local :', err);
-        }
-    },
-
-    getTarifHoraireTechnique(annee = null) {
-        const targetAnnee = Number(annee || this.activeMillesime || 2027);
-        const typeTech = (this.state.types_prestations_nature || []).find(t => t.code === 'AGENT_TECHNIQUE');
-        if (typeTech) {
-            const val = this.getTarifUnitaire(typeTech.id, targetAnnee);
-            if (val > 0) return val;
-        }
-        try {
-            const localTarifs = JSON.parse(localStorage.getItem('ccmvr_custom_tarifs_tech') || '{}');
-            if (localTarifs[targetAnnee]) return parseFloat(localTarifs[targetAnnee]) || 26;
-        } catch (_) {}
-        if (targetAnnee <= 2026) return 25;
-        if (targetAnnee >= 2028) return 27;
-        return 26;
-    },
-
-    async updateTarifHoraireTechnique(annee, nouveauTarif) {
-        const targetAnnee = Number(annee || this.activeMillesime || 2027);
-        const val = Math.max(0, parseFloat(nouveauTarif) || 0);
-        try {
-            const localTarifs = JSON.parse(localStorage.getItem('ccmvr_custom_tarifs_tech') || '{}');
-            localTarifs[targetAnnee] = val;
-            localStorage.setItem('ccmvr_custom_tarifs_tech', JSON.stringify(localTarifs));
-        } catch (_) {}
-
-        let typeTech = (this.state.types_prestations_nature || []).find(t => t.code === 'AGENT_TECHNIQUE');
-        if (!typeTech && this.supabase) {
-            try {
-                typeTech = await this.addTypePrestationNature({
-                    pole_gestionnaire: 'BATIMENTS',
-                    code: 'AGENT_TECHNIQUE',
-                    libelle: 'Intervention agent technique régie (montage/manutention)',
-                    unite_mesure: 'heure',
-                    tarif_initial: val
-                });
-                return val;
-            } catch (_) {}
-        }
-        if (typeTech) {
-            await this.upsertTarifMillesime(typeTech.id, targetAnnee, val);
-        }
-        return val;
-    },
-
-    computeDurationHours(heureArrivee, heureDepart) {
-        if (!heureArrivee || !heureDepart) return 0;
-        const [h1, m1] = String(heureArrivee).split(':').map(Number);
-        const [h2, m2] = String(heureDepart).split(':').map(Number);
-        if (isNaN(h1) || isNaN(m1) || isNaN(h2) || isNaN(m2)) return 0;
-        const startMin = h1 * 60 + m1;
-        let endMin = h2 * 60 + m2;
-        if (endMin < startMin) endMin += 24 * 60;
-        return Math.round(((endMin - startMin) / 60) * 100) / 100;
-    },
-
-    getStructuresAndEquipementsCatalog() {
-        const assos = (this.state.structures || []).map(s => ({
-            uid: `STRUCT:${s.id}`,
-            kind: 'ASSOCIATION',
-            structure_id: s.id,
-            equipement_id: null,
-            nom: s.nom_dusage && s.nom_dusage !== s.nom_officiel ? `${s.nom_dusage} (${s.nom_officiel})` : (s.nom_officiel || 'Association'),
-            commune: s.ville || '',
-            pole_code: ''
-        }));
-        const equips = (this.state.equipements_sites || []).filter(e => e.actif !== false).map(e => ({
-            uid: `EQUIP:${e.id}`,
-            kind: e.type_entite || 'EQUIPEMENT_COMMUNAUTAIRE',
-            structure_id: e.structure_id || null,
-            equipement_id: e.id,
-            nom: e.nom,
-            commune: e.commune || '',
-            pole_code: e.pole_code || ''
-        }));
-        return [...equips, ...assos].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-    },
-
-    async getSignedJustificatifUrl(storagePath) {
-        if (!this.supabase || !storagePath) return null;
-        try {
-            const { data } = await this.supabase.storage
-                .from('justificatifs-subventions')
-                .createSignedUrl(storagePath, 3600);
-            return data?.signedUrl || null;
-        } catch (_) {
-            return null;
-        }
-    },
-
-    async saveAgentTechnique(payload) {
-        const prenom = (payload.prenom || '').trim();
-        const nom = (payload.nom || '').trim().toUpperCase();
-        const identifiant = (payload.identifiant || `${prenom.charAt(0)}.${nom}`)
-            .trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9._-]/g, '');
-
-        if (!this.supabase || !this.isAuthenticated) {
-            throw new Error('Authentification requise pour gérer les agents techniques.');
-        }
-
-        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
-            body: {
-                action: payload.id ? 'update' : 'create',
-                id: payload.id || undefined,
-                prenom,
-                nom,
-                identifiant,
-                code_acces: payload.code_acces || '',
-                specialite: payload.specialite || 'Agent technique polyvalent',
-                telephone: payload.telephone || '',
-                est_chef: Boolean(payload.est_chef),
-                actif: payload.actif !== false
-            }
-        });
-
-        if (error || !data?.success) {
-            const msg = data?.error || error?.message || 'Edge Function manage-tech-agent indisponible';
-            throw new Error(msg);
-        }
-
-        const finalRow = data.agent;
-        this.state.tech_tables_ready = true;
-        const idx = this.state.agents_techniques.findIndex(a => a.id === finalRow.id);
-        if (idx >= 0) this.state.agents_techniques[idx] = finalRow;
-        else this.state.agents_techniques.push(finalRow);
-        this.state.agents_techniques.sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr'));
-        localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
-        return { ...finalRow, _syncedToSupabase: true };
-    },
-
-    async resetAgentTechniqueCode(agentId, newCode) {
-        if (!this.supabase || !this.isAuthenticated) {
-            throw new Error('Authentification requise.');
-        }
-        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
-            body: { action: 'reset_code', id: agentId, code_acces: newCode }
-        });
-        if (error || !data?.success) {
-            throw new Error(data?.error || error?.message || 'Impossible de modifier le code d\'accès.');
-        }
-        return true;
-    },
-
-    async toggleAgentTechniqueActif(agentId, nextActif) {
-        if (!this.supabase || !this.isAuthenticated) {
-            throw new Error('Authentification requise.');
-        }
-        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
-            body: { action: 'toggle_active', id: agentId, actif: Boolean(nextActif) }
-        });
-        if (error || !data?.success) {
-            throw new Error(data?.error || error?.message || 'Impossible de modifier le statut.');
-        }
-        const idx = this.state.agents_techniques.findIndex(a => a.id === agentId);
-        if (idx >= 0 && data.agent) this.state.agents_techniques[idx] = data.agent;
-        localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
-        return data.agent;
-    },
-
-    async deleteAgentTechnique(agentId) {
-        if (!this.supabase || !this.isAuthenticated) {
-            throw new Error('Authentification requise.');
-        }
-        const { data, error } = await this.supabase.functions.invoke('manage-tech-agent', {
-            body: { action: 'delete', id: agentId }
-        });
-        if (error || !data?.success) {
-            throw new Error(data?.error || error?.message || 'Suppression impossible.');
-        }
-        this.state.agents_techniques = (this.state.agents_techniques || []).filter(a => a.id !== agentId);
-        localStorage.setItem('ccmvr_agents_techniques', JSON.stringify(this.state.agents_techniques));
-    },
-
-    async saveEquipementSite(payload) {
-        const id = payload.id || this._genUuid();
-        const row = {
-            id,
-            nom: (payload.nom || '').trim(),
-            type_entite: payload.type_entite || 'EQUIPEMENT_COMMUNAUTAIRE',
-            commune: (payload.commune || '').trim(),
-            pole_code: payload.pole_code || this.currentUser?.pole_code || 'TECHNIQUE',
-            structure_id: payload.structure_id || null,
-            actif: payload.actif !== false,
-            created_by: payload.created_by || this.currentUser?.email || this.currentUser?.nom || 'Agent CCMVR'
-        };
-
-        let saved = null;
-        let supabaseError = null;
-        if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { data, error } = await this.supabase.from('equipements_sites').upsert(row).select().single();
-                if (!error && data) {
-                    saved = data;
-                    this.state.tech_tables_ready = true;
-                } else if (error) {
-                    supabaseError = error.message || error.details || 'Erreur Supabase';
-                    console.error('[Supabase] saveEquipementSite erreur:', error);
-                    if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
-                }
-            } catch (err) {
-                supabaseError = err?.message || 'Erreur réseau Supabase';
-                console.error('[Supabase] saveEquipementSite exception:', err);
-            }
-        } else {
-            supabaseError = 'Hors ligne ou client Supabase non initialisé';
-        }
-
-        const finalRow = saved || { ...row, created_at: new Date().toISOString() };
-        const idx = this.state.equipements_sites.findIndex(e => e.id === finalRow.id);
-        if (idx >= 0) this.state.equipements_sites[idx] = finalRow;
-        else this.state.equipements_sites.push(finalRow);
-        localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(this.state.equipements_sites));
-        return { ...finalRow, _syncedToSupabase: Boolean(saved), _supabaseError: supabaseError };
-    },
-
-    async deleteEquipementSite(equipementId) {
-        if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { error } = await this.supabase.from('equipements_sites').delete().eq('id', equipementId);
-                if (!error) this.state.tech_tables_ready = true;
-            } catch (_) {}
-        }
-        this.state.equipements_sites = (this.state.equipements_sites || []).filter(e => e.id !== equipementId);
-        localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(this.state.equipements_sites));
-    },
-
-    enqueueOfflineTechOp(op) {
-        if (!Array.isArray(this.state.offline_tech_queue)) this.state.offline_tech_queue = [];
-        const idx = this.state.offline_tech_queue.findIndex(x => x.id === op.id);
-        if (idx >= 0) this.state.offline_tech_queue[idx] = op;
-        else this.state.offline_tech_queue.push(op);
-        try {
-            localStorage.setItem('ccmvr_offline_tech_queue', JSON.stringify(this.state.offline_tech_queue));
-        } catch (_) {}
-    },
-
-    async flushOfflineTechQueue() {
-        const queue = this.state.offline_tech_queue || [];
-        if (queue.length === 0 || !this.supabase || !navigator.onLine) {
-            return { synced: 0, remaining: queue.length };
-        }
-        const remaining = [];
-        let synced = 0;
-        for (const item of queue) {
-            try {
-                if (item.action === 'UPSERT_INTERVENTION') {
-                    const { error } = await this.supabase.from('interventions_techniques').upsert(item.payload);
-                    if (error) {
-                        if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
-                        remaining.push(item);
-                    } else {
-                        synced += 1;
-                    }
-                } else if (item.action === 'DELETE_INTERVENTION') {
-                    const { error } = await this.supabase.from('interventions_techniques').delete().eq('id', item.id);
-                    if (error) remaining.push(item);
-                    else synced += 1;
-                }
-            } catch (_) {
-                remaining.push(item);
-            }
-        }
-        this.state.offline_tech_queue = remaining;
-        localStorage.setItem('ccmvr_offline_tech_queue', JSON.stringify(remaining));
-        return { synced, remaining: remaining.length };
-    },
-
-    async saveInterventionTechnique(payload) {
-        const isEdit = Boolean(payload.id);
-        const id = payload.id || this._genUuid();
-        const dateStr = payload.date_intervention || new Date().toISOString().slice(0, 10);
-        const annee = Number(payload.annee || dateStr.slice(0, 4) || this.activeMillesime || 2027);
-        const duree = payload.duree_heures !== undefined && payload.duree_heures !== null
-            ? Number(payload.duree_heures)
-            : this.computeDurationHours(payload.heure_arrivee, payload.heure_depart);
-
-        const agentsPresents = Array.isArray(payload.agents_presents) ? payload.agents_presents : [];
-        const nbAgents = Math.max(1, Number(payload.nb_agents || agentsPresents.length || 1));
-        const heuresTotal = Math.round((duree * nbAgents) * 100) / 100;
-        const tarifHoraire = payload.tarif_horaire_applique !== undefined
-            ? Number(payload.tarif_horaire_applique)
-            : this.getTarifHoraireTechnique(annee);
-        const coutMo = Math.round((heuresTotal * tarifHoraire) * 100) / 100;
-        const matMontant = Math.round((parseFloat(payload.achat_materiel_montant) || 0) * 100) / 100;
-        const coutTotal = Math.round((coutMo + matMontant) * 100) / 100;
-
-        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-
-        const row = {
-            id,
-            statut: payload.statut || 'REALISE',
-            annee,
-            pole_code: payload.pole_code || this.currentUser?.pole_code || 'TECHNIQUE',
-            structure_id: isUuid(payload.structure_id) ? payload.structure_id : null,
-            equipement_id: isUuid(payload.equipement_id) ? payload.equipement_id : null,
-            structure_nom: (payload.structure_nom || '').trim(),
-            commune: (payload.commune || '').trim(),
-            date_intervention: dateStr,
-            heure_arrivee: payload.heure_arrivee || '08:00',
-            heure_depart: payload.heure_depart || '10:00',
-            duree_heures: duree,
-            detail_intervention: (payload.detail_intervention || '').trim(),
-            agent_declarant_id: isUuid(payload.agent_declarant_id) ? payload.agent_declarant_id : null,
-            agent_declarant_nom: payload.agent_declarant_nom || this.currentUser?.nom || 'Agent technique',
-            agents_presents: agentsPresents,
-            nb_agents: nbAgents,
-            heures_agents_total: heuresTotal,
-            tarif_horaire_applique: tarifHoraire,
-            cout_main_oeuvre: coutMo,
-            achat_materiel_montant: matMontant,
-            achat_materiel_detail: (payload.achat_materiel_detail || '').trim(),
-            cout_total: coutTotal,
-            cree_par_email: payload.cree_par_email || this.currentUser?.email || this.loggedInEmail || 'technique@ccmvr.fr',
-            updated_at: new Date().toISOString()
-        };
-
-        let savedRemote = false;
-        if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { data, error } = await this.supabase
-                    .from('interventions_techniques')
-                    .upsert(row)
-                    .select()
-                    .single();
-                if (!error && data) {
-                    Object.assign(row, data);
-                    savedRemote = true;
-                    this.state.tech_tables_ready = true;
-                } else if (error) {
-                    console.error('[Supabase] saveInterventionTechnique erreur:', error);
-                    if (this._isTableMissingError(error)) this.state.tech_tables_ready = false;
-                }
-            } catch (_) {}
-        }
-
-        if (!savedRemote) {
-            this.enqueueOfflineTechOp({
-                id: row.id,
-                action: 'UPSERT_INTERVENTION',
-                payload: row,
-                queued_at: new Date().toISOString()
-            });
-        }
-
-        const idx = this.state.interventions_techniques.findIndex(x => x.id === row.id);
-        if (idx >= 0) {
-            this.state.interventions_techniques[idx] = { ...this.state.interventions_techniques[idx], ...row };
-        } else if (!isEdit) {
-            this.state.interventions_techniques.unshift(row);
-        } else {
-            this.state.interventions_techniques.unshift(row);
-        }
-        this.state.interventions_techniques.sort((a, b) => String(b.date_intervention || '').localeCompare(String(a.date_intervention || '')));
-        localStorage.setItem('ccmvr_interventions_techniques', JSON.stringify(this.state.interventions_techniques));
-
-        return { item: row, offlineQueued: !savedRemote };
-    },
-
-    async deleteInterventionTechnique(interventionId) {
-        let deletedRemote = false;
-        if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { error } = await this.supabase.from('interventions_techniques').delete().eq('id', interventionId);
-                if (!error) {
-                    deletedRemote = true;
-                    this.state.tech_tables_ready = true;
-                }
-            } catch (_) {}
-        }
-        if (!deletedRemote) {
-            this.enqueueOfflineTechOp({
-                id: interventionId,
-                action: 'DELETE_INTERVENTION',
-                queued_at: new Date().toISOString()
-            });
-        }
-        this.state.interventions_techniques = (this.state.interventions_techniques || []).filter(x => x.id !== interventionId);
-        localStorage.setItem('ccmvr_interventions_techniques', JSON.stringify(this.state.interventions_techniques));
-    }
 };

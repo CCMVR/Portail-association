@@ -5,8 +5,8 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.0 — Unification Enfance-Jeunesse & Solidarités 2027, Rôle Élus & Pré-création des Comptes  
-**Date de révision :** 7 décembre 2026  
+**Version du document :** 6.0.3 — Unification Enfance-Jeunesse 2027, Durcissement Sécurité Production, Arborescence SQL & Modulaire Allégée  
+**Date de révision :** 8 décembre 2026  
 
 ---
 
@@ -179,7 +179,7 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 
 * **Authentification & Suppression des artefacts de test :** Suppression intégrale des fichiers statiques de démonstration (`api-entreprise-cache.js`, `official-sample-pdf.js`), du module provisoire de pré-validation et des boutons de remplissage/purge de test. Double compte Admin (`controle@ccmvr.fr` et `admin@ccmvr.fr`) exclusivement via Supabase Auth, réinitialisation officielle via `resetPasswordForEmail()`.
 * **Gestion sécurisée des Agents Techniques :** Edge Function `manage-tech-agent` créant/gérant des comptes Supabase Auth dédiés (`<identifiant>@tech.ccmvr.local`) avec codes ≥ 6 caractères sans stockage en clair en base de données.
-* **Étanchéité RLS & Stockage Relais (`supabase_production_hardening.sql`) :** Révocation totale de `anon`, cloisonnement strict par `pole_code`, vue sécurisée `v_dossiers_association`, bucket `justificatifs-subventions` privé avec purge automatique vérifiée par SHA-256 lors de la synchronisation Desktop.
+* **Étanchéité RLS & Stockage Relais (`sql/02_production_hardening.sql` & `sql/05_hardening_v6_0_2.sql`) :** Révocation totale de `anon`, cloisonnement strict par `pole_code`, vue sécurisée `v_dossiers_association`, table `ccmvr_otps` et justificatifs privés (`justificatifs-subventions`) avec purge automatique vérifiée par SHA-256 lors de la synchronisation Desktop.
 * **RGPD & Passation :** Modale dédiée Mentions légales & RGPD (`contact@marchesduvelayrochebaron.fr`) et génération du dossier de passation Word (`DOSSIER_PASSATION_ET_EXPLOITATION_PORTAIL_CCMVR.docx`, protégé par `.gitignore`). Les anciens documents de travail restent archivés dans `Archives/`.
 
 ---

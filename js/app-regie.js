@@ -57,7 +57,7 @@ window.CCMVR.Modules.Regie = {
                                 📋 État des Lieux
                             </button>
                             <button onclick="CCMVR.App.printEtatDesLieux('${r.id}')" class="p-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs transition" title="Imprimer la Fiche A4 Officielle">
-                                🖨️ï¸
+                                🖨️
                             </button>
                         </div>
                     </td>
@@ -490,7 +490,7 @@ window.CCMVR.Modules.Regie = {
                                     <label class="block font-semibold text-slate-700 mb-0.5">Sort du chèque de caution</label>
                                     <select id="edl-caution-statut" class="input-clean text-xs font-semibold">
                                         <option value="RESTITUEE" ${cautionStatut === 'RESTITUEE' ? 'selected' : ''}>✓ Caution Restituée</option>
-                                        <option value="RETENUE" ${cautionStatut === 'RETENUE' ? 'selected' : ''}>âš ï¸ Caution Retenue (Dégâts)</option>
+                                        <option value="RETENUE" ${cautionStatut === 'RETENUE' ? 'selected' : ''}>⚠️ Caution Retenue (Dégâts)</option>
                                         <option value="EN_ATTENTE" ${cautionStatut === 'EN_ATTENTE' ? 'selected' : ''}>â³ En attente de contrôle</option>
                                     </select>
                                 </div>
@@ -508,7 +508,7 @@ window.CCMVR.Modules.Regie = {
                     <!-- Pied d'action -->
                     <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200">
                         <button type="button" onclick="CCMVR.App.printEtatDesLieux('${prestationId}')" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition">
-                            🖨️ï¸ Imprimer la Fiche A4 Officielle
+                            🖨️ Imprimer la Fiche A4 Officielle
                         </button>
                         <div class="flex items-center gap-2">
                             <button type="button" onclick="CCMVR.App.closeModal()" class="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold">
@@ -604,13 +604,18 @@ window.CCMVR.Modules.Regie = {
         const diffKm = Math.max(0, retKm - depKm);
         const tarifKm = parseFloat(p.tarif_unitaire_applique) || 0.48;
 
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
         const printWindow = window.open('', '_blank');
+        if (!printWindow) {
+            this.toast('Fenêtre d\'impression bloquée par votre navigateur. Autorisez les pop-ups pour imprimer la fiche.', 'warning');
+            return;
+        }
         printWindow.document.write(`
             <!DOCTYPE html>
             <html>
             <head>
                 <meta charset="utf-8"/>
-                <title>Fiche d'État des Lieux Minibus — ${p.structure_nom}</title>
+                <title>Fiche d'État des Lieux Minibus — ${esc(p.structure_nom)}</title>
                 <style>
                     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; color: #1e293b; padding: 25px; max-width: 800px; margin: 0 auto; }
                     .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
@@ -633,15 +638,15 @@ window.CCMVR.Modules.Regie = {
                         <p style="margin: 3px 0; color: #64748b;">Fiche Contradictoire d'État des Lieux — Flotte Minibus Communautaire</p>
                     </div>
                     <div style="text-align: right; font-mono: monospace;">
-                        <strong>Véhicule : ${immat}</strong><br/>
+                        <strong>Véhicule : ${esc(immat)}</strong><br/>
                         Exercice Civil ${annee}
                     </div>
                 </div>
 
                 <div class="box" style="margin-bottom: 15px;">
-                    <div class="row"><span class="label">Association Bénéficiaire :</span><span class="val">${p.structure_nom}</span></div>
-                    <div class="row"><span class="label">Conducteur Habilité :</span><span class="val">${edl.conducteur_nom || 'Non renseigné'} (Permis N° ${edl.conducteur_permis || 'Non renseigné'})</span></div>
-                    <div class="row"><span class="label">Chèque de Caution :</span><span class="val">${edl.caution_details || 'Dépôt physique 500 € validé'}</span></div>
+                    <div class="row"><span class="label">Association Bénéficiaire :</span><span class="val">${esc(p.structure_nom)}</span></div>
+                    <div class="row"><span class="label">Conducteur Habilité :</span><span class="val">${esc(edl.conducteur_nom || 'Non renseigné')} (Permis N° ${esc(edl.conducteur_permis || 'Non renseigné')})</span></div>
+                    <div class="row"><span class="label">Chèque de Caution :</span><span class="val">${esc(edl.caution_details || 'Dépôt physique 500 € validé')}</span></div>
                     <div class="row"><span class="label">Dates de Mise à Disposition :</span><span class="val">Du ${fin.formatDate(p.date_debut)} au ${fin.formatDate(p.date_fin)}</span></div>
                 </div>
 
@@ -649,11 +654,11 @@ window.CCMVR.Modules.Regie = {
                     <div class="box">
                         <h2>1. Prise en Charge (Départ)</h2>
                         <div class="row"><span class="label">Compteur Départ :</span><span class="val">${depKm} km</span></div>
-                        <div class="row"><span class="label">Carburant :</span><span class="val">${edl.depart_carburant || '4/4'}</span></div>
-                        <div class="row"><span class="label">Propreté Int. / Ext. :</span><span class="val">${edl.depart_proprete_int || 'Propre'} / ${edl.depart_proprete_ext || 'Propre'}</span></div>
+                        <div class="row"><span class="label">Carburant :</span><span class="val">${esc(edl.depart_carburant || '4/4')}</span></div>
+                        <div class="row"><span class="label">Propreté Int. / Ext. :</span><span class="val">${esc(edl.depart_proprete_int || 'Propre')} / ${esc(edl.depart_proprete_ext || 'Propre')}</span></div>
                         <div style="margin-top: 8px; padding-top: 6px; border-top: 1px dashed #cbd5e1;">
                             <span class="label">Anomalies préexistantes constatées :</span>
-                            <p style="margin: 4px 0 0; font-size: 11px;">${edl.depart_anomalies || 'Aucun dommage préexistant.'}</p>
+                            <p style="margin: 4px 0 0; font-size: 11px;">${esc(edl.depart_anomalies || 'Aucun dommage préexistant.')}</p>
                         </div>
                     </div>
 
@@ -662,11 +667,11 @@ window.CCMVR.Modules.Regie = {
                         <div class="row"><span class="label">Compteur Retour :</span><span class="val">${retKm} km</span></div>
                         <div class="row"><span class="label">Distance Parcourue :</span><span class="val">${diffKm} km</span></div>
                         <div class="row"><span class="label">Valorisation Réalisée :</span><span class="val">${fin.formatCurrency(diffKm * tarifKm)}</span></div>
-                        <div class="row"><span class="label">Carburant Retour :</span><span class="val">${edl.retour_carburant || '4/4'}</span></div>
-                        <div class="row"><span class="label">Propreté Int. / Ext. :</span><span class="val">${edl.retour_proprete_int || 'Propre'} / ${edl.retour_proprete_ext || 'Propre'}</span></div>
+                        <div class="row"><span class="label">Carburant Retour :</span><span class="val">${esc(edl.retour_carburant || '4/4')}</span></div>
+                        <div class="row"><span class="label">Propreté Int. / Ext. :</span><span class="val">${esc(edl.retour_proprete_int || 'Propre')} / ${esc(edl.retour_proprete_ext || 'Propre')}</span></div>
                         <div style="margin-top: 8px; padding-top: 6px; border-top: 1px dashed #cbd5e1;">
                             <span class="label">Incidents / Remarques :</span>
-                            <p style="margin: 4px 0 0; font-size: 11px;">${edl.retour_incidents || 'Véhicule restitué en bon état.'}</p>
+                            <p style="margin: 4px 0 0; font-size: 11px;">${esc(edl.retour_incidents || 'Véhicule restitué en bon état.')}</p>
                         </div>
                     </div>
                 </div>

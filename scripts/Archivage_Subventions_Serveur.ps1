@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Script d'archivage patrimonial des demandes de subventions et justificatifs CCMVR
     Communauté de Communes Marches du Velay Rochebaron (CCMVR)
@@ -25,6 +25,7 @@
 param(
     [int]$Millesime = 2027,
     [string]$DossierDestination = "",
+    [string]$ServiceRoleKey = "",
     [switch]$PurgeSupabaseStorage = $false
 )
 
@@ -32,8 +33,25 @@ param(
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 # Configuration API Supabase CCMVR
-$SupabaseUrl = "https://fnudhgwtgqznstnmzdfp.supabase.co"
+$SupabaseUrl = if ($env:SUPABASE_URL) { $env:SUPABASE_URL } else { "https://fnudhgwtgqznstnmzdfp.supabase.co" }
 $SupabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZudWRoZ3d0Z3F6bnN0bm16ZGZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2ODY4NjUsImV4cCI6MjA5MjI2Mjg2NX0.KfZ0U0sM62bEoCLZVgETorMuHrlODXVjIyXg_ro1nAY"
+if ([string]::IsNullOrWhiteSpace($ServiceRoleKey)) {
+    $ServiceRoleKey = $env:SUPABASE_SERVICE_ROLE_KEY
+}
+if ([string]::IsNullOrWhiteSpace($ServiceRoleKey)) {
+    $secKey = Read-Host "Clé Supabase (service_role ou JWT admin) requise pour l'export privé" -AsSecureString
+    $ptr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secKey)
+    try { $ServiceRoleKey = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($ptr) } finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+if ([string]::IsNullOrWhiteSpace($ServiceRoleKey)) {
+    Write-Host "ERREUR : Aucun jeton d'autorisation fourni." -ForegroundColor Red
+    exit 1
+}
+
+function Escape-Html([string]$text) {
+    if (-not $text) { return "" }
+    return [System.Net.WebUtility]::HtmlEncode($text)
+}
 
 # Emplacement par défaut
 if ([string]::IsNullOrWhiteSpace($DossierDestination)) {
@@ -56,7 +74,7 @@ if (-not (Test-Path $DossierDestination)) {
 
 $Headers = @{
     "apikey"        = $SupabaseAnonKey
-    "Authorization" = "Bearer $SupabaseAnonKey"
+    "Authorization" = "Bearer $ServiceRoleKey"
     "Content-Type"  = "application/json"
 }
 
@@ -107,12 +125,16 @@ foreach ($d in $Dossiers) {
     $MontantPropose = if ($d.montant_propose_pole) { [double]$d.montant_propose_pole } else { 0 }
     $MontantVote = if ($d.montant_vote) { [double]$d.montant_vote } else { 0 }
 
+    $SafeCodeHex = Escape-Html($CodeHex)
+    $SafeNomHtml = Escape-Html($NomAsso)
+    $SafeDescHtml = Escape-Html($d.description_projet)
+
     $HtmlContent = @"
 <!DOCTYPE html>
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>Fiche Récapitulative Subvention #${CodeHex} - ${NomAsso}</title>
+    <title>Fiche Récapitulative Subvention #${SafeCodeHex} - ${SafeNomHtml}</title>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #0f172a; line-height: 1.5; font-size: 13px; }
         .header { border-bottom: 3px solid #ea580c; padding-bottom: 15px; margin-bottom: 25px; display: flex; justify-content: space-between; align-items: flex-start; }
@@ -183,7 +205,7 @@ foreach ($d in $Dossiers) {
 
     <div class="card" style="margin-bottom: 25px;">
         <h4>Motivation & Justification de la Demande</h4>
-        <div style="white-space: pre-line; color: #334155; font-size: 12px; line-height: 1.6;">$($d.description_projet)</div>
+        <div style="white-space: pre-line; color: #334155; font-size: 12px; line-height: 1.6;">$SafeDescHtml</div>
     </div>
 
     <div class="signature-box">
@@ -227,11 +249,13 @@ try {
     if ($RemoteFiles -and $RemoteFiles.Count -gt 0) {
         Write-Host "  -> $($RemoteFiles.Count) fichier(s) trouvé(s) sur Supabase Storage." -ForegroundColor Green
         foreach ($rf in $RemoteFiles) {
-            $FileUrl = "$SupabaseUrl/storage/v1/object/public/justificatifs-subventions/$($rf.name)"
-            $LocalTarget = Join-Path $DossierDestination "$Millesime\Pièces_Distantes\$($rf.name)"
+            if (-not $rf.name -or $rf.name -match '\.\.') { continue }
+            $FileUrl = "$SupabaseUrl/storage/v1/object/authenticated/justificatifs-subventions/$($rf.name)"
+            $SafeRel = ($rf.name -replace '[\\/:*?"<>|]+', '_')
+            $LocalTarget = Join-Path $DossierDestination "$Millesime\Pièces_Distantes\$SafeRel"
             $LocalTargetDir = Split-Path $LocalTarget
             if (-not (Test-Path $LocalTargetDir)) { New-Item -ItemType Directory -Path $LocalTargetDir -Force | Out-Null }
-            Invoke-WebRequest -Uri $FileUrl -OutFile $LocalTarget -UseBasicParsing -ErrorAction SilentlyContinue
+            Invoke-WebRequest -Uri $FileUrl -Headers $Headers -OutFile $LocalTarget -UseBasicParsing -ErrorAction SilentlyContinue
             $TotalJustificatifsTraites++
         }
     }

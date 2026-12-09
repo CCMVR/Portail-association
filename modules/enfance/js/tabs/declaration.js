@@ -10,7 +10,12 @@ export function renderDeclarationTab(container) {
   const dis = ro ? 'disabled' : '';
   const asso = state.data.association;
   const dos = state.data.dossier;
-  const decl = dos.declaration || {};
+  dos.declaration = dos.declaration || {};
+  const decl = dos.declaration;
+  if (!ro && !decl.fait_a && asso.commune) {
+    decl.fait_a = asso.commune;
+    scheduleAutoSave();
+  }
   const docs = state.data.documents || [];
 
   const totalFmt = fmtNum(Number(dos.subvention_demandee_total) || 0);
@@ -121,29 +126,31 @@ export function renderDeclarationTab(container) {
     </div>
 
     ${!ro ? `
-      <div class="card mt-2">
+      <div class="card mt-2" id="decl-validation-zone">
         <h3>Contrôle de conformité avant transmission</h3>
-        ${checkRes.blocking.length > 0 ? `
-          <div class="banner banner-danger">
-            <strong>Éléments obligatoires manquants (${checkRes.blocking.length}) :</strong>
-            <ul style="margin:6px 0 0;padding-left:20px;">
-              ${checkRes.blocking.map((b) => `<li>${esc(b.message)}</li>`).join('')}
-            </ul>
-          </div>
-        ` : `
-          <div class="banner banner-ok">
-            <strong>Tous les contrôles obligatoires sont validés !</strong> Vous pouvez transmettre votre dossier 2027.
-          </div>
-        `}
+        <div id="decl-validation-banners">
+          ${checkRes.blocking.length > 0 ? `
+            <div class="banner banner-danger">
+              <strong>Éléments obligatoires manquants (${checkRes.blocking.length}) :</strong>
+              <ul style="margin:6px 0 0;padding-left:20px;">
+                ${checkRes.blocking.map((b) => `<li>${esc(b.message)}</li>`).join('')}
+              </ul>
+            </div>
+          ` : `
+            <div class="banner banner-ok">
+              <strong>Tous les contrôles obligatoires sont validés !</strong> Vous pouvez transmettre votre dossier 2027.
+            </div>
+          `}
 
-        ${checkRes.warnings.length > 0 ? `
-          <div class="banner banner-yellow">
-            <strong>Points d'attention (non bloquants) :</strong>
-            <ul style="margin:6px 0 0;padding-left:20px;">
-              ${checkRes.warnings.map((w) => `<li>${esc(w.message)}</li>`).join('')}
-            </ul>
-          </div>
-        ` : ''}
+          ${checkRes.warnings.length > 0 ? `
+            <div class="banner banner-yellow">
+              <strong>Points d'attention (non bloquants) :</strong>
+              <ul style="margin:6px 0 0;padding-left:20px;">
+                ${checkRes.warnings.map((w) => `<li>${esc(w.message)}</li>`).join('')}
+              </ul>
+            </div>
+          ` : ''}
+        </div>
 
         <div class="sheet-nav-footer">
           <button type="button" class="btn btn-outline" id="btn-decl-prev">← Bilan comptable</button>
@@ -168,34 +175,65 @@ export function renderDeclarationTab(container) {
   }
 
   if (!ro) {
+    const updateDeclarationValidationUi = () => {
+      const res = validateDossier(state);
+      const banners = document.getElementById('decl-validation-banners');
+      if (banners) {
+        banners.innerHTML = `
+          ${res.blocking.length > 0 ? `
+            <div class="banner banner-danger">
+              <strong>Éléments obligatoires manquants (${res.blocking.length}) :</strong>
+              <ul style="margin:6px 0 0;padding-left:20px;">
+                ${res.blocking.map((b) => `<li>${esc(b.message)}</li>`).join('')}
+              </ul>
+            </div>
+          ` : `
+            <div class="banner banner-ok">
+              <strong>Tous les contrôles obligatoires sont validés !</strong> Vous pouvez transmettre votre dossier 2027.
+            </div>
+          `}
+          ${res.warnings.length > 0 ? `
+            <div class="banner banner-yellow">
+              <strong>Points d'attention (non bloquants) :</strong>
+              <ul style="margin:6px 0 0;padding-left:20px;">
+                ${res.warnings.map((w) => `<li>${esc(w.message)}</li>`).join('')}
+              </ul>
+            </div>
+          ` : ''}
+        `;
+      }
+      const btnSub = document.getElementById('btn-submit-final');
+      if (btnSub) btnSub.disabled = !res.isValid;
+    };
+
     container.querySelectorAll('.decl-rad').forEach((rad) => {
       rad.addEventListener('change', (e) => {
         dos.declaration = dos.declaration || {};
         dos.declaration[e.target.dataset.key] = e.target.value;
         scheduleAutoSave();
-        renderDeclarationTab(container);
+        updateDeclarationValidationUi();
       });
     });
 
-    document.getElementById('decl-date').addEventListener('change', (e) => {
+    document.getElementById('decl-date').addEventListener('input', (e) => {
       dos.declaration = dos.declaration || {};
       dos.declaration.fait_le = e.target.value;
       scheduleAutoSave();
-      renderDeclarationTab(container);
+      updateDeclarationValidationUi();
     });
 
-    document.getElementById('decl-lieu').addEventListener('change', (e) => {
+    document.getElementById('decl-lieu').addEventListener('input', (e) => {
       dos.declaration = dos.declaration || {};
       dos.declaration.fait_a = e.target.value;
       scheduleAutoSave();
-      renderDeclarationTab(container);
+      updateDeclarationValidationUi();
     });
 
     document.getElementById('chk-rib-mail').addEventListener('change', (e) => {
       dos.declaration = dos.declaration || {};
       dos.declaration.rib_par_mail = e.target.checked;
       scheduleAutoSave();
-      renderDeclarationTab(container);
+      updateDeclarationValidationUi();
     });
 
     const handleUpload = async (inputId, docType, uploadOptions = {}) => {

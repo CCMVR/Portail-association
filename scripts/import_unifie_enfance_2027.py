@@ -218,7 +218,55 @@ def write_unified_report(consolidated, anomalies, legacy_mod):
     return report_path
 
 
-def apply_unified_import(consolidated, legacy_mod, base_url: str, secret_key: str, portal_base_url: str, provision_accounts: bool):
+def collect_emails_for_item(item: dict, legacy_mod, anomalies: list[str]) -> list[str]:
+    """Collecte l'email principal et tous les emails secondaires d'un SIREN fusionné (sans modifier ANNEXES/)."""
+    multi_fallback = {
+        "392397469": ["clsh.bas@netcourrier.com", "contact@rpefarandole.fr"],
+    }
+    emails: list[str] = []
+    seen: set[str] = set()
+
+    def add_email(raw_val) -> None:
+        cleaned = legacy_mod.clean_email(raw_val) if hasattr(legacy_mod, "clean_email") else str(raw_val or "").strip().lower()
+        if cleaned and is_valid_email(cleaned) and cleaned not in seen:
+            seen.add(cleaned)
+            emails.append(cleaned)
+
+    asso_raw = item.get("association") or {}
+    siren = asso_raw.get("siren") or ""
+    add_email(asso_raw.get("email_contact"))
+
+    # Extraction depuis les classeurs sources fusionnés
+    subv_dir = getattr(legacy_mod, "SUBV_2026_DIR", None)
+    if subv_dir is not None:
+        try:
+            import openpyxl
+            for rel in item.get("source_files") or []:
+                xlsx_path = subv_dir / rel
+                if not xlsx_path.exists():
+                    continue
+                wb = openpyxl.load_workbook(xlsx_path, data_only=True, read_only=True)
+                try:
+                    if "Fiche identité" in wb.sheetnames:
+                        add_email(wb["Fiche identité"]["B4"].value)
+                finally:
+                    wb.close()
+        except Exception:
+            pass
+
+    # Complément via anomalies d'extraction citant ce SIREN + filet de sécurité multi-établissements
+    for an in anomalies or []:
+        if siren and siren in an:
+            for found in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", an):
+                add_email(found)
+
+    for fb_mail in multi_fallback.get(siren, []):
+        add_email(fb_mail)
+
+    return emails
+
+
+def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, secret_key: str, portal_base_url: str, provision_accounts: bool):
     existing_structs = rest_request(base_url, secret_key, "GET", "structures?select=id,siret,nom_officiel,email_contact") or []
     struct_by_siren = {}
     for st in existing_structs:
@@ -373,32 +421,46 @@ def apply_unified_import(consolidated, legacy_mod, base_url: str, secret_key: st
                 f"{len(item['services'])} srv | {len(item['charges'])} chg | {len(item['recettes'])} rec | {len(item['bilan'])} bil"
             )
 
-        acct_status = "NON_PROVISIONNE"
-        temp_pwd = ""
-        if provision_accounts:
-            if is_valid_email(email):
-                acct_status, temp_pwd = ensure_auth_user(
-                    base_url, secret_key, auth_users_by_email,
-                    email=email,
-                    nom_complet=asso_row["nom"],
-                    role="association",
-                    structure_id=structure_id,
-                    pole_code=None,
-                )
-            else:
-                acct_status = "EMAIL_MANQUANT_OU_INVALIDE"
+        emails_list = collect_emails_for_item(item, legacy_mod, anomalies)
+        if not emails_list and is_valid_email(email):
+            emails_list = [email]
 
-        publipostage_rows.append({
-            "Nom": asso_row["nom"],
-            "Commune": asso_row.get("commune") or "",
-            "SIREN": siren,
-            "SIRET": siret,
-            "Email": email,
-            "Statut_Compte": acct_status,
-            "Mot_De_Passe_Temporaire": temp_pwd,
-            "Lien_Portail": portal_base_url,
-            "Services": " | ".join(s["libelle"] for s in item["services"]),
-        })
+        if not emails_list:
+            publipostage_rows.append({
+                "Nom": asso_row["nom"],
+                "Commune": asso_row.get("commune") or "",
+                "SIREN": siren,
+                "SIRET": siret,
+                "Email": email,
+                "Statut_Compte": "EMAIL_MANQUANT_OU_INVALIDE" if provision_accounts else "NON_PROVISIONNE",
+                "Mot_De_Passe_Temporaire": "",
+                "Lien_Portail": portal_base_url,
+                "Services": " | ".join(s["libelle"] for s in item["services"]),
+            })
+        else:
+            for idx_mail, target_email in enumerate(emails_list):
+                acct_status = "NON_PROVISIONNE"
+                temp_pwd = ""
+                if provision_accounts:
+                    acct_status, temp_pwd = ensure_auth_user(
+                        base_url, secret_key, auth_users_by_email,
+                        email=target_email,
+                        nom_complet=asso_row["nom"],
+                        role="association",
+                        structure_id=structure_id,
+                        pole_code=None,
+                    )
+                publipostage_rows.append({
+                    "Nom": asso_row["nom"] if idx_mail == 0 else f"{asso_row['nom']} (Interlocuteur {idx_mail + 1})",
+                    "Commune": asso_row.get("commune") or "",
+                    "SIREN": siren,
+                    "SIRET": siret,
+                    "Email": target_email,
+                    "Statut_Compte": acct_status,
+                    "Mot_De_Passe_Temporaire": temp_pwd,
+                    "Lien_Portail": portal_base_url,
+                    "Services": " | ".join(s["libelle"] for s in item["services"]),
+                })
 
     if provision_accounts or publipostage_rows:
         csv_path = SCRIPTS_DIR / "publipostage_portail_2027.csv"
@@ -457,6 +519,7 @@ def main():
     print("\nDémarrage de l'import unifié vers le Supabase du Portail Général...")
     apply_unified_import(
         consolidated,
+        anomalies,
         legacy_mod,
         base_url,
         secret_key,

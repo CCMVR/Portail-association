@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 7 décembre 2026 (v6.0 — Unification Module Enfance-Jeunesse & Solidarités 2027, Rôle Élus/Commission en lecture seule, Verrou optimiste multi-interlocuteurs & Allègement modulaire)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 8 décembre 2026 (v6.0.3 — Simplification arborescence `sql/`, découpage modulaire `store-tech.js` / `app-asso-demande.js` / `app-pole-config.js`, durcissement sécurité complet v6.0.2)*
 
 ---
 
@@ -19,21 +19,23 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── schema_supabase.sql                          # DDL PostgreSQL 15+ complet (tables, clés étrangères CASCADE, RLS strict)
-├── supabase_migration_services_techniques.sql   # Migration SQL idempotente (agents_techniques, equipements_sites, interventions_techniques)
-├── supabase_production_hardening.sql            # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
-├── supabase_migration_unification_enfance_2027.sql # Migration v6.0 : tables demandesub2027_*, rôle elu, pont atomique & verrou optimiste
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.0)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.0)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.0.3)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.0.3)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.0.3)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 05)
+│   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
+│   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
+│   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
+│   ├── 03_unification_enfance_2027.sql          # Migration v6.0 : tables demandesub2027_*, rôle elu, pont atomique & verrou optimiste
+│   ├── 04_correctifs_v6_0_1.sql                 # Migration v6.0.1 : vues consolidées et index
+│   └── 05_hardening_v6_0_2.sql                  # Migration v6.0.2 : ccmvr_otps serveur, justificatifs_dossiers, triggers RBAC, vues v_demandesub2027_*_elu, Storage privé
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
 ├── docs/
 │   ├── charte_de_bonne_conduite.md              # Charte d'engagement réciproque collectivité / associations
-│   ├── modele_convention_cadre_ccmvr.md         # Tronc commun contractuel verrouillé (12 articles juridiques socles)
-│   └── sample_official_document.pdf             # Spécimen PDF officiel de référence
+│   └── modele_convention_cadre_ccmvr.md         # Tronc commun contractuel verrouillé (12 articles juridiques socles)
 ├── modules/
 │   └── enfance/                                 # Module autonome Enfance-Jeunesse & Solidarités 2027 (ES6 embarqué via iframe + postMessage)
 │       ├── index.html                           # Point d'entrée module (mode embarqué ?embedded=1 ou autonome)
@@ -45,6 +47,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │           └── admin/                           # Simulateur 2027, Ratios 150j, Exports .xlsx, commission-view.js & admin-dashboard.js
 ├── scripts/
 │   ├── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local des conventions PDF & purge sécurisée
+│   ├── verify_unification.py                    # Audit statique CI (HTML/SW, splits JS, SQL $$, sécurité Git)
 │   ├── .env.example                             # Modèle variables locales pour import unifié
 │   └── import_unifie_enfance_2027.py            # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
 ├── desktop/                                     # Logiciel Desktop Windows & moteur de synchronisation automatique
@@ -55,7 +58,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── supabase/
 │   └── functions/
 │       ├── proxy-api-entreprise/index.ts        # Edge Function : relai serveur-à-serveur API Entreprise & PDF binaires
-│       ├── send-email-brevo/index.ts            # Edge Function : expédition e-mail transactionnel Brevo
+│       ├── send-email/index.ts                  # Edge Function : expédition e-mail transactionnel Brevo & OTP HMAC
 │       └── manage-tech-agent/index.ts           # Edge Function : gestion sécurisée des Agents Tech (Supabase Auth)
 ├── Archives/                                    # [Ignoré par Git] Présentations, anciens modèles PDF/Excel, audit Word & scripts scratch
 └── js/
@@ -63,15 +66,18 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
     ├── config.js                                # Paramètres, clés publiques, 14 communes CCMVR, rôles, seuils, 12 articles
     ├── finance-engine.js                        # Ratios financiers, barème de scoring, validation IBAN, API Gouv / INSEE
     ├── doc-generator.js                         # Générateur HTML/A4 des conventions, avenants, feuille de clôture & Word
-    ├── store.js                                 # Store réactif, Auth persistante, file hors-ligne, CRUD Services Techniques
+    ├── store.js                                 # Store réactif cœur (Auth persistante, structures, dossiers, conventions, socles)
+    ├── store-tech.js                            # Extension Store (Prestations en Nature, Minibus, Tarifs, État des lieux, Services Tech)
     ├── notification-service.js                  # Moteur d'e-mails transactionnels (via Edge Function send-email)
     ├── app-core.js                              # Auth Portail + Agent Tech, bouton PWA, navigation mobile & desktop
     ├── app-cdg.js                               # Cockpit Contrôle de Gestion 360°, registre filtrable, annuaire & habilitations
     ├── app-pole.js                              # Instruction par Pôle (Sport, Culture, Tourisme, Enfance, Éco), commission, FAQ
+    ├── app-pole-config.js                       # Configurateur de critères, barèmes & dispositifs/volets des Pôles Métiers
     ├── app-regie.js                             # Calendrier minibus, locaux, états des lieux
     ├── app-technique.js                         # Saisie mobile terrain, agenda partagé bidirectionnel, journal CSV & admin tech
     ├── app-sync.js                              # UI Dossier Automatique (Desktop pywebview & Web File System Access)
-    ├── app-asso.js                              # Extranet association : identité, multi-signataires, demande & budget (<23k/PCG/nature)
+    ├── app-asso.js                              # Extranet association : identité juridique, multi-signataires & validation visuelle
+    ├── app-asso-demande.js                      # Extranet association : formulaire de demande, budgets (<23k/PCG/nature) & brouillons
     ├── app-asso-suivi.js                        # Suivi association : minibus, état des lieux, conventions actives & compléments
     ├── app-enfance-bridge.js                    # Pont postMessage & iframe vers modules/enfance/ (Asso, CdG, Pôle Enfance, Élus)
     ├── app-elu.js                               # Synthèse multi-pôles 100 % lecture seule pour Élus & Commission
@@ -92,12 +98,12 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Inscription Association (SIRET unique & Lecture seule)** | `app-core.js` | `handleStartNewAssociationSignup`, `triggerSignupApiGouvLookup`, `handleSignupSubmit` |
 | **Réinitialisation Mot de Passe (Lien Supabase Auth)** | `app-core.js` & `store.js` | `openForgotPasswordModal`, `openSetNewPasswordModal`, `store.requestPasswordReset`, `store.updateLoggedUserPassword` |
 | **Multi-Signataires Habilités (Persistance & Sélection)** | `app-asso.js` & `store.js` | `openAddSignataireModal`, `handleSaveSignataire`, `deleteSignataire`, `setDefaultSignataire`, `store.getSignatairesHabilites`, `store.saveSignatairesHabilites` |
-| **Budget Simplifié (< 23 k€) à Charge Unique** | `app-asso.js` | `renderAssoDemandeForm` (`simp-total-charges`), `recalcLiveFormRatios` |
-| **Budget PCG Asso ($\ge$ 23 k€) & Solde en Direct** | `app-asso.js` | `computePcgEquilibre`, `box-pcg-equilibre-budget`, `recalcLiveFormRatios` |
-| **Concours en Nature Exclusif & Dispense Budgétaire** | `app-asso.js` | `nat-cat-choice` (radio buttons), `budget-mode-nature`, `goToDemandeStep` |
+| **Budget Simplifié (< 23 k€) à Charge Unique** | `app-asso-demande.js` | `renderAssoDemandeForm` (`simp-total-charges`), `recalcLiveFormRatios` |
+| **Budget PCG Asso ($\ge$ 23 k€) & Solde en Direct** | `app-asso-demande.js` | `computePcgEquilibre`, `box-pcg-equilibre-budget`, `recalcLiveFormRatios` |
+| **Concours en Nature Exclusif & Dispense Budgétaire** | `app-asso-demande.js` | `nat-cat-choice` (radio buttons), `budget-mode-nature`, `goToDemandeStep` |
 | **Conditionnement & Invisibilité de l'Accès Minibus** | `app-core.js` | `getTabsForCurrentRole` (`hasSignedMb`), `switchTab('asso_minibus')` |
-| **Sauvegarde Brouillon & Transmission Définitive** | `app-asso.js` & `store.js` | `handleSaveDraftDemande`, `resumeDraftDemande`, `handleSubmitGrantApplication`, `store.submitGrantApplication` |
-| **Suivi Scindé des Conventions Actives (2/2) & Dossiers** | `app-asso.js` | `renderAssoConventions` (sections distinctes conventions exécutoires vs instruction) |
+| **Sauvegarde Brouillon & Transmission Définitive** | `app-asso-demande.js` & `store.js` | `handleSaveDraftDemande`, `resumeDraftDemande`, `handleSubmitGrantApplication`, `store.submitGrantApplication` |
+| **Suivi Scindé des Conventions Actives (2/2) & Dossiers** | `app-asso-suivi.js` | `renderAssoConventions` (sections distinctes conventions exécutoires vs instruction) |
 | **Règle du seuil cumulé annuel de 23 000 €** | `store.js` | `getCumulAnnuelStructure`, `isDossierSoumisCdg` |
 | **Instruction 360°, Double Note & Avancement Signatures** | `modals-dossier.js` | `openDossierModal`, `openWorkflowStepTransitionModal`, `executeWorkflowStepTransition` |
 | **Badges de Suivi Juridique (0/2, 1/2, 2/2)** | `modals-annuaire.js` & `app-cdg.js` | `getWorkflowBadge`, `renderCdgRegistre` |
@@ -109,23 +115,23 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Cockpit CDG Habilitations Express (Minibus, Tarifs, Visas)** | `app-cdg.js` & `store.js` | `renderCdgRolesAdmin`, `handleSaveUserProfile`, `store.updateProfileRole` |
 | **Suppressions définitives en cascade (BDD + LocalStorage)** | `store.js` | `deleteDossierAndRelatedData`, `deleteConvention`, `deleteStructureAndRelatedData` |
 | **Paramètres généraux, Rôles, 12 Articles, Modèles Avenant** | `config.js` | `window.CCMVR.CONFIG` |
-| **Grilles d'Évaluation & Bouton Nouveau Dispositif** | `app-pole.js` | `renderPoleCriteresConfig`, `openEditCritereModal`, `handleSaveCritere` |
+| **Grilles d'Évaluation & Bouton Nouveau Dispositif** | `app-pole-config.js` | `renderPoleCriteresConfig`, `openEditCritereModal`, `handleSaveCritere`, `openEditCategoryModal` |
 | **Moteur d'Évaluation Dynamique des Grilles** | `finance-engine.js` | `evaluateGrilleSport`, `evaluatePoleDossier` |
-| **Expédition E-mail Transactionnel Certifié (DKIM/DMARC)** | `notification-service.js` & `send-email-brevo/index.ts` | `sendAccountVerificationOtp`, `sendEmail` |
+| **Expédition E-mail Transactionnel Certifié (DKIM/DMARC)** | `notification-service.js` & `send-email/index.ts` | `sendAccountVerificationOtp`, `sendEmail` |
 | **Checklist & Pièces Officielles (« Dites-le-nous une fois »)** | `modals-annuaire.js` & `finance-engine.js` | `openLeCompteAssoChecklistModal`, `getLeCompteAssoChecklist`, `openDocumentPreviewModal` (`_resolveDocSignedUrl`) |
-| **Feedback Visuel Formulaires (Vert/Jaune/Rouge)** | `app-asso.js` & `app-core.js` | `applyFormVisualFeedback`, `recalcLiveFormRatios` |
+| **Feedback Visuel Formulaires (Vert/Jaune/Rouge)** | `app-asso.js`, `app-asso-demande.js` & `app-core.js` | `applyFormVisualFeedback`, `recalcLiveFormRatios` |
 | **Synchronisation Supabase des Socles & Tronc Commun** | `store.js` & `app-cdg.js` | `saveSocleCommunArticles`, `resetSocleCommunArticles`, `conventions_socles` |
 | **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
-| **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso.js` & `store.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
-| **Durcissement Sécurité RLS & Agents Tech (Edge Function)** | `supabase_production_hardening.sql`, `manage-tech-agent/index.ts`, `store.js` | `v_dossiers_association`, `ccmvr_guard_dossier_association_write`, `saveAgentTechnique`, `resetAgentTechniqueCode` |
-| **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store.js`, `app-core.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `loginTechAgent` |
-| **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
-| **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique.js`, `store.js` | `renderTechAdministration`, `saveAgentTechnique`, `saveEquipementSite`, `updateTarifHoraireTechnique` |
+| **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso-suivi.js` & `store-tech.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
+| **Durcissement Sécurité RLS & Agents Tech (Edge Function)** | `sql/02_production_hardening.sql`, `sql/05_hardening_v6_0_2.sql`, `manage-tech-agent/index.ts`, `store-tech.js` | `v_dossiers_association`, `ccmvr_otps`, `saveAgentTechnique`, `resetAgentTechniqueCode` |
+| **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store-tech.js`, `app-core.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `loginTechAgent` |
+| **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store-tech.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
+| **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique.js`, `store-tech.js` | `renderTechAdministration`, `saveAgentTechnique`, `saveEquipementSite`, `updateTarifHoraireTechnique` |
 | **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows** | `app-sync.js`, `desktop/sync_engine.py`, `desktop/ccmvr_desktop.py` | `renderCdgSyncDossier`, `runWebDirectorySync`, `sync_folder`, `DistributedFolderLock` |
 | **Module Enfance-Jeunesse 2027 (Multi-services, Bilan, Barèmes 2027)** | `app-enfance-bridge.js` & `modules/enfance/` | `renderAssoEnfance2027`, `renderEnfanceCampagneBackoffice`, `openEnfanceAnalyseForSiren`, `simulateDossier2027` |
 | **Suivi Association (Minibus, Conventions, Compléments Incomplet)** | `app-asso-suivi.js` | `renderAssoMinibusAndNature`, `renderAssoConventions`, `openCompleteIncompleteDossier`, `submitIncompleteComplements` |
 | **Vue Élus & Commission (Lecture Seule & Synthèse Graphique SVG)** | `app-elu.js` & `modules/enfance/js/admin/commission-view.js` | `renderEluSyntheseGlobale`, `renderCommissionSummaryView`, `ccmvr_is_elu` |
-| **Pont Atomique Enfance → Portail & Verrou Anti-Écrasement** | `supabase_migration_unification_enfance_2027.sql` & `modules/enfance/js/state.js` | `demandesub2027_sync_to_portail_dossier`, `demandesub2027_save_my_dossier_auth` (`CONFLICT_UPDATED_AT`), `demandesub2027_apply_proposition_to_portail` |
+| **Pont Atomique Enfance → Portail & Verrou Anti-Écrasement** | `sql/03_unification_enfance_2027.sql` & `modules/enfance/js/state.js` | `demandesub2027_sync_to_portail_dossier`, `demandesub2027_save_my_dossier_auth` (`CONFLICT_UPDATED_AT`), `demandesub2027_apply_proposition_to_portail` |
 
 ### 2.2 Contraintes Strictes de la Base PostgreSQL Supabase
 
@@ -245,10 +251,11 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - Script `Archivage_Subventions_Serveur.ps1` téléchargeant effectivement les PDF signés sur disque et gérant la purge distante sécurisée.
 17. **Durcissement Sécurité Production Publique (v5.0) :**
     - Suppression des caches de démo, mots de passe codés en dur et du module provisoire ; Auth Supabase intégrale (`resetPasswordForEmail`, double Admin `controle@ccmvr.fr` & `admin@ccmvr.fr`), Edge Function `manage-tech-agent`, RLS strict + vue `v_dossiers_association`, bucket Storage privé avec relais & purge SHA-256 Desktop, modale Mentions légales/RGPD (`contact@marchesduvelayrochebaron.fr`) et dossier de passation Word (`DOSSIER_PASSATION_ET_EXPLOITATION_PORTAIL_CCMVR.docx`).
-18. **Unification Enfance-Jeunesse 2027, Rôle Élus & Allègement Modulaire (v6.0) :**
+18. **Unification Enfance-Jeunesse 2027, Rôle Élus, Durcissement v6.0.2 & Découpage Modulaire v6.0.3 :**
     - Intégration des 8 tables `demandesub2027_*` et du bucket `demandesub2027_docs` dans le Supabase du Portail (`fnudhgwtgqznstnmzdfp`) avec liaison directe `structure_id` et `portail_dossier_id`.
     - Embarquement transparent de `modules/enfance/` par iframe + `postMessage` (`CCMVR_ENFANCE_READY` / `CCMVR_INIT_CONTEXT` / `CCMVR_ENFANCE_SUBMITTED` / `CCMVR_ENFANCE_PROPOSITION_APPLIED`) sans alourdir `app-asso.js`.
     - Verrou optimiste anti-écrasement (`updated_at` avec tolérance 2 s) pour les structures multi-interlocuteurs partageant un même SIREN.
     - Pont atomique `demandesub2027_sync_to_portail_dossier()` créant/mettant à jour `dossiers_subventions` et `budgets_exercices` dès la soumission, et report en 1 clic des montants simulés vers `montant_propose_pole`.
-    - Compte `elus@ccmvr.fr` (`role = 'elu'`) en lecture seule stricte (synthèse tous pôles + vue Commission Enfance 2027 avec comparatif SVG).
+    - Compte `elus@ccmvr.fr` (`role = 'elu'`) en lecture seule stricte via vues filtrées `v_demandesub2027_*_elu` (sans jeton ni secret).
     - Import unifié 2026 + pré-création des comptes Associations et Élus via `scripts/import_unifie_enfance_2027.py`.
+    - Durcissement sécurité v6.0.2–v6.0.3 : OTP serveur HMAC/SHA-256 (`ccmvr_otps`), justificatifs migrés en table `justificatifs_dossiers` & Storage privé, triggers RBAC stricts (`sql/05_hardening_v6_0_2.sql`), regroupement SQL dans `sql/`, et scission de `store.js`, `app-asso.js` et `app-pole.js` en sous-modules ciblés (`store-tech.js`, `app-asso-demande.js`, `app-pole-config.js`).

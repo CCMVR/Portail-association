@@ -94,7 +94,12 @@ export function updateFieldCompletionStyle(el, root = document) {
 
   if (el.type === 'checkbox' || el.type === 'file') return;
 
-  const isFilled = String(el.value ?? '').trim() !== '';
+  const rawStr = String(el.value ?? '').trim();
+  let isFilled = rawStr !== '';
+  if (isFilled && (el.classList.contains('num') || el.type === 'number')) {
+    const cleanedNum = rawStr.replace(/\u202f|\u00a0|\s/g, '').replace('€', '').replace(',', '.');
+    isFilled = cleanedNum !== '' && Number.isFinite(Number(cleanedNum));
+  }
   const td = el.closest('td');
   if (td && td.classList.contains('cell-green') && !td.classList.contains('cell-gray') && !td.classList.contains('is-editable-histo')) {
     td.classList.toggle('cell-filled', isFilled);

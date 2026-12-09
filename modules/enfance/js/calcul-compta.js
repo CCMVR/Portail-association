@@ -118,15 +118,17 @@ export function computeRecettesSummary(row = {}, heuresBenevolat = null, isServi
 
   if (!isService) {
     const t70 = parseNum(row.total_70_73);
+    const hasDet70 = [fam, ps, ctg, cotis].some((v) => v !== null);
     const det70 = (fam || 0) + (ps || 0) + (ctg || 0) + (cotis || 0);
-    total70_73 = t70;
+    total70_73 = t70 !== null ? t70 : (hasDet70 ? Math.round(det70 * 100) / 100 : null);
     if (t70 !== null) {
       autres70_73 = Math.round((t70 - det70) * 100) / 100;
     }
 
     const t74 = parseNum(row.total_74);
+    const hasDet74 = [ccmvr, ajc].some((v) => v !== null);
     const det74 = (ccmvr || 0) + (ajc || 0);
-    total74 = t74;
+    total74 = t74 !== null ? t74 : (hasDet74 ? Math.round(det74 * 100) / 100 : null);
     if (t74 !== null) {
       autres74 = Math.round((t74 - det74) * 100) / 100;
     }
@@ -136,7 +138,7 @@ export function computeRecettesSummary(row = {}, heuresBenevolat = null, isServi
     const r78 = parseNum(row.r78_reprises);
     const r79 = parseNum(row.r79_transferts);
     const r75 = parseNum(row.r75_autres);
-    const parts = [t70, t74, r76, r77, r78, r79, r75];
+    const parts = [total70_73, total74, r76, r77, r78, r79, r75];
     if (parts.some((v) => v !== null)) {
       sousTotal1 = Math.round(parts.reduce((acc, v) => acc + (v || 0), 0) * 100) / 100;
     }
@@ -206,7 +208,7 @@ export function computeBilanSummary(row = {}) {
   const diff = (totalActif !== null && totalPassif !== null)
     ? Math.round((totalActif - totalPassif) * 100) / 100
     : null;
-  const conforme = diff !== null && totalActif > 0 && Math.abs(diff) < 10;
+  const conforme = diff !== null && totalActif > 0 && Math.abs(diff) <= 10;
 
   return {
     actCircAutres,

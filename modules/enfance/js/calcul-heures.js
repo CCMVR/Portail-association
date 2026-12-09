@@ -44,8 +44,9 @@ export function calcServiceHeuresOuverture(typeService, sousOptions = {}, detail
   const h = detailsYear.horaires || {};
 
   if (typeService === 'ados') {
-    const tot = calcAdosCreneauxTotal(detailsYear.ados_creneaux);
-    return tot > 0 ? tot : (Number(detailsYear.heures_ouverture) || 0);
+    const hasCreneaux = Array.isArray(detailsYear.ados_creneaux) && detailsYear.ados_creneaux.length > 0;
+    if (!hasCreneaux) return Number(detailsYear.heures_ouverture) || 0;
+    return calcAdosCreneauxTotal(detailsYear.ados_creneaux);
   }
 
   if (typeService === 'periscolaire_mms') {
@@ -57,15 +58,18 @@ export function calcServiceHeuresOuverture(typeService, sousOptions = {}, detail
     if (creneaux.matin) hSem += diffHours(h.matin_debut, h.matin_fin);
     if (creneaux.midi) hSem += diffHours(h.midi_debut, h.midi_fin);
     if (creneaux.soir) hSem += diffHours(h.soir_debut, h.soir_fin);
+    const hasHoraires = Object.keys(h).length > 0;
     const total = hSem * jours * semOuv;
-    return total > 0 ? Math.round(total * 100) / 100 : (Number(detailsYear.heures_ouverture) || 0);
+    if (total > 0) return Math.round(total * 100) / 100;
+    return hasHoraires ? 0 : (Number(detailsYear.heures_ouverture) || 0);
   }
 
   if (typeService === 'periscolaire_mercredi') {
     const merFerm = Number(h.semaines_fermeture ?? 0) || 0;
     const merOuv = Math.max(0, 36 - merFerm);
     const total = diffHours(h.ouverture, h.fermeture) * merOuv;
-    return total > 0 ? Math.round(total * 100) / 100 : (Number(detailsYear.heures_ouverture) || 0);
+    if (total > 0) return Math.round(total * 100) / 100;
+    return Object.keys(h).length > 0 ? 0 : (Number(detailsYear.heures_ouverture) || 0);
   }
 
   if (typeService === 'extrascolaire') {
@@ -73,13 +77,15 @@ export function calcServiceHeuresOuverture(typeService, sousOptions = {}, detail
     const semFerm = Number(h.semaines_fermeture ?? 3) || 0; // 16 sem vacances - 3 fermeture = 13 sem
     const semOuv = Math.max(0, 16 - semFerm);
     const total = diffHours(h.ouverture, h.fermeture) * jours * semOuv;
-    return total > 0 ? Math.round(total * 100) / 100 : (Number(detailsYear.heures_ouverture) || 0);
+    if (total > 0) return Math.round(total * 100) / 100;
+    return Object.keys(h).length > 0 ? 0 : (Number(detailsYear.heures_ouverture) || 0);
   }
 
-  // Crèche, Autre CAF, Classique : base 52 semaines
+  // Crèche, Autre CAF, Classique : base 52 semaines (5 semaines de fermeture par défaut)
   const jours = Number(h.jours_semaine ?? 5) || 0;
-  const semFerm = Number(h.semaines_fermeture ?? 0) || 0;
+  const semFerm = Number(h.semaines_fermeture ?? 5) || 0;
   const semOuv = Math.max(0, 52 - semFerm);
   const total = diffHours(h.ouverture, h.fermeture) * jours * semOuv;
-  return total > 0 ? Math.round(total * 100) / 100 : (Number(detailsYear.heures_ouverture) || 0);
+  if (total > 0) return Math.round(total * 100) / 100;
+  return Object.keys(h).length > 0 ? 0 : (Number(detailsYear.heures_ouverture) || 0);
 }

@@ -65,36 +65,35 @@ window.CCMVR.Modules.AssoSuivi = {
         const totalNature = prestations.reduce((acc, p) => acc + p.montant_total_valorise, 0);
         const minibusType = store.state.types_prestations_nature.find(t => t.code === 'MINIBUS_KM') || store.state.types_prestations_nature[0];
 
-        // 1. Détection d'une convention MINIBUS valide et signée par les 2 parties
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
         const signedMinibusConv = conventions.find(c => {
+            const cats = c.customMeta?.nature_categories || c.dossier?.nature_categories || c.dossier?.categories_nature || [];
             const isMb = (c.normType === 'CONV_MINIBUS') ||
                 (c.type_convention || '').toUpperCase().includes('MINIBUS') ||
                 (c.intitule || '').toUpperCase().includes('MINIBUS') ||
-                (c.customMeta?.nature_categories || []).includes('MINIBUS') ||
-                (c.dossier?.categories_nature || []).includes('MINIBUS');
+                cats.includes('MINIBUS');
             const isSigned = (c.statut_signature === 'VALIDE') ||
-                (c.isSignePresidente && c.isSigneAsso) ||
-                Boolean(c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`));
+                (c.isSignePresidente && c.isSigneAsso);
             return isMb && isSigned;
         });
 
         // 2. Détection d'une convention MINIBUS en cours de signature
         const pendingMinibusConv = conventions.find(c => {
+            const cats = c.customMeta?.nature_categories || c.dossier?.nature_categories || c.dossier?.categories_nature || [];
             const isMb = (c.normType === 'CONV_MINIBUS') ||
                 (c.type_convention || '').toUpperCase().includes('MINIBUS') ||
                 (c.intitule || '').toUpperCase().includes('MINIBUS') ||
-                (c.customMeta?.nature_categories || []).includes('MINIBUS') ||
-                (c.dossier?.categories_nature || []).includes('MINIBUS');
+                cats.includes('MINIBUS');
             const isSigned = (c.statut_signature === 'VALIDE') ||
-                (c.isSignePresidente && c.isSigneAsso) ||
-                Boolean(c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`));
+                (c.isSignePresidente && c.isSigneAsso);
             return isMb && !isSigned;
         });
 
         // 3. Détection d'un dossier de subvention en nature demandant le minibus en cours d'instruction
         const pendingNatureDossier = dossiers.find(d => {
             const isNature = (d.nature_demande === 'NATURE' || d.nature_demande === 'MIXTE');
-            const hasMb = (d.categories_nature || []).includes('MINIBUS') || (d.nature_details || '').toUpperCase().includes('MINIBUS') || isNature;
+            const cats = d.nature_categories || d.categories_nature || [];
+            const hasMb = cats.includes('MINIBUS') || (d.nature_details || '').toUpperCase().includes('MINIBUS') || isNature;
             return hasMb && !['REFUSE', 'REJETE', 'ARCHIVE'].includes(d.statut_workflow);
         });
 
@@ -188,7 +187,7 @@ window.CCMVR.Modules.AssoSuivi = {
 
                     <div class="space-y-2 pt-1">
                         ${!assoSigned ? `
-                            <button onclick="CCMVR.App.openSignModal('${pendingMinibusConv.id}', 'ASSO')" class="w-full py-2.5 btn-accent text-xs font-black flex items-center justify-center gap-2 shadow-md">
+                            <button onclick="CCMVR.App.openElectronicSignatureModal('${pendingMinibusConv.id}')" class="w-full py-2.5 btn-accent text-xs font-black flex items-center justify-center gap-2 shadow-md">
                                 ✍️ Signer ma Convention en Ligne (Code OTP) →
                             </button>
                         ` : ''}
@@ -290,7 +289,7 @@ window.CCMVR.Modules.AssoSuivi = {
                             </span>
                             <span class="text-xs text-indigo-200">• Exercice ${annee}</span>
                         </div>
-                        <h1 class="text-xl font-extrabold text-white mt-1">Réservation Minibus & Aides en Nature — ${s.nom_officiel}</h1>
+                        <h1 class="text-xl font-extrabold text-white mt-1">Réservation Minibus & Aides en Nature — ${esc(s.nom_officiel)}</h1>
                         <p class="text-xs text-slate-300 mt-0.5">Accès au parc minibus et suivi de la valorisation de vos concours en nature (Art. L. 2313-1 CGCT).</p>
                     </div>
                     <button onclick="CCMVR.App.openAttestationPreviewModal('${s.id}')" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-xl text-xs font-bold flex items-center gap-2 shadow transition shrink-0">
@@ -356,12 +355,12 @@ window.CCMVR.Modules.AssoSuivi = {
         // Vérification de sécurité : existence d'une convention minibus signée des 2 parties
         const conventions = store.getEnrichedConventions().filter(c => c.structure_id === structId);
         const signedMb = conventions.some(c => {
+            const cats = c.customMeta?.nature_categories || c.dossier?.nature_categories || c.dossier?.categories_nature || [];
             const isMb = (c.normType === 'CONV_MINIBUS') ||
                 (c.type_convention || '').toUpperCase().includes('MINIBUS') ||
                 (c.intitule || '').toUpperCase().includes('MINIBUS') ||
-                (c.customMeta?.nature_categories || []).includes('MINIBUS') ||
-                (c.dossier?.categories_nature || []).includes('MINIBUS');
-            return isMb && (c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso) || Boolean(c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`)));
+                cats.includes('MINIBUS');
+            return isMb && (c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso));
         });
         if (!signedMb) {
             this.toast("Réservation impossible : aucune convention minibus validée et signée par les 2 parties.", "error");
@@ -412,7 +411,7 @@ window.CCMVR.Modules.AssoSuivi = {
             <tr class="${rowClass}">
                 <td class="py-3.5 px-4 font-mono-code text-xs font-bold text-slate-900">#${d.code_hex || 'BROUILLON'}</td>
                 <td class="py-3.5 px-4 text-xs">
-                    <div class="font-bold text-slate-900">${d.intitule_projet}</div>
+                    <div class="font-bold text-slate-900">${(window.CCMVR.escapeHtml || (x => x))(d.intitule_projet)}</div>
                     <span class="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold ${palier.color}">${palier.label}</span>
                     ${(d.description_projet || d.motivation_demande) ? `
                         <div class="mt-1 text-[11px] text-slate-600 line-clamp-2 italic" title="${(d.description_projet || d.motivation_demande).replace(/"/g, '&quot;')}">
@@ -535,7 +534,7 @@ window.CCMVR.Modules.AssoSuivi = {
                     <td class="py-3 px-4 text-center font-mono-code text-xs font-bold">${kmParcourus} ${pr.unite || 'km'}</td>
                     <td class="py-3 px-4 text-center">
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isClos ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                            ${isClos ? '✓ État des Lieux Clos' : 'â³ En cours (À compléter au retour)'}
+                            ${isClos ? '✓ État des Lieux Clos' : '⏳ En cours (À compléter au retour)'}
                         </span>
                     </td>
                     <td class="py-3 px-4 text-right">
@@ -544,7 +543,7 @@ window.CCMVR.Modules.AssoSuivi = {
                                 📋 ${isClos ? 'Consulter' : 'Valider Sortie'}
                             </button>
                             <button onclick="CCMVR.App.printEtatDesLieux('${pr.id}')" class="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs transition" title="Imprimer la Fiche Officielle">
-                                🖨️ï¸
+                                🖨️ 
                             </button>
                         </div>
                     </td>
@@ -563,7 +562,7 @@ window.CCMVR.Modules.AssoSuivi = {
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${typeConf.badgeClass}">${typeConf.shortLabel}</span>
                     </td>
                     <td class="py-3 px-4 text-xs font-semibold text-slate-900">
-                        ${c.is_avenant ? `<strong>${c.objet_avenant || 'Avenant modificateur'}</strong> (Convention mère #${c.parentConvention?.code_hex || (c.code_hex.split('-AV')[0])})` : (c.intitule || typeConf.label || 'Convention CCMVR')}
+                        ${c.is_avenant ? `<strong>${(window.CCMVR.escapeHtml || (x => x))(c.objet_avenant || 'Avenant modificateur')}</strong> (Convention mère #${(window.CCMVR.escapeHtml || (x => x))(c.parentConvention?.code_hex || (c.code_hex.split('-AV')[0]))})` : (window.CCMVR.escapeHtml || (x => x))(c.intitule || typeConf.label || 'Convention CCMVR')}
                     </td>
                     <td class="py-3 px-4 text-xs text-slate-600">${c.pole?.libelle || 'Intercommunalité'}</td>
                     <td class="py-3 px-4 text-center text-xs">
@@ -600,7 +599,7 @@ window.CCMVR.Modules.AssoSuivi = {
             <div class="space-y-6">
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
-                        <h1 class="text-xl font-bold text-slate-900">Mes Demandes de Subventions & Mes Conventions — ${s.nom_officiel || 'Mon Association'}</h1>
+                        <h1 class="text-xl font-bold text-slate-900">Mes Demandes de Subventions & Mes Conventions — ${(window.CCMVR.escapeHtml || (x => x))(s.nom_officiel || 'Mon Association')}</h1>
                         <p class="text-xs text-slate-500">Suivez l'instruction de vos dossiers par palier de contrôle et signez vos différentes conventions (Objectifs et Moyens, Minibus, Locaux, Personnel, Hors Cadre).</p>
                     </div>
                     <button onclick="CCMVR.App.switchTab('asso_demande')" class="px-4 py-2 btn-primary text-xs font-bold flex items-center gap-1.5 self-start">
@@ -632,7 +631,7 @@ window.CCMVR.Modules.AssoSuivi = {
                             <tbody>
                                 ${(() => {
                                     const enriched = store.getEnrichedConventions().filter(c => c.structure_id === s.id);
-                                    const activeConvs = enriched.filter(c => c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso) || Boolean(c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`)));
+                                    const activeConvs = enriched.filter(c => c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso));
                                     if (activeConvs.length === 0) {
                                         return `<tr><td colspan="6" class="py-8 text-center text-xs text-slate-400">Aucune convention activement signée (2/2) pour le moment. Dès signature réciproque, vos conventions apparaîtront ici.</td></tr>`;
                                     }
@@ -646,7 +645,7 @@ window.CCMVR.Modules.AssoSuivi = {
                                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${typeConf.badgeClass}">${typeConf.shortLabel}</span>
                                                 </td>
                                                 <td class="py-3.5 px-4 text-xs font-bold text-slate-900">
-                                                    ${c.is_avenant ? `<strong>${c.objet_avenant || 'Avenant modificateur'}</strong> (Mère #${c.parentConvention?.code_hex || (c.code_hex.split('-AV')[0])})` : (c.intitule || typeConf.label || 'Convention CCMVR')}
+                                                    ${c.is_avenant ? `<strong>${(window.CCMVR.escapeHtml || (x => x))(c.objet_avenant || 'Avenant modificateur')}</strong> (Mère #${(window.CCMVR.escapeHtml || (x => x))(c.parentConvention?.code_hex || (c.code_hex.split('-AV')[0]))})` : (window.CCMVR.escapeHtml || (x => x))(c.intitule || typeConf.label || 'Convention CCMVR')}
                                                     <div class="text-[10px] text-slate-500 font-normal">Effet : du ${fin.formatDate(c.date_debut)} au ${fin.formatDate(c.date_fin)}</div>
                                                 </td>
                                                 <td class="py-3.5 px-4 text-xs text-slate-600">${c.pole?.libelle || 'CCMVR'}</td>
@@ -727,7 +726,7 @@ window.CCMVR.Modules.AssoSuivi = {
                             <tbody>
                                 ${(() => {
                                     const enriched = store.getEnrichedConventions().filter(c => c.structure_id === s.id);
-                                    const pendingConvs = enriched.filter(c => !(c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso) || Boolean(c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`))));
+                                    const pendingConvs = enriched.filter(c => !(c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso)));
                                     if (pendingConvs.length === 0) {
                                         return `<tr><td colspan="6" class="py-6 text-center text-xs text-slate-400">Aucune convention en attente de signature. Toutes vos conventions sont signées ou en cours de préparation.</td></tr>`;
                                     }
@@ -742,7 +741,7 @@ window.CCMVR.Modules.AssoSuivi = {
                                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${typeConf.badgeClass}">${typeConf.shortLabel}</span>
                                                 </td>
                                                 <td class="py-3 px-4 text-xs font-semibold text-slate-900">
-                                                    ${c.is_avenant ? `<strong>${c.objet_avenant || 'Avenant modificateur'}</strong> (Convention mère #${c.parentConvention?.code_hex || (c.code_hex.split('-AV')[0])})` : (c.intitule || typeConf.label || 'Convention CCMVR')}
+                                                    ${c.is_avenant ? `<strong>${(window.CCMVR.escapeHtml || (x => x))(c.objet_avenant || 'Avenant modificateur')}</strong> (Convention mère #${(window.CCMVR.escapeHtml || (x => x))(c.parentConvention?.code_hex || (c.code_hex.split('-AV')[0]))})` : (window.CCMVR.escapeHtml || (x => x))(c.intitule || typeConf.label || 'Convention CCMVR')}
                                                 </td>
                                                 <td class="py-3 px-4 text-xs text-slate-600">${c.pole?.libelle || 'Intercommunalité'}</td>
                                                 <td class="py-3 px-4 text-center text-xs">
@@ -799,7 +798,7 @@ window.CCMVR.Modules.AssoSuivi = {
                         </div>
                         <div>
                             <h3 class="font-extrabold text-slate-900 text-base">Compléter ma demande de subvention</h3>
-                            <p class="text-xs text-slate-500">Dossier #${d.code_hex} — ${d.structure.nom_officiel || 'Association'}</p>
+                            <p class="text-xs text-slate-500">Dossier #${(window.CCMVR.escapeHtml || (x => x))(d.code_hex)} — ${(window.CCMVR.escapeHtml || (x => x))(d.structure.nom_officiel || 'Association')}</p>
                         </div>
                     </div>
                     <button onclick="CCMVR.App.closeModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-200 transition">
@@ -813,12 +812,12 @@ window.CCMVR.Modules.AssoSuivi = {
                             <i data-lucide="alert-circle" class="w-4 h-4 text-amber-700"></i>
                             <span>Demande de régularisation & compléments :</span>
                         </div>
-                        <p class="text-amber-800 leading-relaxed font-medium pl-5 whitespace-pre-wrap">${d.commentaire_association || 'Veuillez préciser vos éléments, ajuster votre demande ou transmettre des pièces complémentaires.'}</p>
+                        <p class="text-amber-800 leading-relaxed font-medium pl-5 whitespace-pre-wrap">${(window.CCMVR.escapeHtml || (x => x))(d.commentaire_association || 'Veuillez préciser vos éléments, ajuster votre demande ou transmettre des pièces complémentaires.')}</p>
                     </div>
 
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Intitulé du projet :</label>
-                        <input type="text" id="complete-dossier-intitule" value="${d.intitule_projet || ''}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none font-semibold">
+                        <input type="text" id="complete-dossier-intitule" value="${(window.CCMVR.escapeHtml || (x => x))(d.intitule_projet || '')}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none font-semibold">
                     </div>
 
                     <div>
@@ -828,7 +827,7 @@ window.CCMVR.Modules.AssoSuivi = {
 
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">📝 Motivation & Descriptif du projet (Fonctionnement / Projet / Locaux) :</label>
-                        <textarea id="complete-dossier-description" rows="4" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="Précisez les motivations de votre demande (soutien au fonctionnement, achat de matériel, locaux, etc.)...">${d.description_projet || d.motivation_demande || ''}</textarea>
+                        <textarea id="complete-dossier-description" rows="4" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="Précisez les motivations de votre demande (soutien au fonctionnement, achat de matériel, locaux, etc.)...">${(window.CCMVR.escapeHtml || (x => x))(d.description_projet || d.motivation_demande || '')}</textarea>
                     </div>
 
                     <div>
@@ -873,7 +872,7 @@ window.CCMVR.Modules.AssoSuivi = {
             return;
         }
 
-        const handleSave = async (fileDataUrl, fileName) => {
+        const handleSave = async (storagePath, fileName) => {
             let pieceInfo = fileName ? ` (Pièce jointe : ${fileName})` : '';
 
             const historyEntry = {
@@ -898,8 +897,8 @@ window.CCMVR.Modules.AssoSuivi = {
                 nouvelle_etape_historique: historyEntry
             };
 
-            if (fileDataUrl) {
-                patch.document_complementaire_url = fileDataUrl;
+            if (storagePath) {
+                patch.document_complementaire_path = storagePath;
                 patch.document_complementaire_nom = fileName;
             }
 
@@ -915,9 +914,16 @@ window.CCMVR.Modules.AssoSuivi = {
 
         if (fileInput && fileInput.files && fileInput.files[0]) {
             const file = fileInput.files[0];
-            const reader = new FileReader();
-            reader.onload = (e) => handleSave(e.target.result, file.name);
-            reader.readAsDataURL(file);
+            try {
+                const uploaded = await store.uploadJustificatifFile(file, {
+                    dossierId: d.id,
+                    structureId: d.structure_id,
+                    voletId: 'complement_instruction'
+                });
+                await handleSave(uploaded.storage_path || null, uploaded.nom_fichier || file.name);
+            } catch (err) {
+                this.toast('Erreur téléversement pièce complémentaire : ' + (err.message || err), 'error');
+            }
         } else {
             await handleSave(null, null);
         }

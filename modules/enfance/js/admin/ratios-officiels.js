@@ -1,4 +1,4 @@
-import { computeChargesSummary, computeRecettesSummary, parseNum } from '../calcul-compta.js';
+import { computeBilanSummary, computeChargesSummary, computeRecettesSummary, parseNum } from '../calcul-compta.js';
 
 /**
  * Formule officielle de trésorerie en nombre de jours de charges décaissables :
@@ -20,8 +20,14 @@ export function computeJoursTresorerie(bilanRow = {}, chargesRow = {}) {
 export function computeRatiosForYear(year, dossierBundle) {
   const chargesRow = (dossierBundle.charges || []).find((c) => !c.service_id && Number(c.annee) === year) || {};
   const recettesRow = (dossierBundle.recettes || []).find((r) => !r.service_id && Number(r.annee) === year) || {};
-  // Pour BP 2027, on peut rapprocher avec le dernier bilan clos disponible (2026) à titre indicatif pour la trésorerie
-  const bilanRow = (dossierBundle.bilans || []).find((b) => Number(b.annee) === year) || {};
+  // Pour BP 2027, on rapproche avec le dernier bilan clos disponible (2026, sinon 2025) à titre indicatif pour la trésorerie
+  const bilans = dossierBundle.bilans || [];
+  const bilanRow = (
+    year === 2027
+      ? (bilans.find((b) => Number(b.annee) === 2026) || bilans.find((b) => Number(b.annee) === 2025))
+      : bilans.find((b) => Number(b.annee) === year)
+  ) || {};
+  const bSum = computeBilanSummary(bilanRow);
 
   const cSum = computeChargesSummary(chargesRow, false);
   const rSum = computeRecettesSummary(recettesRow, chargesRow.heures_benevolat, false);
@@ -38,7 +44,7 @@ export function computeRatiosForYear(year, dossierBundle) {
   const joursTresorerie = computeJoursTresorerie(bilanRow, chargesRow);
 
   const fp = parseNum(bilanRow.fonds_propres_total);
-  const passif = parseNum(bilanRow.total_passif);
+  const passif = bSum.totalPassif;
   const immo = parseNum(bilanRow.actif_immobilise);
   const fd = parseNum(bilanRow.fonds_dedies) || 0;
   const prov = parseNum(bilanRow.provisions) || 0;
@@ -53,13 +59,13 @@ export function computeRatiosForYear(year, dossierBundle) {
   const detCourt = (parseNum(bilanRow.dettes_moins_1an) || 0)
     + (parseNum(bilanRow.dettes_fournisseurs_fisc_soc) || 0)
     + (parseNum(bilanRow.produits_constates_avance) || 0);
-  const bfr = (bilanRow.total_actif != null) ? (stock + creances + cca - detCourt) : null;
+  const bfr = (bSum.totalActif != null) ? (stock + creances + cca - detCourt) : null;
 
   const indepFin = (fp !== null && passif && passif > 0) ? fp / passif : null;
   const resSurProd = (resultat !== null && totalProduits && totalProduits > 0) ? resultat / totalProduits : null;
   const ccmvr = parseNum(recettesRow.r74_ccmvr) || 0;
   const depCcmvr = (totalProduits && totalProduits > 0) ? ccmvr / totalProduits : null;
-  const tot74 = parseNum(recettesRow.total_74) || 0;
+  const tot74 = rSum.total74 || 0;
   const depSub = (totalProduits && totalProduits > 0) ? tot74 / totalProduits : null;
   const c64 = parseNum(chargesRow.c64_personnel) || 0;
   const poidsMasseSal = (totalCharges && totalCharges > 0) ? c64 / totalCharges : null;
@@ -95,15 +101,15 @@ export function computeRatiosForYear(year, dossierBundle) {
 export function computeRiskScore(ratio2026) {
   let score = 0;
   let maxScore = 0;
-  const add = (val, fn) => {
+  const add = (val, weight, fn) => {
     if (val === null || val === undefined) return;
-    maxScore += 4;
+    maxScore += weight;
     score += fn(val);
   };
-  add(ratio2026.joursTresorerie, (v) => (v < 60 ? 4 : v < 90 ? 2 : v > 250 ? 1 : 0));
-  add(ratio2026.indepFin, (v) => (v < 0.2 ? 4 : v < 0.4 ? 2 : 0));
-  add(ratio2026.resSurProd, (v) => (v < -0.05 ? 4 : v < 0 ? 2 : 0));
-  add(ratio2026.depCcmvr, (v) => (v > 0.6 ? 4 : v > 0.4 ? 2 : 0));
-  add(ratio2026.poidsMasseSal, (v) => (v > 0.85 ? 3 : v > 0.75 ? 1 : 0));
+  add(ratio2026.joursTresorerie, 4, (v) => (v < 60 ? 4 : v < 90 ? 2 : v > 250 ? 1 : 0));
+  add(ratio2026.indepFin, 4, (v) => (v < 0.2 ? 4 : v < 0.4 ? 2 : 0));
+  add(ratio2026.resSurProd, 4, (v) => (v < -0.05 ? 4 : v < 0 ? 2 : 0));
+  add(ratio2026.depCcmvr, 4, (v) => (v > 0.6 ? 4 : v > 0.4 ? 2 : 0));
+  add(ratio2026.poidsMasseSal, 3, (v) => (v > 0.85 ? 3 : v > 0.75 ? 1 : 0));
   return { score, maxScore };
 }

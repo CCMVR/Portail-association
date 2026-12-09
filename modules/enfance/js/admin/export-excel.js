@@ -261,9 +261,11 @@ export async function exportAssociationExcel(bundle, territorialHandicap) {
   buildRecRow('74', "Subventions d'exploitation — TOTAL", (r) => parseNum(r.total_74), FILLS.blueDark, true);
   buildRecRow('74', 'Subvention CCMVR', (r) => parseNum(r.r74_ccmvr), FILLS.green);
   buildRecRow('74', 'Subvention AJC', (r) => parseNum(r.r74_ajc), FILLS.green);
-  buildRecRow('76-79', 'Produits financiers / excep. / reprises / autres', (r, _c, isS) => (
-    isS ? parseNum(r.autres_recettes_service) : ((parseNum(r.r76_financiers) || 0) + (parseNum(r.r77_exceptionnels) || 0) + (parseNum(r.r78_reprises) || 0) + (parseNum(r.r79_transferts) || 0) + (parseNum(r.r75_autres) || 0))
-  ), FILLS.blueLight);
+  buildRecRow('76-79', 'Produits financiers / excep. / reprises / autres', (r, _c, isS) => {
+    if (isS) return parseNum(r.autres_recettes_service);
+    const vals = [r.r76_financiers, r.r77_exceptionnels, r.r78_reprises, r.r79_transferts, r.r75_autres].map(parseNum);
+    return vals.some((v) => v !== null) ? vals.reduce((acc, v) => acc + (v || 0), 0) : null;
+  }, FILLS.blueLight);
   buildRecRow('ST(1)', 'SOUS-TOTAL DES RECETTES (1)', (r, c, isS) => computeRecettesSummary(r, c.heures_benevolat, isS).sousTotal1, FILLS.blueDark, true);
   buildRecRow('RES', 'RÉSULTAT (Recettes (1) − Charges (1))', (r, c, isS) => {
     const rs = computeRecettesSummary(r, c.heures_benevolat, isS).sousTotal1;
@@ -423,7 +425,13 @@ export async function exportConsolidatedExcel(allBundles, territorialHandicap) {
 export function exportPublipostageCsv(allBundles, baseUrl) {
   const cleanBase = baseUrl.split('?')[0].split('#')[0];
   const header = ['Nom', 'Commune', 'SIREN', 'Email', 'Statut', 'Code_Acces', 'Lien_Direct', 'Services'];
-  const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const escCsv = (v) => {
+    let str = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = "'" + str;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  };
 
   const lines = [header.join(';')];
   for (const b of allBundles) {

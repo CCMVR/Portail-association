@@ -66,6 +66,12 @@ export function validateDossier(stateOrData) {
     }
     const d26 = s.details_2026 || {};
     const d27 = s.details_2027 || {};
+    if (s.type_service === 'periscolaire_mms') {
+      const slots = s.sous_options?.creneaux_mms || {};
+      if (!slots.matin && !slots.midi && !slots.soir) {
+        blocking.push({ tab: 'services', message: `Service « ${s.libelle} » : cochez au moins un créneau (Matin, Midi ou Soir) dans l'onglet Services.` });
+      }
+    }
     if (['creche', 'periscolaire_mms', 'periscolaire_mercredi', 'extrascolaire', 'ados'].includes(s.type_service)) {
       if (parseNum(d27.jauge_places) === null && parseNum(d26.jauge_places) === null) {
         const capLabel = s.type_service === 'creche'
@@ -199,9 +205,18 @@ export function validateDossier(stateOrData) {
 
   // 7. Déclaration & RIB
   const decl = dos.declaration || {};
+  const mandatoryOuiKeys = new Set(['q1', 'q2', 'q3', 'q5', 'q7']);
   for (const item of DECLARATION_ITEMS) {
-    if (!decl[item.key]) {
+    const val = decl[item.key];
+    if (!val || (val !== 'oui' && val !== 'non')) {
       blocking.push({ tab: 'declaration', message: 'Onglet Déclaration : toutes les lignes d’engagement doivent être cochées (Oui / Non).' });
+      break;
+    }
+    if (mandatoryOuiKeys.has(item.key) && val !== 'oui') {
+      blocking.push({
+        tab: 'declaration',
+        message: 'Onglet Déclaration : les engagements réglementaires obligatoires (obligations sociales/fiscales, Contrat d’Engagement Républicain et exactitude des informations) doivent être validés par « Oui ».',
+      });
       break;
     }
   }

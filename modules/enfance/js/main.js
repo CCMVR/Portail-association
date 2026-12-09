@@ -57,6 +57,9 @@ const initialMode = urlParams.get('mode') || '';
 const initialStructureId = urlParams.get('structure_id') || null;
 const initialFocusSiren = urlParams.get('siren') || null;
 let embeddedInitialized = false;
+let embeddedBootInProgress = false;
+let embeddedContextReceived = false;
+let embeddedBootPromise = null;
 
 function configureEmbeddedChrome() {
   if (!isEmbedded) return;
@@ -227,36 +230,64 @@ function openAdminView(options = {}) {
 }
 
 async function bootEmbeddedPortalMode(ctx = null) {
-  if (ctx) {
-    await setPortalSessionContext(ctx);
+  if (embeddedBootPromise) {
+    await embeddedBootPromise;
+    if (!ctx) return embeddedInitialized;
   }
-  const profile = await getPortalUserProfile();
-  if (!profile) {
-    return false;
-  }
-
-  embeddedInitialized = true;
-  const effectiveMode = ctx?.mode || initialMode || (profile.effectiveRole === 'association' ? 'asso' : profile.effectiveRole);
-  const targetRole = ctx?.role || profile.effectiveRole;
-  const targetStructureId = ctx?.structure_id || initialStructureId || profile.effectiveStructureId;
-  const targetFocusSiren = ctx?.focus_siren || initialFocusSiren || null;
-
-  if (effectiveMode === 'asso' || targetRole === 'association') {
-    try {
-      await loadByPortalAuth(targetStructureId);
-    } catch (err) {
-      viewAsso.classList.remove('hidden');
-      viewAsso.innerHTML = `<div class="card"><div class="banner banner-danger">${esc(err.message)}</div></div>`;
-    }
+  if (!ctx && embeddedInitialized) {
     return true;
   }
+  embeddedBootInProgress = true;
+  embeddedBootPromise = (async () => {
+    if (ctx) {
+      await setPortalSessionContext(ctx);
+    }
+    const profile = await getPortalUserProfile();
+    if (!profile) {
+      return false;
+    }
 
-  openAdminView({
-    role: targetRole === 'elu' || effectiveMode === 'elu' ? 'elu' : (targetRole === 'pole_metier' || effectiveMode === 'pole' ? 'pole_metier' : 'admin'),
-    embedded: true,
-    focusSiren: targetFocusSiren,
-  });
-  return true;
+    const effectiveMode = ctx?.mode || initialMode || (profile.effectiveRole === 'association' ? 'asso' : profile.effectiveRole);
+    const targetRole = ctx?.role || profile.effectiveRole;
+    const targetStructureId = ctx?.structure_id || initialStructureId || profile.effectiveStructureId;
+    const targetFocusSiren = ctx?.focus_siren || initialFocusSiren || null;
+
+    if (effectiveMode === 'asso' || targetRole === 'association') {
+      embeddedInitialized = true;
+      try {
+        await loadByPortalAuth(targetStructureId);
+      } catch (err) {
+        showView('association');
+        const onlineWrap = document.getElementById('asso-online-wrapper');
+        const cerfaWrap = document.getElementById('asso-cerfa-wrapper');
+        if (onlineWrap) onlineWrap.classList.add('hidden');
+        if (cerfaWrap) {
+          cerfaWrap.classList.remove('hidden');
+          cerfaWrap.innerHTML = `<div class="card"><div class="banner banner-danger">${esc(err.message)}</div></div>`;
+        }
+      }
+      return true;
+    }
+
+    if (targetRole === 'admin' || targetRole === 'elu' || (targetRole === 'pole_metier' && profile.effectivePoleCode === 'ENFANCE')) {
+      embeddedInitialized = true;
+      openAdminView({
+        role: targetRole === 'elu' || effectiveMode === 'elu' ? 'elu' : (targetRole === 'pole_metier' || effectiveMode === 'pole' ? 'pole_metier' : 'admin'),
+        embedded: isEmbedded || window.self !== window.top,
+        focusSiren: targetFocusSiren,
+      });
+      return true;
+    }
+
+    return false;
+  })();
+
+  try {
+    return await embeddedBootPromise;
+  } finally {
+    embeddedBootInProgress = false;
+    embeddedBootPromise = null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +303,11 @@ document.getElementById('btn-exit-dossier').onclick = goHome;
 
 viewAsso.addEventListener('input', (e) => updateFieldCompletionStyle(e.target, viewAsso));
 viewAsso.addEventListener('change', (e) => updateFieldCompletionStyle(e.target, viewAsso));
-const completionObserver = new MutationObserver(() => applyCompletionStyling(viewAsso));
+let completionTimer = null;
+const completionObserver = new MutationObserver(() => {
+  if (completionTimer) clearTimeout(completionTimer);
+  completionTimer = setTimeout(() => applyCompletionStyling(viewAsso), 80);
+});
 completionObserver.observe(viewAsso, { childList: true, subtree: true });
 
 document.getElementById('btn-manual-save').onclick = async () => {
@@ -351,8 +386,12 @@ document.getElementById('form-register-new').onsubmit = async (e) => {
       `,
     });
     document.getElementById('btn-copy-new-link').onclick = async () => {
-      await navigator.clipboard.writeText(directUrl);
-      showToast('Lien copié !', 'ok');
+      try {
+        await navigator.clipboard.writeText(directUrl);
+        showToast('Lien copié !', 'ok');
+      } catch {
+        showToast('Impossible de copier automatiquement. Sélectionnez le lien ci-dessus.', 'err');
+      }
     };
     document.getElementById('btn-enter-new-dossier').onclick = async () => {
       closeModal();
@@ -368,10 +407,12 @@ document.getElementById('form-register-new').onsubmit = async (e) => {
 // Écoute du contexte parent en mode embarqué iframe (Portail Unifié)
 if (isEmbedded) {
   window.addEventListener('message', async (event) => {
-    if (event.origin !== window.location.origin) return;
+    if (window.location.origin === 'null' || event.origin !== window.location.origin) return;
+    if (event.source !== window.parent) return;
     const msg = event.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'CCMVR_INIT_CONTEXT') {
+      embeddedContextReceived = true;
       await bootEmbeddedPortalMode(msg);
     }
   });
@@ -388,13 +429,13 @@ if (isEmbedded) {
     }
     // Fallback si déjà connecté dans la même origine sans attendre le postMessage
     setTimeout(async () => {
-      if (!embeddedInitialized) {
+      if (!embeddedInitialized && !embeddedBootInProgress && !embeddedContextReceived) {
         const ok = await bootEmbeddedPortalMode(null);
         if (!ok) {
           showView('landing');
         }
       }
-    }, 350);
+    }, 1500);
     return;
   }
 

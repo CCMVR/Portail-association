@@ -632,7 +632,7 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                             <span class="font-mono-code text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">SIREN : ${apiInfo.siren} • RNA : ${apiInfo.rna || '—'}</span>
                             <span class="text-xs text-slate-500 font-mono-code">APE : ${apiInfo.code_ape}</span>
                         </div>
-                        <h2 class="text-xl font-black text-slate-900 mt-2">${s.nom_officiel}</h2>
+                        <h2 class="text-xl font-black text-slate-900 mt-2">${(window.CCMVR.escapeHtml || (x => x))(s.nom_officiel)}</h2>
                         <div class="text-xs text-slate-600 mt-0.5">
                             Source : <strong>${apiInfo.source_api}</strong> • Régime : <strong>${apiInfo.regime}</strong> (${apiInfo.forme_juridique})
                             ${apiInfo.synced_at ? `<span class="text-slate-400 ml-2">• Synchronisé le ${apiInfo.synced_at.slice(0, 10)}</span>` : ''}
@@ -888,7 +888,7 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
                             🟢 À jour (${d.validite})
                         </span>
-                        <div class="text-[9px] text-emerald-700 font-bold leading-tight">${d.isOverridden ? 'Certifié inchangé' : (d.statusReason || 'Conforme')}</div>
+                        <div class="text-[9px] text-emerald-700 font-bold leading-tight">${d.isValidatedUnchanged ? 'Certifié inchangé' : (window.CCMVR.escapeHtml || (x => x))(d.statusReason || 'Conforme')}</div>
                     </div>
                 `;
                 actionsHtml = `
@@ -911,17 +911,18 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                 `;
             }
 
+            const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
             return `
             <tr class="${rowClass}">
                 <td class="py-2 px-3 font-bold text-slate-900">
                     <div class="flex items-center gap-1.5">
-                        <span>${d.nom}</span>
+                        <span>${esc(d.nom)}</span>
                         ${d.isMandatoryAnnual ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-blue-100 text-blue-800 shrink-0" title="Pièce annuelle obligatoire">Annuel</span>' : ''}
                     </div>
                 </td>
-                <td class="py-2 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.origine === 'RNA' ? 'bg-indigo-100 text-indigo-800' : (d.origine === 'INSEE' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700')}">${d.origine}</span></td>
-                <td class="py-2 px-3 font-mono-code text-[11px] ${d.nomFichier === 'Non défini' ? 'text-rose-600 font-bold italic' : 'text-slate-700'}">${d.nomFichier}</td>
-                <td class="py-2 px-3 text-slate-500 whitespace-nowrap">${d.dateCharge}</td>
+                <td class="py-2 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.origine === 'RNA' ? 'bg-indigo-100 text-indigo-800' : (d.origine === 'INSEE' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700')}">${esc(d.origine)}</span></td>
+                <td class="py-2 px-3 font-mono-code text-[11px] ${d.nomFichier === 'Non défini' || d.nomFichier === 'Non déposé' ? 'text-rose-600 font-bold italic' : 'text-slate-700'}">${esc(d.nomFichier)}</td>
+                <td class="py-2 px-3 text-slate-500 whitespace-nowrap">${esc(d.dateCharge || '—')}</td>
                 <td class="py-2 px-3">${validiteHtml}</td>
                 <td class="py-2 px-3 text-right whitespace-nowrap">${actionsHtml}</td>
             </tr>
@@ -936,7 +937,7 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                         <div class="flex items-center gap-2">
                             <span class="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-extrabold uppercase">DJEPVA • Gouv.fr</span>
                             <span class="text-xs text-slate-500 font-mono-code font-bold">SIREN : ${(s.siret || '').replace(/\s+/g, '').slice(0, 9)}</span>
-                            <span class="text-xs text-slate-700 font-bold">• ${s.nom_officiel || 'Association'}</span>
+                            <span class="text-xs text-slate-700 font-bold">• ${(window.CCMVR.escapeHtml || (x => x))(s.nom_officiel || 'Association')}</span>
                         </div>
                         <h2 class="text-base font-extrabold text-slate-900 mt-1">Conformité des Pièces — Le Compte Asso & RNA</h2>
                         <p class="text-xs text-slate-500">Vue d'ensemble de la régularité juridique et financière (Loi 2000-321 & CGCT)</p>

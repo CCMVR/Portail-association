@@ -148,62 +148,51 @@ window.CCMVR.FinanceEngine = {
             rna: rna || '—',
             nom: structureObj?.nom_officiel || '',
             sigle: structureObj?.nom_dusage || '',
-            regime: 'Loi 1901',
-            forme_juridique: 'Association déclarée',
-            reconnue_utilite_publique: false,
-            eligibilite_cec: true,
-            impots_commerciaux: false,
-            active: true,
-            date_creation: structureObj?.date_creation_asso || 'Inscrite au Répertoire National',
-            date_jo: 'Publiée au JOAFE',
-            objet: structureObj?.objet_social || 'Objet associatif d\'intérêt local déclaré en Préfecture (Loi 1901)',
-            domaine1: 'Vie associative locale',
-            code_ape: structureObj?.code_ape || '88.99B',
-            libelle_ape: 'Action sociale / Activités associatives',
-            tranche_effectif: 'Bénévoles / Non employeur',
-            nb_etablissements: 1,
-            etablissements: [
+            regime: structureObj?.regime || '',
+            forme_juridique: structureObj?.forme_juridique || 'Association déclarée',
+            reconnue_utilite_publique: Boolean(structureObj?.reconnue_utilite_publique),
+            eligibilite_cec: structureObj?.eligibilite_cec ?? null,
+            impots_commerciaux: Boolean(structureObj?.impots_commerciaux),
+            active: structureObj?.active !== false,
+            date_creation: structureObj?.date_creation_asso || '',
+            date_jo: structureObj?.date_jo || '',
+            objet: structureObj?.objet_social || '',
+            domaine1: structureObj?.domaine1 || '',
+            code_ape: structureObj?.code_ape || '',
+            libelle_ape: structureObj?.libelle_ape || '',
+            tranche_effectif: structureObj?.tranche_effectif || '',
+            nb_etablissements: structureObj?.nb_etablissements ?? null,
+            etablissements: rawSiret ? [
                 {
                     siret: rawSiret,
                     siege: true,
                     actif: true,
-                    commune: structureObj?.ville || 'Monistrol-sur-Loire',
-                    code_postal: structureObj?.code_postal || '43120',
+                    commune: structureObj?.ville || '',
+                    code_postal: structureObj?.code_postal || '',
                     voie: structureObj?.adresse_siege || ''
                 }
-            ],
-            documents_rna: [
-                { id: 'STATUTS', code: 'STC', libelle: `Statuts adoptés (${siren})`, date: '01/10/2024', annee: '2024', url: `internal://doc/STATUTS/${siren}` },
-                { id: 'DIRIGEANTS', code: 'LDC', libelle: `Liste des dirigeants RNA (${siren})`, date: '06/11/2025', annee: '2025', url: `internal://doc/DIRIGEANTS/${siren}` },
-                { id: 'RECEPISSE', code: 'CR', libelle: `Récépissé de déclaration préfectorale (${siren})`, date: '06/11/2025', annee: '2025', url: `internal://doc/RECEPISSE/${siren}` },
-                { id: 'PV_AG', code: 'PV', libelle: `Procès-Verbal AG ordinaire (${siren})`, date: '15/10/2025', annee: '2025', url: `internal://doc/PV_AG/${siren}` }
-            ],
-            documents_dac: [
-                { id: 'BUDGET_PREV', nom: `Budget prévisionnel conventionnel (${siren})`, date_depot: '15/01/2026', annee_validite: '2026', url: `internal://doc/BUDGET_PREV/${siren}` },
-                { id: 'CR_DERNIER', nom: `Compte de résultat exercice clos (${siren})`, date_depot: '20/02/2025', annee_validite: '2025', url: `internal://doc/CR_DERNIER/${siren}` },
-                { id: 'CR_N_MINUS_2', nom: `Compte de résultat exercice N-2 (${siren})`, date_depot: '15/02/2024', annee_validite: '2024', url: `internal://doc/CR_N_MINUS_2/${siren}` },
-                { id: 'RIB', nom: `Relevé d'identité bancaire certifié (${siren})`, date_depot: '04/02/2024', annee_validite: 'Courant', url: `internal://doc/RIB/${siren}` },
-                { id: 'RAPPORT_ACTIVITE', nom: `Rapport moral et d'activité annuel (${siren})`, date_depot: '29/09/2025', annee_validite: '2025', url: `internal://doc/RAPPORT_ACTIVITE/${siren}` }
-            ],
+            ] : [],
+            documents_rna: [],
+            documents_dac: [],
             comptes: [],
-            representants_legaux: [
+            representants_legaux: structureObj?.representant_nom ? [
                 {
                     civilite: 'M./Mme',
-                    nom: structureObj?.representant_nom || 'DUMONT',
-                    prenom: structureObj?.representant_prenom || 'Guillaume',
-                    fonction: structureObj?.representant_fonction || 'Président(e)',
-                    date_prise_fonction: '2024-01-15'
+                    nom: structureObj.representant_nom,
+                    prenom: structureObj.representant_prenom || '',
+                    fonction: structureObj.representant_fonction || 'Président(e)',
+                    date_prise_fonction: null
                 }
-            ],
+            ] : [],
             rhs: [],
-            source_api: 'API Recherche Entreprises & RNA (Gouv.fr)',
-            statuts_pdf_url: `internal://doc/STATUTS/${siren}`,
-            dirigeants_pdf_url: `internal://doc/DIRIGEANTS/${siren}`,
-            pv_pdf_url: `internal://doc/PV_AG/${siren}`,
-            recepisse_pdf_url: `internal://doc/RECEPISSE/${siren}`,
-            bilan_pdf_url: `internal://doc/CR_DERNIER/${siren}`,
-            budget_pdf_url: `internal://doc/BUDGET_PREV/${siren}`,
-            rapport_activite_pdf_url: `internal://doc/RAPPORT_ACTIVITE/${siren}`
+            source_api: 'Non synchronisé (cliquez sur Actualiser API Entreprise)',
+            statuts_pdf_url: null,
+            dirigeants_pdf_url: null,
+            pv_pdf_url: null,
+            recepisse_pdf_url: null,
+            bilan_pdf_url: null,
+            budget_pdf_url: null,
+            rapport_activite_pdf_url: null
         };
     },
 
@@ -265,15 +254,19 @@ window.CCMVR.FinanceEngine = {
         const cleanSiret = (s.siret || apiEnt.siret_siege || '').replace(/\s+/g, '');
         const cleanSiren = cleanSiret.slice(0, 9);
 
+        const hasValidSiren = /^\d{9}$/.test(cleanSiren);
+        const hasIban = Boolean(s.iban && this.validateIban(s.iban).valid);
+
         const rawDocs = [
             {
                 id: 'DIRIGEANTS',
                 nom: 'Liste des dirigeants',
                 origine: 'RNA',
-                nomFichier: docDirigeants?.libelle || docDirigeants?.nom || `Liste_dirigeants_${cleanSiren}.pdf`,
+                nomFichier: docDirigeants?.libelle || docDirigeants?.nom || 'Non déposé',
                 dateCharge: docDirigeants?.date ? this.formatDate(docDirigeants.date) : null,
-                validite: docDirigeants?.annee || '2025',
+                validite: docDirigeants?.annee || 'Non déposé',
                 url: docDirigeants?.url || null,
+                _apiPresent: Boolean(docDirigeants),
                 isMandatoryAnnual: false,
                 canConfirmUnchanged: true,
                 structure: s
@@ -282,10 +275,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'RECEPISSE',
                 nom: 'Récépissé de création ou de dernière modification',
                 origine: 'RNA',
-                nomFichier: docRecepisse?.libelle || docRecepisse?.nom || `Recepisse_declaration_${cleanSiren}.pdf`,
+                nomFichier: docRecepisse?.libelle || docRecepisse?.nom || 'Non déposé',
                 dateCharge: docRecepisse?.date ? this.formatDate(docRecepisse.date) : null,
-                validite: docRecepisse?.annee || '2025',
+                validite: docRecepisse?.annee || 'Non déposé',
                 url: docRecepisse?.url || null,
+                _apiPresent: Boolean(docRecepisse),
                 isMandatoryAnnual: false,
                 canConfirmUnchanged: true,
                 structure: s
@@ -294,10 +288,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'STATUTS',
                 nom: 'Statuts de l\'association',
                 origine: 'RNA',
-                nomFichier: docStatuts?.nom || docStatuts?.libelle || `Statuts_adoptes_${cleanSiren}.pdf`,
+                nomFichier: docStatuts?.nom || docStatuts?.libelle || 'Non déposé',
                 dateCharge: docStatuts?.date || docStatuts?.date_depot ? this.formatDate(docStatuts.date || docStatuts.date_depot) : null,
-                validite: docStatuts?.annee || docStatuts?.annee_validite || '2024',
+                validite: docStatuts?.annee || docStatuts?.annee_validite || 'Non déposé',
                 url: docStatuts?.url || null,
+                _apiPresent: Boolean(docStatuts),
                 isMandatoryAnnual: false,
                 canConfirmUnchanged: true,
                 structure: s
@@ -306,10 +301,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'SIRENE',
                 nom: 'Avis de situation Sirene',
                 origine: 'INSEE',
-                nomFichier: `Avis_Sirene_${cleanSiren}.pdf`,
-                dateCharge: '15/01/2026 09:12',
-                validite: '2026',
+                nomFichier: hasValidSiren ? `Avis_Sirene_${cleanSiren}.pdf` : 'SIREN manquant',
+                dateCharge: hasValidSiren ? (apiEnt.date_creation ? this.formatDate(apiEnt.date_creation) : 'Vérifié INSEE') : null,
+                validite: hasValidSiren ? String(activeYear) : 'Non déposé',
                 url: null,
+                _apiPresent: hasValidSiren,
                 isMandatoryAnnual: false,
                 canConfirmUnchanged: true,
                 structure: s
@@ -318,10 +314,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'BUDGET_PREV',
                 nom: 'Budget prévisionnel annuel',
                 origine: 'association',
-                nomFichier: docBudget?.nom || `Budget_previsionnel_${activeYear}.pdf`,
+                nomFichier: docBudget?.nom || 'Non déposé',
                 dateCharge: docBudget?.date_depot ? this.formatDate(docBudget.date_depot) : null,
-                validite: docBudget?.annee_validite || String(activeYear),
+                validite: docBudget?.annee_validite || 'Non déposé',
                 url: docBudget?.url || null,
+                _apiPresent: Boolean(docBudget),
                 isMandatoryAnnual: true,
                 canConfirmUnchanged: false,
                 structure: s
@@ -330,10 +327,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'CR_N_MINUS_2',
                 nom: "Compte de résultat de l'avant-dernier exercice clos",
                 origine: 'association',
-                nomFichier: docCrNMinus2?.nom || `Compte_resultat_${activeYear - 2}.pdf`,
-                dateCharge: docCrNMinus2?.date_depot ? this.formatDate(docCrNMinus2.date_depot) : '15/02/2024 11:20',
-                validite: docCrNMinus2?.annee_validite || String(activeYear - 2),
+                nomFichier: docCrNMinus2?.nom || 'Non déposé',
+                dateCharge: docCrNMinus2?.date_depot ? this.formatDate(docCrNMinus2.date_depot) : null,
+                validite: docCrNMinus2?.annee_validite || 'Non déposé',
                 url: docCrNMinus2?.url || null,
+                _apiPresent: Boolean(docCrNMinus2),
                 isMandatoryAnnual: false,
                 canConfirmUnchanged: true,
                 structure: s
@@ -342,10 +340,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'CR_DERNIER',
                 nom: 'Compte de résultat du dernier exercice clos',
                 origine: 'association',
-                nomFichier: docBilan?.nom || `Compte_resultat_${activeYear - 1}.pdf`,
-                dateCharge: docBilan?.date_depot ? this.formatDate(docBilan.date_depot) : '20/02/2025 14:30',
-                validite: docBilan?.annee_validite || String(activeYear - 1),
+                nomFichier: docBilan?.nom || 'Non déposé',
+                dateCharge: docBilan?.date_depot ? this.formatDate(docBilan.date_depot) : null,
+                validite: docBilan?.annee_validite || 'Non déposé',
                 url: docBilan?.url || null,
+                _apiPresent: Boolean(docBilan),
                 isMandatoryAnnual: true,
                 canConfirmUnchanged: false,
                 structure: s
@@ -354,10 +353,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'PV_AG',
                 nom: 'Compte-rendu de la dernière assemblée générale (PV d\'AG)',
                 origine: 'association',
-                nomFichier: docPv?.nom || (docPv ? (docPv.libelle || `PV_AG_${activeYear - 1}.pdf`) : `PV_Assemblee_Generale_${activeYear - 1}.pdf`),
-                dateCharge: docPv?.date || docPv?.date_depot ? this.formatDate(docPv.date || docPv.date_depot) : '20/02/2025 14:30',
-                validite: docPv?.annee || docPv?.annee_validite || String(activeYear - 1),
+                nomFichier: docPv?.nom || docPv?.libelle || 'Non déposé',
+                dateCharge: docPv?.date || docPv?.date_depot ? this.formatDate(docPv.date || docPv.date_depot) : null,
+                validite: docPv?.annee || docPv?.annee_validite || 'Non déposé',
                 url: docPv?.url || null,
+                _apiPresent: Boolean(docPv),
                 isMandatoryAnnual: true,
                 canConfirmUnchanged: true,
                 structure: s
@@ -366,10 +366,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'RIB',
                 nom: 'Coordonnées bancaires (RIB)',
                 origine: 'association',
-                nomFichier: `RIB_officiel_${cleanSiren}.pdf`,
-                dateCharge: '04/02/2025 23:42',
-                validite: 'Courant',
+                nomFichier: hasIban ? `RIB_verifie_${cleanSiren || 'asso'}.pdf` : 'RIB / IBAN manquant',
+                dateCharge: hasIban ? 'IBAN vérifié' : null,
+                validite: hasIban ? 'Courant' : 'Non déposé',
                 url: null,
+                _apiPresent: hasIban,
                 isMandatoryAnnual: false,
                 canConfirmUnchanged: true,
                 structure: s
@@ -378,10 +379,11 @@ window.CCMVR.FinanceEngine = {
                 id: 'RAPPORT_ACTIVITE',
                 nom: 'Dernier rapport d\'activité',
                 origine: 'association',
-                nomFichier: docRapport?.nom || `Rapport_activite_${activeYear - 1}.pdf`,
-                dateCharge: docRapport?.date_depot ? this.formatDate(docRapport.date_depot) : '29/09/2025 14:35',
-                validite: docRapport?.annee_validite || String(activeYear - 1),
+                nomFichier: docRapport?.nom || 'Non déposé',
+                dateCharge: docRapport?.date_depot ? this.formatDate(docRapport.date_depot) : null,
+                validite: docRapport?.annee_validite || 'Non déposé',
                 url: docRapport?.url || null,
+                _apiPresent: Boolean(docRapport),
                 isMandatoryAnnual: false,
                 canConfirmUnchanged: true,
                 structure: s
@@ -400,7 +402,7 @@ window.CCMVR.FinanceEngine = {
             let statusLabel = 'À jour';
             let statusReason = '';
 
-            const isMissing = !url && (!nomFichier || nomFichier === 'Non défini' || validite === 'Non déposé');
+            const isMissing = !url && !d._apiPresent && !ov?.uploaded && !ov?.validatedUnchanged;
 
             if (isMissing) {
                 status = 'RED';
@@ -729,17 +731,20 @@ window.CCMVR.FinanceEngine = {
         }
 
         const cfg = window.CCMVR?.CONFIG || {};
-        const apiToken = cfg.API_ENTREPRISE_TOKEN;
+        const authToken = window.CCMVR?.Store?.accessToken || cfg.SUPABASE_ANON_KEY || '';
         let lastHttpStatus = null;
 
-        // 1. Tentative prioritaire via l'Edge Function Supabase (contourne 100% le blocage CORS du navigateur)
+        // 1. Tentative prioritaire via l'Edge Function Supabase (seul canal habilité avec secret serveur)
         if (fileUuid && cfg.SUPABASE_URL) {
             try {
-                const proxyUrl = `${cfg.SUPABASE_URL}/functions/v1/proxy-api-entreprise?file_uuid=${encodeURIComponent(fileUuid)}`;
+                const ownerParam = cleanSiren
+                    ? `&siren=${encodeURIComponent(cleanSiren)}`
+                    : (structure.rna ? `&rna=${encodeURIComponent(structure.rna)}` : '');
+                const proxyUrl = `${cfg.SUPABASE_URL}/functions/v1/proxy-api-entreprise?file_uuid=${encodeURIComponent(fileUuid)}${ownerParam}`;
                 const proxyResp = await fetch(proxyUrl, {
                     headers: {
                         'apikey': cfg.SUPABASE_ANON_KEY || '',
-                        'Authorization': `Bearer ${cfg.SUPABASE_ANON_KEY || ''}`
+                        'Authorization': `Bearer ${authToken}`
                     }
                 });
                 lastHttpStatus = proxyResp.status;
@@ -753,29 +758,7 @@ window.CCMVR.FinanceEngine = {
                     if (res) return res;
                 }
             } catch (proxyErr) {
-                console.info('[Proxy API Entreprise] Non déployé ou indisponible, repli:', proxyErr);
-            }
-        }
-
-        // 2. Tentative d'extraction directe avec le jeton d'agent public
-        if (fileUuid && apiToken) {
-            try {
-                const directUrl = `https://entreprise.api.gouv.fr/proxy/files/${fileUuid}?context=Instruction+Subventions+CCMVR&recipient=${cfg.COLLECTIVITE_SIRET || '20007342700011'}&object=Dossier+2027`;
-                const directResp = await fetch(directUrl, {
-                    headers: { 'Authorization': `Bearer ${apiToken}` }
-                });
-                lastHttpStatus = lastHttpStatus || directResp.status;
-                if (directResp.ok) {
-                    const blob = await directResp.blob();
-                    const res = await inspectAndBuildResult(
-                        blob,
-                        directResp.headers.get('content-type'),
-                        'Ministère de l\'Intérieur / RNA (Vrai document scanné original)'
-                    );
-                    if (res) return res;
-                }
-            } catch (netErr) {
-                console.warn('Serveur DINUM non joignable directement:', netErr);
+                console.info('[Proxy API Entreprise] Indisponible:', proxyErr);
             }
         }
 
@@ -825,11 +808,12 @@ window.CCMVR.FinanceEngine = {
         // 1. Tentative prioritaire via l'Edge Function Supabase
         if (cfg.SUPABASE_URL) {
             try {
+                const authToken = window.CCMVR?.Store?.accessToken || cfg.SUPABASE_ANON_KEY || '';
                 const proxyUrl = `${cfg.SUPABASE_URL}/functions/v1/proxy-api-entreprise?${isRna ? 'rna' : 'siren'}=${encodeURIComponent(ident)}`;
                 const proxyResp = await fetch(proxyUrl, {
                     headers: {
                         'apikey': cfg.SUPABASE_ANON_KEY || '',
-                        'Authorization': `Bearer ${cfg.SUPABASE_ANON_KEY || ''}`
+                        'Authorization': `Bearer ${authToken}`
                     }
                 });
                 lastProxyStatus = proxyResp.status;
@@ -846,26 +830,7 @@ window.CCMVR.FinanceEngine = {
                 }
             } catch (proxyErr) {
                 lastProxyError = proxyErr?.message || 'Passerelle Supabase injoignable';
-                console.info('[Proxy API Entreprise] Non déployé ou indisponible, repli direct/cache:', proxyErr);
-            }
-        }
-
-        if (!d && cfg.API_ENTREPRISE_TOKEN) {
-            try {
-                const djUrl = `https://entreprise.api.gouv.fr/v4/djepva/api-association/associations/${ident}?context=Instruction+Subventions+CCMVR&recipient=${cfg.COLLECTIVITE_SIRET || '20007342700011'}&object=Dossier+2027&token=${cfg.API_ENTREPRISE_TOKEN}`;
-                const resp = await fetch(djUrl, {
-                    headers: {
-                        'Authorization': `Bearer ${cfg.API_ENTREPRISE_TOKEN}`,
-                        'Accept': 'application/json'
-                    }
-                });
-                lastProxyStatus = lastProxyStatus || resp.status;
-                if (resp.ok) {
-                    const json = await resp.json();
-                    d = json.data;
-                }
-            } catch (err) {
-                console.warn('API Entreprise network call warning, fallback sur cache:', err);
+                console.info('[Proxy API Entreprise] Indisponible, repli cache:', proxyErr);
             }
         }
 
@@ -1235,12 +1200,12 @@ window.CCMVR.FinanceEngine = {
         const cache = cfg.API_ENTREPRISE_DJEPVA_CACHE || {};
         let djepvaEntry = cache[compactQuery] || cache[compactQuery.slice(0, 9)] || Object.values(cache).find(x => x.rna === compactQuery.toUpperCase());
 
-        // 1. Tentative d'appel direct à l'API Entreprise v4 DJEPVA avec le jeton Pro de la CCMVR
-        if (!djepvaEntry && cfg.API_ENTREPRISE_TOKEN && (/^\d{9,14}$/.test(compactQuery) || /^W\d{9}$/i.test(compactQuery))) {
+        // 1. Requête via Edge Function si utilisateur authentifié
+        if (!djepvaEntry && window.CCMVR?.Store?.accessToken && (/^\d{9,14}$/.test(compactQuery) || /^W\d{9}$/i.test(compactQuery))) {
             try {
                 djepvaEntry = await this.fetchLiveApiEntrepriseData(compactQuery);
             } catch (_) {
-                // En cas de restriction CORS ou réseau, bascule transparente sur API Recherche Entreprises
+                // Bascule sur API Recherche Entreprises
             }
         }
 
@@ -1344,10 +1309,10 @@ window.CCMVR.FinanceEngine = {
         const resultatExercice = totalProduits - totalCharges;
 
         // FRNG = Ressources durables (Fonds propres) - Emplois stables (Actif immobilisé)
-        // Ou par le bas du bilan : (Actif circulant + Trésorerie) - Dettes CT
+        // Ou par le bas du bilan : Actif circulant (trésorerie incluse) - Dettes CT
         const frng = actifImmobilise > 0
             ? (fondsPropres - actifImmobilise)
-            : (fondsPropres > 0 ? (fondsPropres + actifCirculant - dettesCourtTerme - tresorerieBanque) : (actifCirculant - dettesCourtTerme));
+            : (actifCirculant - dettesCourtTerme);
 
         // BFR = Actif circulant hors trésorerie - Dettes court terme
         const creancesStocks = Math.max(0, actifCirculant - tresorerieBanque);
@@ -1511,8 +1476,8 @@ window.CCMVR.FinanceEngine = {
                     continue;
                 }
 
-                // Opérateurs simples et délimiteurs (+, -, *, /, %, ?, :, (, ), ,, <, >)
-                if (['+', '-', '*', '/', '%', '?', ':', '(', ')', ',', '<', '>'].includes(ch)) {
+                // Opérateurs simples et délimiteurs (+, -, *, /, %, ?, :, (, ), ,, <, >, !)
+                if (['+', '-', '*', '/', '%', '?', ':', '(', ')', ',', '<', '>', '!'].includes(ch)) {
                     tokens.push({ type: ch === '(' || ch === ')' || ch === ',' || ch === '?' || ch === ':' ? ch : 'OP', value: ch });
                     i++;
                     continue;

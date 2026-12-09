@@ -1,11 +1,12 @@
 import { SUPPORT_EMAIL } from '../config.js';
 import { state, notify } from '../state.js';
+import { esc } from '../ui-helpers.js';
 
 export function renderNoticeTab(container) {
   const assoName = state.data?.association?.nom || 'votre association';
   container.innerHTML = `
     <div class="banner banner-info">
-      <strong>Bienvenue, ${assoName.replace(/</g, '&lt;')} !</strong>
+      <strong>Bienvenue, ${esc(assoName)} !</strong>
       Ce portail remplace l'ancien classeur Excel annuel pour votre demande de subvention <strong>2027</strong> auprès de la CCMVR.
       Vos données s'enregistrent automatiquement en brouillon au fil de la saisie.
     </div>

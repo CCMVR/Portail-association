@@ -890,11 +890,12 @@ window.CCMVR.Modules.Core = {
         this.showLoader(true);
 
         try {
+            const esc = window.CCMVR.escapeHtml;
             const res = await window.CCMVR.FinanceEngine.lookupSiretApiGouv(query);
             if (!res || (res.found === false) || (!res.nom_officiel && !res.siren)) {
                 if (statusBox) {
                     statusBox.className = 'rounded-xl p-3 text-xs font-semibold bg-amber-50 border border-amber-300 text-amber-900';
-                    statusBox.innerHTML = `⚠️ ${res?.error || 'Aucune structure trouvée pour ce numéro.'} Vous pouvez compléter les champs manuellement ci-dessous.`;
+                    statusBox.innerHTML = `⚠️ ${esc(res?.error || 'Aucune structure trouvée pour ce numéro.')} Vous pouvez compléter les champs manuellement ci-dessous.`;
                 }
                 this.toast(res?.error || 'SIRET non trouvé sur API Gouv', 'warning');
                 this.signupSirenValidated = true;
@@ -919,7 +920,7 @@ window.CCMVR.Modules.Core = {
 
             if (statusBox) {
                 statusBox.className = 'rounded-xl p-3 text-xs font-semibold bg-emerald-50 border border-emerald-300 text-emerald-900';
-                statusBox.innerHTML = `✓ Données officielles récupérées avec succès via API Gouv : <strong>${res.nom_officiel}</strong> (SIRET : ${res.siret}${res.rna ? ' — RNA : ' + res.rna : ''}).`;
+                statusBox.innerHTML = `✓ Données officielles récupérées avec succès via API Gouv : <strong>${esc(res.nom_officiel)}</strong> (SIRET : ${esc(res.siret)}${res.rna ? ' — RNA : ' + esc(res.rna) : ''}).`;
             }
             this.toast(`Données INSEE / API Gouv importées : ${res.nom_officiel}`, 'success');
 
@@ -930,7 +931,7 @@ window.CCMVR.Modules.Core = {
             console.error('Erreur lookup API Gouv:', err);
             if (statusBox) {
                 statusBox.className = 'rounded-xl p-3 text-xs font-semibold bg-amber-50 border border-amber-300 text-amber-900';
-                statusBox.innerHTML = `⚠️ ${err.message || 'Impossible d\'interroger l\'API Gouv.'} Vous pouvez compléter les champs manuellement ci-dessous.`;
+                statusBox.innerHTML = `⚠️ ${window.CCMVR.escapeHtml(err.message || 'Impossible d\'interroger l\'API Gouv.')} Vous pouvez compléter les champs manuellement ci-dessous.`;
             }
             this.toast(err.message || 'Erreur API Gouv', 'warning');
             this.signupSirenValidated = true;
@@ -992,9 +993,6 @@ window.CCMVR.Modules.Core = {
 
         this.showLoader(true);
         try {
-            // Génération d'un code OTP sécurisé à 6 chiffres
-            const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
             this.pendingSignup = {
                 payload: {
                     nom_officiel,
@@ -1010,19 +1008,19 @@ window.CCMVR.Modules.Core = {
                     email,
                     password,
                     cer_souscrit
-                },
-                otp,
-                expiresAt: Date.now() + 15 * 60 * 1000
+                }
             };
 
-            // Envoi de l'e-mail de confirmation avec le code OTP à l'adresse déclarée
+            // Génération, hashage et envoi du code OTP strictement côté serveur (Edge Function)
             if (window.CCMVR.NotificationService) {
-                await window.CCMVR.NotificationService.sendAccountVerificationOtp({
+                const mailRes = await window.CCMVR.NotificationService.requestSignupOtp({
                     email,
-                    nomAsso: nom_officiel,
-                    code: otp,
-                    expireMinutes: 15
+                    nomAsso: nom_officiel
                 });
+                if (!mailRes || mailRes.success === false) {
+                    this.pendingSignup = null;
+                    throw new Error(`Impossible d'envoyer l'e-mail de vérification (${mailRes?.error || 'erreur relais messagerie'}). Veuillez réessayer ou contacter la CCMVR.`);
+                }
             }
 
             // Bascule vers l'écran de saisie du code de vérification
@@ -1066,7 +1064,7 @@ window.CCMVR.Modules.Core = {
                         </div>
                         <p class="text-teal-800 text-[11px] leading-relaxed">
                             Un code de confirmation temporaire à 6 chiffres a été envoyé à l'adresse de votre structure :
-                            <br><strong class="font-mono-code text-teal-950 text-xs">${p.email}</strong>
+                            <br><strong class="font-mono-code text-teal-950 text-xs">${window.CCMVR.escapeHtml(p.email)}</strong>
                         </p>
                     </div>
 
@@ -1110,17 +1108,9 @@ window.CCMVR.Modules.Core = {
             return;
         }
 
-        if (Date.now() > this.pendingSignup.expiresAt) {
+        if (!/^\d{6}$/.test(inputCode)) {
             if (errBox) {
-                errBox.textContent = 'Ce code a expiré. Veuillez cliquer sur "Renvoyer un nouveau code".';
-                errBox.classList.remove('hidden');
-            }
-            return;
-        }
-
-        if (inputCode !== this.pendingSignup.otp) {
-            if (errBox) {
-                errBox.textContent = 'Code incorrect. Veuillez vérifier votre boîte mail et saisir les 6 chiffres.';
+                errBox.textContent = 'Veuillez saisir le code numérique à 6 chiffres reçu par e-mail.';
                 errBox.classList.remove('hidden');
             }
             return;
@@ -1128,8 +1118,8 @@ window.CCMVR.Modules.Core = {
 
         this.showLoader(true);
         try {
-            const { structure } = await window.CCMVR.Store.registerNewAssociationAccount(this.pendingSignup.payload);
-            const savedEmail = this.pendingSignup.payload.email;
+            const payload = this.pendingSignup.payload;
+            const { structure } = await window.CCMVR.Store.registerNewAssociationAccount(payload, inputCode);
             this.pendingSignup = null;
 
             document.getElementById('auth-screen').style.display = 'none';
@@ -1155,16 +1145,15 @@ window.CCMVR.Modules.Core = {
         if (!this.pendingSignup) return;
         this.showLoader(true);
         try {
-            const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
-            this.pendingSignup.otp = newOtp;
-            this.pendingSignup.expiresAt = Date.now() + 15 * 60 * 1000;
             if (window.CCMVR.NotificationService) {
-                await window.CCMVR.NotificationService.sendAccountVerificationOtp({
+                const mailRes = await window.CCMVR.NotificationService.requestSignupOtp({
                     email: this.pendingSignup.payload.email,
-                    nomAsso: this.pendingSignup.payload.nom_officiel,
-                    code: newOtp,
-                    expireMinutes: 15
+                    nomAsso: this.pendingSignup.payload.nom_officiel
                 });
+                if (!mailRes || mailRes.success === false) {
+                    this.toast(`Échec de réexpédition de l'e-mail : ${mailRes?.error || 'erreur relais messagerie'}`, 'error');
+                    return;
+                }
             }
             this.toast('Nouveau code envoyé par e-mail !', 'info');
             const inp = document.getElementById('signup-otp-input');
@@ -1227,7 +1216,9 @@ window.CCMVR.Modules.Core = {
         };
         const div = document.createElement('div');
         div.className = `toast-enter flex items-center gap-2.5 px-4 py-3 rounded-lg shadow-lg border text-xs font-medium ${colors[type] || colors.success}`;
-        div.innerHTML = `<span>${message}</span>`;
+        const span = document.createElement('span');
+        span.textContent = String(message ?? '');
+        div.appendChild(span);
         container.appendChild(div);
         setTimeout(() => {
             div.style.opacity = '0';
@@ -1260,6 +1251,12 @@ window.CCMVR.Modules.Core = {
 
     switchTab(tabId) {
         const store = window.CCMVR.Store;
+        if (this.currentTab === 'asso_enfance_2027' && tabId !== 'asso_enfance_2027' && this._enfanceDirty) {
+            if (!window.confirm('Des modifications dans le dossier Enfance 2027 sont en cours d\'enregistrement. Quitter cet onglet ?')) {
+                return;
+            }
+            this._enfanceDirty = false;
+        }
         if (tabId === 'asso_minibus' && store.currentUser.role === 'association') {
             const tabs = this.getTabsForCurrentRole();
             if (!tabs.some(t => t.id === 'asso_minibus')) {
@@ -1380,8 +1377,9 @@ window.CCMVR.Modules.Core = {
                 (c.type_convention || '').toUpperCase().includes('MINIBUS') ||
                 (c.intitule || '').toUpperCase().includes('MINIBUS') ||
                 (c.customMeta?.nature_categories || []).includes('MINIBUS') ||
+                (c.dossier?.nature_categories || []).includes('MINIBUS') ||
                 (c.dossier?.categories_nature || []).includes('MINIBUS');
-            return isMb && (c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso) || Boolean(c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`)));
+            return isMb && (c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso));
         });
         return [
             { id: 'asso_profil', label: 'Mon Identité SIREN, Statuts & CER', icon: 'building-2', alertCount: 0 },
@@ -1397,13 +1395,14 @@ window.CCMVR.Modules.Core = {
         const user = store.currentUser;
         const personas = window.CCMVR.CONFIG.PERSONAS;
 
+        const esc = window.CCMVR.escapeHtml;
         // 1. Comptes internes CCMVR en priorité (5 Pôles Métiers + CDG + Élus + Services Techniques)
         const internalKeys = ['admin', 'sport', 'enfance', 'culture', 'tourisme', 'economie', 'elu', 'accueil', 'batiments', 'service_technique'];
         const internalOpts = internalKeys.map(k => {
             const p = personas[k];
             if (!p) return '';
-            return `<option value="${p.id}" style="background-color:#ffffff; color:#0f172a; font-weight:700;" ${user.id === p.id ? 'selected' : ''}>
-                🏛️ ${p.nom} (${p.email})
+            return `<option value="${esc(p.id)}" style="background-color:#ffffff; color:#0f172a; font-weight:700;" ${user.id === p.id ? 'selected' : ''}>
+                🏛️ ${esc(p.nom)} (${esc(p.email)})
             </option>`;
         }).join('');
 
@@ -1411,8 +1410,8 @@ window.CCMVR.Modules.Core = {
         const structOpts = store.state.structures.map(st => {
             const key = 'STRUCT_' + st.id;
             const isSel = (user.id === key);
-            return `<option value="${key}" style="background-color:#ffffff; color:#0f172a;" ${isSel ? 'selected' : ''}>
-                🤝 ${st.nom_officiel} (SIREN : ${(st.siret || '').slice(0, 9)})
+            return `<option value="${esc(key)}" style="background-color:#ffffff; color:#0f172a;" ${isSel ? 'selected' : ''}>
+                🤝 ${esc(st.nom_officiel)} (SIREN : ${esc((st.siret || '').slice(0, 9))})
             </option>`;
         }).join('');
 
@@ -1420,8 +1419,8 @@ window.CCMVR.Modules.Core = {
         const techOpts = (store.state.agents_techniques || []).map(ag => {
             const key = 'TECH_' + ag.id;
             const isSel = (user.id === key);
-            return `<option value="${key}" style="background-color:#ffffff; color:#0f172a;" ${isSel ? 'selected' : ''}>
-                🔧 ${ag.prenom} ${ag.nom} (${ag.identifiant})
+            return `<option value="${esc(key)}" style="background-color:#ffffff; color:#0f172a;" ${isSel ? 'selected' : ''}>
+                🔧 ${esc(ag.prenom)} ${esc(ag.nom)} (${esc(ag.identifiant)})
             </option>`;
         }).join('');
 
@@ -1480,7 +1479,7 @@ window.CCMVR.Modules.Core = {
                                     Exercice ${store.activeMillesime}
                                 </span>
                             </div>
-                            <div class="text-[11px] text-slate-500 font-semibold">${user.nom}</div>
+                            <div class="text-[11px] text-slate-500 font-semibold">${this.escapeHtml(user.nom)}</div>
                         </div>
                     </div>
                 </div>
@@ -1566,11 +1565,11 @@ window.CCMVR.Modules.Core = {
                         <span class="px-2.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider ${user.badgeColor}">
                             ${user.pole_code || 'ASSOCIATION'}
                         </span>
-                        <span class="text-[10px] text-indigo-300 font-mono-code truncate">${user.email}</span>
+                        <span class="text-[10px] text-indigo-300 font-mono-code truncate">${this.escapeHtml(user.email)}</span>
                     </div>
                     <div>
-                        <div class="text-sm font-extrabold text-white leading-snug">${user.nom}</div>
-                        <div class="text-[11px] text-slate-300 mt-0.5 leading-snug">${user.titre}</div>
+                        <div class="text-sm font-extrabold text-white leading-snug">${this.escapeHtml(user.nom)}</div>
+                        <div class="text-[11px] text-slate-300 mt-0.5 leading-snug">${this.escapeHtml(user.titre)}</div>
                     </div>
                     ${adminSidebarSelect}
                 </div>

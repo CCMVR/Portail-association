@@ -14,6 +14,19 @@ function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
 
+function getEffectiveDetails(service, yearMode = '2027') {
+  const d26 = service.details_2026 || {};
+  if (yearMode !== '2027') return d26;
+  const d27 = service.details_2027 || {};
+  const merged = { ...d26 };
+  for (const [k, v] of Object.entries(d27)) {
+    if (v !== null && v !== undefined && v !== '') {
+      merged[k] = v;
+    }
+  }
+  return merged;
+}
+
 /**
  * Calcule le total territorial d'heures-équivalentes handicap sur l'ensemble des dossiers
  * (H_Diag + 0.5 * H_EnCours) pour répartir l'enveloppe fermée de 10 000 €.
@@ -23,7 +36,7 @@ export function computeTerritorialHandicapPool(allBundles, yearMode = '2027') {
   for (const b of allBundles) {
     for (const s of (b.services || [])) {
       if (!ELIGIBLE_OPPOSABLE.has(s.type_service)) continue;
-      const d = yearMode === '2027' ? (s.details_2027 || {}) : (s.details_2026 || {});
+      const d = getEffectiveDetails(s, yearMode);
       const diag = parseNum(d.handicap_diag_heures) || 0;
       const enc = parseNum(d.handicap_encours_heures) || 0;
       totalHeq += diag + 0.5 * enc;
@@ -66,15 +79,17 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
   const dos = bundle.dossier || {};
   const adminParams = dos.admin_simulation_params || {};
   const services = bundle.services || [];
-  const sub74Total = adminParams.override_sub74 != null
-    ? Number(adminParams.override_sub74)
+  const rawOvrSub = Number(adminParams.override_sub74);
+  const sub74Total = (adminParams.override_sub74 != null && Number.isFinite(rawOvrSub) && rawOvrSub >= 0)
+    ? rawOvrSub
     : getTotalSubventionsPubliques(bundle);
   const cacEligible = sub74Total > 153000;
 
   const latestTreso = getLatestClosedBilanAndCharges(bundle);
   const joursTresoAuto = latestTreso ? computeJoursTresorerie(latestTreso.bilan, latestTreso.charges) : null;
-  const joursTreso = adminParams.override_jours_treso != null
-    ? Number(adminParams.override_jours_treso)
+  const rawOvrTreso = Number(adminParams.override_jours_treso);
+  const joursTreso = (adminParams.override_jours_treso != null && Number.isFinite(rawOvrTreso) && rawOvrTreso >= 0)
+    ? rawOvrTreso
     : joursTresoAuto;
 
   // Taux de réfaction trésorerie > 150 j : -0.5 % / jour au-delà de 150 j (plafonné à 100 %)
@@ -87,9 +102,7 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
   const resultsByService = [];
 
   for (const s of services) {
-    const d = yearMode === '2027'
-      ? (Object.keys(s.details_2027 || {}).length ? s.details_2027 : s.details_2026 || {})
-      : (s.details_2026 || {});
+    const d = getEffectiveDetails(s, yearMode);
     const dem = Number(s.subvention_demandee) || 0;
 
     // Cas 1 : Note CAF sans fonctionnement à l'heure (55 % PS + 100 % CTG)
@@ -148,53 +161,56 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
     const heures = isCreche
       ? (parseNum(d.heures_facturees) || 0)
       : (parseNum(d.heures_realisees) || 0);
+    const hasActivity = jauge > 0 || heures > 0;
 
     // SF-1 : Direction & RSAI / Adjoints
     let sf1 = 0;
     if (isCreche) {
       if (jauge > 0 && jauge <= 15) sf1 = (54000 * 0.50 + 54000 * 0.10) / div;
-      else if (jauge >= 16 && jauge <= 24) sf1 = (54000 * 0.75 + 54000 * 0.20) / div;
-      else if (jauge >= 25) sf1 = (54000 * 1.00 + 54000 * 0.33) / div;
-    } else if (s.type_service === 'periscolaire_mms') {
+      else if (jauge > 15 && jauge <= 24) sf1 = (54000 * 0.75 + 54000 * 0.20) / div;
+      else if (jauge > 24) sf1 = (54000 * 1.00 + 54000 * 0.33) / div;
+    } else if (hasActivity && s.type_service === 'periscolaire_mms') {
       const slots = s.sous_options?.creneaux_mms || {};
       const f = (slots.matin ? 1 : 0) + (slots.midi ? 1 : 0) + (slots.soir ? 1 : 0) || 1;
       const mult = jauge >= 100 ? 1.4 : jauge >= 50 ? 1.2 : 1.0;
       sf1 = f * (40175 * 8 * 36 / 1607 / 3) * mult;
-    } else if (s.type_service === 'periscolaire_mercredi') {
+    } else if (hasActivity && s.type_service === 'periscolaire_mercredi') {
       const mult = jauge >= 100 ? 1.4 : jauge >= 50 ? 1.2 : 1.0;
       sf1 = (40175 * 10 * 36 / 1607 / 3) * mult;
-    } else if (s.type_service === 'extrascolaire') {
+    } else if (hasActivity && s.type_service === 'extrascolaire') {
       const mult = jauge >= 100 ? 1.4 : jauge >= 50 ? 1.2 : 1.0;
       sf1 = (40175 * 50 * 13 / 1607 / 3) * mult;
-    } else if (s.type_service === 'ados') {
+    } else if (hasActivity && s.type_service === 'ados') {
       const mult = jauge >= 50 ? 1.2 : 1.0;
       sf1 = (40175 * 30 * 13 / 1607 / 3) * mult;
     }
 
     // SF-2 : Encadrement Hors-Taux (+8%)
     let sf2 = 0;
-    if (isCreche) {
-      sf2 = (50 * 47 * 22 / div) * 1.08;
-    } else if (s.type_service === 'periscolaire_mms') {
-      const slots = s.sous_options?.creneaux_mms || {};
-      const f = (slots.matin ? 1 : 0) + (slots.midi ? 1 : 0) + (slots.soir ? 1 : 0) || 1;
-      sf2 = f * (8 * 36 * 22 / 3) * 1.08;
-    } else if (s.type_service === 'periscolaire_mercredi') {
-      sf2 = (10 * 36 * 22 / 3) * 1.08;
-    } else if (s.type_service === 'extrascolaire') {
-      sf2 = (50 * 13 * 22 / 3) * 1.08;
-    } else if (s.type_service === 'ados') {
-      sf2 = (30 * 13 * 22 / 3) * 1.08;
+    if (hasActivity) {
+      if (isCreche) {
+        sf2 = (50 * 47 * 22 / div) * 1.08;
+      } else if (s.type_service === 'periscolaire_mms') {
+        const slots = s.sous_options?.creneaux_mms || {};
+        const f = (slots.matin ? 1 : 0) + (slots.midi ? 1 : 0) + (slots.soir ? 1 : 0) || 1;
+        sf2 = f * (8 * 36 * 22 / 3) * 1.08;
+      } else if (s.type_service === 'periscolaire_mercredi') {
+        sf2 = (10 * 36 * 22 / 3) * 1.08;
+      } else if (s.type_service === 'extrascolaire') {
+        sf2 = (50 * 13 * 22 / 3) * 1.08;
+      } else if (s.type_service === 'ados') {
+        sf2 = (30 * 13 * 22 / 3) * 1.08;
+      }
     }
 
     // SF-3 : Logiciel Métier
-    const sf3 = (isFirst ? 500 : 0) + 15 * jauge;
+    const sf3 = hasActivity ? ((isFirst ? 500 : 0) + 15 * jauge) : 0;
 
     // SF-4 : Assurances
-    const sf4 = isFirst ? 2000 : 400;
+    const sf4 = hasActivity ? (isFirst ? 2000 : 400) : 0;
 
     // SF-5 : CAC (> 153 k€ subventions)
-    const sf5 = cacEligible ? (isFirst ? 5500 : 1100) : 0;
+    const sf5 = (hasActivity && cacEligible) ? (isFirst ? 5500 : 1100) : 0;
 
     // SF-6 : Petit Équipement ERP
     const baseEquip = jauge >= 40 ? 1500 : jauge >= 20 ? 1000 : (jauge > 0 ? 500 : 0);
@@ -224,7 +240,7 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
     const pv3 = 25 * jauge;
 
     // PV-4 : Sorties Autocar (Forfait 600 €/sortie)
-    const nbSorties = isCreche ? 1 : (s.type_service === 'periscolaire_mms' ? 0 : (s.type_service === 'periscolaire_mercredi' ? 1 : 13));
+    const nbSorties = !hasActivity ? 0 : (isCreche ? 1 : (s.type_service === 'periscolaire_mms' ? 0 : (s.type_service === 'periscolaire_mercredi' ? 1 : 13)));
     const pv4 = 600 * nbSorties;
 
     // PV-5 : Spécificités territoriales (+)
@@ -292,7 +308,9 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
     });
   }
 
-  const totalDemande = round2(resultsByService.reduce((a, r) => a + (r.demandee || 0), 0));
+  const totalDemande = resultsByService.length > 0
+    ? round2(resultsByService.reduce((a, r) => a + (r.demandee || 0), 0))
+    : round2(Number(dos.subvention_demandee_total) || 0);
   const totalTheorique = round2(resultsByService.reduce((a, r) => a + (r.theorique_final || 0), 0));
 
   return {

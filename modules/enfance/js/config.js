@@ -79,7 +79,7 @@ export const CHARGES_60_62_LINES = [
   { key: 'c60214_alimentation', code: '60214', label: 'Alimentation, boissons' },
   { key: 'c60635_petit_equip', code: '60635', label: 'Petit équipement' },
   { key: 'c611_prestations', code: '611', label: 'Prestation extérieure pour activité' },
-  { key: 'c6132_loyer', code: '6135', label: 'Loyer et charges locatives' },
+  { key: 'c6132_loyer', code: '6132', label: 'Loyer et charges locatives' },
   { key: 'c6135_loc_materiel', code: '6135', label: 'Location de matériel' },
   { key: 'c6156_maintenance', code: '6156', label: 'Maintenance informatique' },
   { key: 'c621_personnel_ext', code: '621', label: 'Personnel extérieur à la structure (facturé et hors activité)' },

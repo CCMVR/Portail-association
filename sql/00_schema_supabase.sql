@@ -67,11 +67,24 @@ CREATE TABLE IF NOT EXISTS public.structures (
     bic VARCHAR(11),
     date_signature_cer TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     signataire_cer_nom VARCHAR(150),
+    signataires_habilites JSONB DEFAULT '[]'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 -- Note : Table structures vierge (aucune association de demonstration injectee par defaut)
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'fk_profiles_structure_id'
+          AND conrelid = 'public.profiles'::regclass
+    ) THEN
+        ALTER TABLE public.profiles
+            ADD CONSTRAINT fk_profiles_structure_id
+            FOREIGN KEY (structure_id) REFERENCES public.structures(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 
 -- 5. TABLE DES CRITÈRES MÉTIERS CONFIGURABLES PAR PÔLE
 CREATE TABLE IF NOT EXISTS public.criteres_metiers (
@@ -85,7 +98,8 @@ CREATE TABLE IF NOT EXISTS public.criteres_metiers (
     est_obligatoire BOOLEAN DEFAULT TRUE,
     aide_saisie TEXT,
     ordre_affichage INT DEFAULT 0,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE(pole_id, annee_millesime, code_variable)
 );
 
 -- Seed de critères types pour le Pôle Sport
@@ -134,13 +148,18 @@ CREATE TABLE IF NOT EXISTS public.dossiers_subventions (
     date_depot TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     date_visa_cdg TIMESTAMP WITH TIME ZONE,
     date_vote_conseil TIMESTAMP WITH TIME ZONE,
-    nature_demande TEXT DEFAULT 'NUMERAIRE',
+    date_avis_pole TIMESTAMP WITH TIME ZONE,
+    date_retour_cdg TIMESTAMP WITH TIME ZONE,
+    date_commission TIMESTAMP WITH TIME ZONE,
+    nature_demande TEXT DEFAULT 'MONETAIRE',
     nature_categories JSONB,
     nature_details JSONB,
     description_projet TEXT,
     motivation_demande TEXT,
     historique_etapes JSONB,
     commentaire_association TEXT,
+    document_complementaire_path TEXT,
+    document_complementaire_nom TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
@@ -266,6 +285,13 @@ CREATE TABLE IF NOT EXISTS public.conventions (
     nom_fichier_pdf VARCHAR(255),
     audit_signature_asso JSONB,
     audit_signature_ccmvr JSONB,
+    scan_storage_path TEXT,
+    custom_meta JSONB DEFAULT '{}'::jsonb,
+    visa_cdg_valide BOOLEAN DEFAULT FALSE,
+    date_visa_cdg TIMESTAMP WITH TIME ZONE,
+    parent_convention_id UUID REFERENCES public.conventions(id) ON DELETE SET NULL,
+    montant_delta NUMERIC(12,2) DEFAULT 0,
+    montant_nouveau NUMERIC(12,2),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
@@ -362,3 +388,36 @@ CREATE INDEX IF NOT EXISTS idx_interventions_tech_structure ON public.interventi
 ALTER TABLE public.agents_techniques ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.equipements_sites ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.interventions_techniques ENABLE ROW LEVEL SECURITY;
+
+-- 15. MÉTADONNÉES JUSTIFICATIFS & OTP SERVEUR
+CREATE TABLE IF NOT EXISTS public.justificatifs_dossiers (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    dossier_id UUID REFERENCES public.dossiers_subventions(id) ON DELETE CASCADE,
+    structure_id UUID NOT NULL REFERENCES public.structures(id) ON DELETE CASCADE,
+    volet_id TEXT,
+    code_variable TEXT,
+    nom_fichier TEXT NOT NULL,
+    taille_octets BIGINT,
+    type_mime TEXT,
+    storage_path TEXT NOT NULL,
+    storage_type TEXT DEFAULT 'SUPABASE_STORAGE',
+    uploaded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.ccmvr_otps (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    purpose TEXT NOT NULL CHECK (purpose IN ('signup', 'signature')),
+    email TEXT NOT NULL,
+    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    convention_id UUID REFERENCES public.conventions(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    max_attempts INT NOT NULL DEFAULT 5,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    consumed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE public.justificatifs_dossiers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ccmvr_otps ENABLE ROW LEVEL SECURITY;

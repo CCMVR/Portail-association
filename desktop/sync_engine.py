@@ -15,6 +15,7 @@ import os
 import re
 import socket
 import time
+import uuid
 import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -46,7 +47,7 @@ def load_sync_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
         "target_dir": "",
         "layout_mode": "ANNEE_POLE",  # "ANNEE_POLE" (defaut) | "POLE_ANNEE"
         "auto_sync_enabled": True,
-        "purge_storage_after_sync": True,
+        "purge_storage_after_sync": False,
         "interval_minutes": 5,
         "years": "ALL",
         "last_sync_at": None,
@@ -69,7 +70,7 @@ def save_sync_config(cfg: Dict[str, Any], config_path: Optional[Path] = None) ->
     merged.update(cfg or {})
     if merged.get("layout_mode") not in ("ANNEE_POLE", "POLE_ANNEE"):
         merged["layout_mode"] = "ANNEE_POLE"
-    merged["purge_storage_after_sync"] = bool(merged.get("purge_storage_after_sync", True))
+    merged["purge_storage_after_sync"] = bool(merged.get("purge_storage_after_sync", False))
     merged["interval_minutes"] = max(1, min(120, int(merged.get("interval_minutes") or 5)))
     tmp_path = path.with_suffix(".tmp")
     tmp_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -128,16 +129,39 @@ def atomic_write_bytes(dest: Path, data: bytes) -> None:
     os.replace(tmp, dest)
 
 
+def safe_resolve_under(base_dir: Path, *parts: str) -> Path:
+    """Résout un chemin relatif sous base_dir en bloquant toute traversée de répertoire."""
+    root = base_dir.resolve()
+    clean_parts: List[str] = []
+    for raw_part in parts:
+        if not raw_part or raw_part == ".":
+            continue
+        if raw_part == ".." or "/" in raw_part or "\\" in raw_part or ":" in raw_part:
+            raise ValueError(f"Segment de chemin non autorisé : {raw_part!r}")
+        clean_parts.append(raw_part)
+    if not clean_parts:
+        raise ValueError("Chemin cible invalide (racine).")
+    candidate = root.joinpath(*clean_parts).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"Chemin hors périmètre autorisé : {candidate}") from exc
+    if candidate == root:
+        raise ValueError("Chemin cible invalide (racine).")
+    return candidate
+
+
 class SyncLockError(RuntimeError):
     """Levée lorsqu'une autre instance synchronise déjà ce dossier partagé."""
 
 
 class DistributedFolderLock:
-    """Verrou atomique sur fichier partagé (.ccmvr-sync.lock) avec expiration anti-blocage."""
+    """Verrou atomique sur fichier partagé (.ccmvr-sync.lock) avec owner_id et heartbeat."""
 
     def __init__(self, target_dir: Path, ttl_seconds: int = LOCK_TTL_SECONDS):
         self.lock_path = target_dir / LOCK_FILENAME
         self.ttl_seconds = ttl_seconds
+        self.owner_id = str(uuid.uuid4())
         self.acquired = False
 
     def acquire(self) -> None:
@@ -146,10 +170,12 @@ class DistributedFolderLock:
             try:
                 fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 meta = {
+                    "owner_id": self.owner_id,
                     "host": socket.gethostname(),
                     "user": os.environ.get("USERNAME") or os.environ.get("USER") or "agent",
                     "pid": os.getpid(),
                     "created_at": time.time(),
+                    "updated_at": time.time(),
                     "created_iso": dt.datetime.now().isoformat(timespec="seconds"),
                 }
                 os.write(fd, json.dumps(meta, ensure_ascii=False).encode("utf-8"))
@@ -169,6 +195,18 @@ class DistributedFolderLock:
                     f"Synchronisation déjà en cours par {holder} (verrou {LOCK_FILENAME} actif)."
                 )
 
+    def heartbeat(self) -> None:
+        if not self.acquired:
+            return
+        info = self._read_lock_info()
+        if info.get("owner_id") != self.owner_id:
+            return
+        info["updated_at"] = time.time()
+        try:
+            atomic_write_bytes(self.lock_path, json.dumps(info, ensure_ascii=False).encode("utf-8"))
+        except OSError:
+            pass
+
     def _read_lock_info(self) -> Dict[str, Any]:
         try:
             return json.loads(self.lock_path.read_text(encoding="utf-8"))
@@ -177,18 +215,20 @@ class DistributedFolderLock:
 
     def _is_stale(self) -> bool:
         info = self._read_lock_info()
-        created = float(info.get("created_at") or 0)
-        if created <= 0:
+        ts = float(info.get("updated_at") or info.get("created_at") or 0)
+        if ts <= 0:
             try:
-                created = self.lock_path.stat().st_mtime
+                ts = self.lock_path.stat().st_mtime
             except OSError:
                 return False
-        return (time.time() - created) > self.ttl_seconds
+        return (time.time() - ts) > self.ttl_seconds
 
     def release(self) -> None:
         if self.acquired:
             try:
-                self.lock_path.unlink(missing_ok=True)
+                info = self._read_lock_info()
+                if not info or info.get("owner_id") == self.owner_id:
+                    self.lock_path.unlink(missing_ok=True)
             except OSError:
                 pass
             self.acquired = False
@@ -223,13 +263,30 @@ class SupabaseSyncClient:
         }
 
     def fetch_table(self, table: str, select: str = "*", optional: bool = False) -> List[Dict[str, Any]]:
-        endpoint = f"{self.url}/rest/v1/{table}?select={urllib.parse.quote(select)}"
-        resp = requests.get(endpoint, headers=self.headers, timeout=self.timeout)
-        if resp.status_code in (404, 400) and optional:
-            return []
-        resp.raise_for_status()
-        data = resp.json()
-        return data if isinstance(data, list) else []
+        all_rows: List[Dict[str, Any]] = []
+        page_size = 1000
+        start = 0
+        while True:
+            endpoint = f"{self.url}/rest/v1/{table}?select={urllib.parse.quote(select)}"
+            req_headers = {
+                **self.headers,
+                "Range-Unit": "items",
+                "Range": f"{start}-{start + page_size - 1}",
+            }
+            resp = requests.get(endpoint, headers=req_headers, timeout=self.timeout)
+            if resp.status_code in (404, 400) and optional and start == 0:
+                return []
+            if resp.status_code == 416 and start > 0:
+                break
+            resp.raise_for_status()
+            chunk = resp.json()
+            if not isinstance(chunk, list) or len(chunk) == 0:
+                break
+            all_rows.extend(chunk)
+            if len(chunk) < page_size:
+                break
+            start += page_size
+        return all_rows
 
     def list_storage_files(
         self,
@@ -240,36 +297,42 @@ class SupabaseSyncClient:
         if _depth > 4:
             return []
         endpoint = f"{self.url}/storage/v1/object/list/{bucket}"
+        results: List[Dict[str, Any]] = []
+        offset = 0
+        page_limit = 1000
         try:
-            resp = requests.post(
-                endpoint,
-                headers=self.headers,
-                json={"prefix": prefix, "limit": 1000},
-                timeout=self.timeout,
-            )
-            if resp.status_code != 200:
-                return []
-            data = resp.json()
-            if not isinstance(data, list):
-                return []
-            results: List[Dict[str, Any]] = []
-            for item in data:
-                if not isinstance(item, dict):
-                    continue
-                name = str(item.get("name") or "").strip("/")
-                if not name or name == ".emptyFolderPlaceholder":
-                    continue
-                full_name = f"{prefix}{name}" if prefix else name
-                # Dans Supabase Storage API, un dossier virtuel a id == None
-                if item.get("id") is None:
-                    results.extend(self.list_storage_files(bucket, prefix=f"{full_name}/", _depth=_depth + 1))
-                else:
-                    row = dict(item)
-                    row["name"] = full_name
-                    results.append(row)
+            while True:
+                resp = requests.post(
+                    endpoint,
+                    headers=self.headers,
+                    json={"prefix": prefix, "limit": page_limit, "offset": offset},
+                    timeout=self.timeout,
+                )
+                if resp.status_code != 200:
+                    break
+                data = resp.json()
+                if not isinstance(data, list) or len(data) == 0:
+                    break
+                for item in data:
+                    if not isinstance(item, dict):
+                        continue
+                    name = str(item.get("name") or "").strip("/")
+                    if not name or name == ".emptyFolderPlaceholder":
+                        continue
+                    full_name = f"{prefix}{name}" if prefix else name
+                    # Dans Supabase Storage API, un dossier virtuel a id == None
+                    if item.get("id") is None:
+                        results.extend(self.list_storage_files(bucket, prefix=f"{full_name}/", _depth=_depth + 1))
+                    else:
+                        row = dict(item)
+                        row["name"] = full_name
+                        results.append(row)
+                if len(data) < page_limit:
+                    break
+                offset += page_limit
             return results
         except Exception:
-            return []
+            return results
 
     def download_storage_file(self, bucket: str, file_path: str) -> Optional[bytes]:
         clean_path = normalize_storage_path(file_path, bucket=bucket)
@@ -439,6 +502,9 @@ def compute_sync_plan(
     layout_mode: str = "ANNEE_POLE",
     storage_blobs: Optional[Dict[str, bytes]] = None,
     out_storage_rel_map: Optional[Dict[str, str]] = None,
+    enfance_docs_blobs: Optional[List[Tuple[Dict[str, Any], bytes]]] = None,
+    out_enfance_rel_paths: Optional[set] = None,
+    allowed_pole_code: Optional[str] = None,
 ) -> Dict[str, bytes]:
     """Construit la carte complète {chemin_relatif_posix: contenu_octets} à synchroniser."""
     files: Dict[str, bytes] = {}
@@ -454,13 +520,16 @@ def compute_sync_plan(
             return f"{pole_code}/{annee_str}"
         return f"{annee_str}/{pole_code}"
 
-    # 1. Dossiers de subventions + conventions associées + synthèse CSV
+    # 1. Dossiers de subventions + conventions associées + synthèses CSV (par pôle + globale)
     dossiers_by_year: Dict[str, List[List[Any]]] = {}
+    dossiers_by_year_pole: Dict[Tuple[str, str], List[List[Any]]] = {}
     dossier_dirs: Dict[str, str] = {}
     for d in dataset.get("dossiers_subventions", []):
         annee_str = str(d.get("annee") or "2027")
         pole = poles_by_id.get(d.get("pole_id") or "", {})
         pole_code = sanitize_name(pole.get("code") or "AUTRE", 30)
+        if allowed_pole_code and pole_code != allowed_pole_code:
+            continue
         struct = structs_by_id.get(d.get("structure_id") or "", {})
         nom_asso = sanitize_name(struct.get("nom_officiel") or "Association", 45)
         code_hex = sanitize_name(d.get("code_hex") or d.get("id", "DOS")[:8], 24)
@@ -474,7 +543,7 @@ def compute_sync_plan(
             c_hex = sanitize_name(conv.get("code_hex") or code_hex, 28)
             files[f"{base_dir}/02_Convention_{c_hex}.html"] = build_convention_html(conv, struct, pole)
 
-        dossiers_by_year.setdefault(annee_str, []).append([
+        csv_row = [
             code_hex,
             pole_code,
             struct.get("nom_officiel") or "",
@@ -485,7 +554,9 @@ def compute_sync_plan(
             d.get("montant_propose_pole") or "",
             d.get("montant_vote") or "",
             d.get("date_depot") or "",
-        ])
+        ]
+        dossiers_by_year.setdefault(annee_str, []).append(csv_row)
+        dossiers_by_year_pole.setdefault((annee_str, pole_code), []).append(csv_row)
 
     # Conventions autonomes sans dossier (ex. Minibus / Locaux attribués d'office)
     for conv in dataset.get("conventions", []):
@@ -494,18 +565,23 @@ def compute_sync_plan(
         annee_str = str((conv.get("date_debut") or "2027")[:4])
         pole = poles_by_id.get(conv.get("pole_id") or "", {})
         pole_code = sanitize_name(pole.get("code") or "CONVENTIONS", 30)
+        if allowed_pole_code and pole_code != allowed_pole_code:
+            continue
         struct = structs_by_id.get(conv.get("structure_id") or "", {})
         nom_asso = sanitize_name(struct.get("nom_officiel") or "Association", 45)
         c_hex = sanitize_name(conv.get("code_hex") or "ACT", 28)
         base_dir = f"{folder_prefix(annee_str, pole_code)}/{nom_asso}_{c_hex}"
         files[f"{base_dir}/02_Convention_{c_hex}.html"] = build_convention_html(conv, struct, pole)
 
-    for annee_str, rows in dossiers_by_year.items():
-        headers = [
-            "Code_Hex", "Pole", "Association", "SIRET", "Intitule_Projet",
-            "Statut", "Montant_Demande", "Montant_Propose", "Montant_Vote", "Date_Depot"
-        ]
-        files[f"{annee_str}/00_Synthese_Subventions_{annee_str}.csv"] = build_csv_bytes(headers, rows)
+    headers = [
+        "Code_Hex", "Pole", "Association", "SIRET", "Intitule_Projet",
+        "Statut", "Montant_Demande", "Montant_Propose", "Montant_Vote", "Date_Depot"
+    ]
+    for (annee_str, pole_code), pole_rows in dossiers_by_year_pole.items():
+        files[f"{folder_prefix(annee_str, pole_code)}/00_Synthese_Subventions_{pole_code}_{annee_str}.csv"] = build_csv_bytes(headers, pole_rows)
+    if not allowed_pole_code:
+        for annee_str, rows in dossiers_by_year.items():
+            files[f"{annee_str}/00_Synthese_Subventions_{annee_str}.csv"] = build_csv_bytes(headers, rows)
 
     # 2. Suivi Services Techniques (CSV annuel + attestations par structure)
     interventions_by_year: Dict[str, List[List[Any]]] = {}
@@ -576,16 +652,46 @@ def compute_sync_plan(
             if not clean_rel:
                 continue
             parts = [p for p in clean_rel.split("/") if p]
-            first_seg = parts[0] if len(parts) > 1 else ""
-            if first_seg and first_seg in dossier_dirs:
-                sub_parts = [sanitize_name(p, 80) for p in parts[1:]]
-                dest_rel = f"{dossier_dirs[first_seg]}/Justificatifs/{'/'.join(sub_parts)}"
+            dossier_key = None
+            sub_parts: List[str] = []
+            if len(parts) > 1 and parts[0] in dossier_dirs:
+                dossier_key = parts[0]
+                sub_parts = parts[1:]
+            elif len(parts) > 2 and parts[1] in dossier_dirs:
+                dossier_key = parts[1]
+                sub_parts = parts[2:]
+            if dossier_key:
+                safe_sub = [sanitize_name(p, 80) for p in sub_parts if p] or ["document.pdf"]
+                dest_rel = f"{dossier_dirs[dossier_key]}/Justificatifs/{'/'.join(safe_sub)}"
             else:
                 safe_rel = "/".join(sanitize_name(part, 80) for part in parts)
                 dest_rel = f"Justificatifs_Storage/{safe_rel}"
             files[dest_rel] = content
             if out_storage_rel_map is not None:
                 out_storage_rel_map[dest_rel] = clean_rel
+
+    # 4. Pièces Enfance-Jeunesse 2027 (demandesub2027_docs — copie seule, jamais purgées du cloud)
+    if enfance_docs_blobs:
+        enf_portail_map = {
+            str(ed.get("id")): str(ed.get("portail_dossier_id"))
+            for ed in dataset.get("demandesub2027_dossiers", [])
+            if ed.get("id") and ed.get("portail_dossier_id")
+        }
+        for doc_meta, content in enfance_docs_blobs:
+            ed_id = str(doc_meta.get("dossier_id") or "")
+            doc_uid = sanitize_name(str(doc_meta.get("id") or "")[:8], 8)
+            uid_prefix = f"{doc_uid}_" if doc_uid else ""
+            portail_id = enf_portail_map.get(ed_id, "")
+            doc_type = sanitize_name(doc_meta.get("doc_type") or "pj", 20).upper()
+            raw_fname = sanitize_name(doc_meta.get("file_name") or Path(str(doc_meta.get("storage_path") or "document.pdf")).name, 80)
+            if portail_id and portail_id in dossier_dirs:
+                dest_rel = f"{dossier_dirs[portail_id]}/Justificatifs_Enfance_2027/{doc_type}_{uid_prefix}{raw_fname}"
+            else:
+                safe_ed = sanitize_name(ed_id or "SansDossier", 36)
+                dest_rel = f"{folder_prefix('2027', 'ENFANCE')}/Justificatifs_Enfance_2027/{safe_ed}/{doc_type}_{uid_prefix}{raw_fname}"
+            files[dest_rel] = content
+            if out_enfance_rel_paths is not None:
+                out_enfance_rel_paths.add(dest_rel)
 
     return files
 
@@ -597,7 +703,7 @@ def sync_folder(
     dataset: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     download_storage: bool = True,
     access_token: Optional[str] = None,
-    purge_storage: bool = True,
+    purge_storage: bool = False,
     allowed_pole_code: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
@@ -605,16 +711,16 @@ def sync_folder(
     - Ne touche JAMAIS aux fichiers ou dossiers ajoutés manuellement par les fonctionnaires.
     - Supprime uniquement les anciens fichiers gérés qui ne figurent plus dans le nouveau plan
       (ex. lors d'une bascule ANNEE_POLE <-> POLE_ANNEE).
-    - Relais cloud économe : si purge_storage=True, un justificatif téléchargé depuis
-      Supabase Storage n'est supprimé du cloud qu'après vérification SHA-256 sur disque,
-      et conservé dans `archived_storage` pour ne jamais être effacé lors des synchros suivantes.
+    - Relais cloud économe : si purge_storage=True (désactivé par défaut), un justificatif
+      téléchargé depuis Supabase Storage n'est supprimé du cloud qu'après vérification SHA-256
+      sur disque, et conservé dans `archived_storage`.
     """
     root = Path(target_dir).expanduser().resolve()
     if not str(target_dir).strip():
         raise ValueError("Aucun dossier cible configuré.")
     root.mkdir(parents=True, exist_ok=True)
 
-    with DistributedFolderLock(root):
+    with DistributedFolderLock(root) as folder_lock:
         manifest_path = root / MANIFEST_FILENAME
         old_manifest: Dict[str, Any] = {
             "layout_mode": layout_mode,
@@ -629,11 +735,22 @@ def sync_folder(
             except Exception:
                 pass
 
-        old_managed: Dict[str, str] = dict(old_manifest.get("managed_files") or {})
+        scope_key = f"POLE:{allowed_pole_code}" if allowed_pole_code else "ALL"
+        raw_scopes = old_manifest.get("managed_by_scope")
+        managed_by_scope: Dict[str, Dict[str, str]] = {}
+        if isinstance(raw_scopes, dict):
+            for sk, smap in raw_scopes.items():
+                if isinstance(smap, dict):
+                    managed_by_scope[str(sk)] = dict(smap)
+        elif isinstance(old_manifest.get("managed_files"), dict) and old_manifest.get("managed_files"):
+            managed_by_scope["ALL"] = dict(old_manifest["managed_files"])
+
+        old_scope_managed: Dict[str, str] = dict(managed_by_scope.get(scope_key) or {})
         archived_storage: Dict[str, str] = dict(old_manifest.get("archived_storage") or {})
 
         api = client
         storage_blobs: Dict[str, bytes] = {}
+        enfance_docs_blobs: List[Tuple[Dict[str, Any], bytes]] = []
         if dataset is None:
             api = api or SupabaseSyncClient(access_token=access_token)
             dataset = {
@@ -644,6 +761,9 @@ def sync_folder(
                 "prestations_nature_consommees": api.fetch_table("prestations_nature_consommees"),
                 "interventions_techniques": api.fetch_table("interventions_techniques", optional=True),
             }
+            if allowed_pole_code in (None, "ENFANCE"):
+                dataset["demandesub2027_dossiers"] = api.fetch_table("demandesub2027_dossiers", select="id,portail_dossier_id", optional=True)
+                dataset["demandesub2027_documents"] = api.fetch_table("demandesub2027_documents", optional=True)
             if download_storage:
                 allowed_dossier_ids = {
                     str(d.get("id")) for d in dataset.get("dossiers_subventions", []) if d.get("id")
@@ -654,19 +774,36 @@ def sync_folder(
                         continue
                     # Un Pôle métier ne télécharge et ne purge que les justificatifs de ses propres dossiers
                     if allowed_pole_code:
-                        first_seg = name.split("/", 1)[0]
-                        if first_seg not in allowed_dossier_ids:
+                        segs = [s for s in name.split("/") if s]
+                        matches_dossier = (segs and segs[0] in allowed_dossier_ids) or (len(segs) > 1 and segs[1] in allowed_dossier_ids)
+                        if not matches_dossier:
                             continue
                     blob = api.download_storage_file("justificatifs-subventions", name)
                     if blob is not None:
                         storage_blobs[name] = blob
+                    folder_lock.heartbeat()
+
+                # Copie locale des pièces Enfance 2027 (jamais purgées de demandesub2027_docs)
+                if allowed_pole_code in (None, "ENFANCE"):
+                    for doc_meta in dataset.get("demandesub2027_documents", []):
+                        spath = doc_meta.get("storage_path")
+                        if not spath:
+                            continue
+                        blob = api.download_storage_file("demandesub2027_docs", spath)
+                        if blob is not None:
+                            enfance_docs_blobs.append((doc_meta, blob))
+                        folder_lock.heartbeat()
 
         storage_rel_map: Dict[str, str] = {}
+        enfance_rel_paths: set = set()
         desired_files = compute_sync_plan(
             dataset,
             layout_mode=layout_mode,
             storage_blobs=storage_blobs,
             out_storage_rel_map=storage_rel_map,
+            enfance_docs_blobs=enfance_docs_blobs,
+            out_enfance_rel_paths=enfance_rel_paths,
+            allowed_pole_code=allowed_pole_code,
         )
 
         written = 0
@@ -676,9 +813,24 @@ def sync_folder(
         new_managed: Dict[str, str] = {}
 
         # Écriture atomique uniquement si le hash SHA-256 diffère
-        for rel_posix, content in desired_files.items():
-            dest = root.joinpath(*rel_posix.split("/"))
+        for idx_file, (rel_posix, content) in enumerate(desired_files.items()):
+            if idx_file % 25 == 0:
+                folder_lock.heartbeat()
+            dest = safe_resolve_under(root, *rel_posix.split("/"))
             digest = sha256_bytes(content)
+
+            if rel_posix in enfance_rel_paths:
+                # Pièce Enfance 2027 : copie atomique + conservation en archived_storage sans purge cloud
+                already_ok = dest.exists() and sha256_file(dest) == digest
+                if already_ok:
+                    skipped += 1
+                else:
+                    atomic_write_bytes(dest, content)
+                    written += 1
+                if dest.is_file() and sha256_file(dest) == digest:
+                    archived_storage[rel_posix] = digest
+                    old_scope_managed.pop(rel_posix, None)
+                continue
 
             if rel_posix in storage_rel_map:
                 # Fichier issu du relais Supabase Storage
@@ -693,7 +845,7 @@ def sync_folder(
                 disk_verified = dest.is_file() and sha256_file(dest) == digest
                 if disk_verified:
                     archived_storage[rel_posix] = digest
-                    old_managed.pop(rel_posix, None)
+                    old_scope_managed.pop(rel_posix, None)
                     if purge_storage and api is not None:
                         remote_name = storage_rel_map[rel_posix]
                         if api.delete_storage_file("justificatifs-subventions", remote_name):
@@ -701,16 +853,26 @@ def sync_folder(
                 continue
 
             new_managed[rel_posix] = digest
-            if dest.exists() and old_managed.get(rel_posix) == digest:
+            if dest.exists() and (old_scope_managed.get(rel_posix) == digest or sha256_file(dest) == digest):
                 skipped += 1
                 continue
             atomic_write_bytes(dest, content)
             written += 1
 
-        # Suppression des seuls anciens fichiers gérés (HTML/CSV) obsolètes (jamais archived_storage)
-        for old_rel in sorted(old_managed.keys(), reverse=True):
-            if old_rel not in new_managed and old_rel not in archived_storage:
-                old_path = root.joinpath(*old_rel.split("/"))
+        # Mise à jour du manifeste cloisonné par périmètre (aucune suppression inter-pôles sur dossier partagé)
+        managed_by_scope[scope_key] = dict(new_managed)
+        other_scopes_files: set = set()
+        for sk, smap in managed_by_scope.items():
+            if sk != scope_key:
+                other_scopes_files.update(smap.keys())
+
+        # Suppression des seuls anciens fichiers gérés du même périmètre (HTML/CSV) devenus obsolètes
+        for old_rel in sorted(old_scope_managed.keys(), reverse=True):
+            if old_rel not in new_managed and old_rel not in archived_storage and old_rel not in other_scopes_files:
+                try:
+                    old_path = safe_resolve_under(root, *old_rel.split("/"))
+                except ValueError:
+                    continue
                 if old_path.is_file():
                     try:
                         old_path.unlink()
@@ -729,11 +891,16 @@ def sync_folder(
                             break
                         parent = parent.parent
 
+        flat_managed: Dict[str, str] = {}
+        for smap in managed_by_scope.values():
+            flat_managed.update(smap)
+
         new_manifest = {
             "layout_mode": layout_mode,
             "updated_at": dt.datetime.now().isoformat(timespec="seconds"),
             "host": socket.gethostname(),
-            "managed_files": new_managed,
+            "managed_files": flat_managed,
+            "managed_by_scope": managed_by_scope,
             "archived_storage": archived_storage,
         }
         atomic_write_bytes(manifest_path, json.dumps(new_manifest, ensure_ascii=False, indent=2).encode("utf-8"))

@@ -9,8 +9,26 @@ window.CCMVR = window.CCMVR || {};
 
 window.CCMVR.DocGenerator = {
 
+    _esc(val) {
+        if (window.CCMVR && typeof window.CCMVR.escapeHtml === 'function') {
+            return window.CCMVR.escapeHtml(val);
+        }
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    },
+
+    _escNl(val) {
+        return this._esc(val).replace(/\n/g, '<br/>');
+    },
+
     // 1. Construction HTML officielle de la Convention complète (Socle commun ou Hors Cadre + Annexes par type)
     buildFullConventionHTML({ convention, dossier, structure, pole, valeursCriteres, criteresPole, prestationsNature, annexeMetierTexte, annexePoleModele }) {
+        const esc = (v) => this._esc(v);
+        const escNl = (v) => this._escNl(v);
         if (convention && (convention.is_avenant || convention.type_convention === 'AVENANT')) {
             return this.buildAvenantHTML({ convention, dossier, structure, pole, prestationsNature });
         }
@@ -51,10 +69,10 @@ window.CCMVR.DocGenerator = {
         const articlesHtml = articles.map((a, idx) => `
             <div style="margin-bottom: 14px; page-break-inside: avoid;">
                 <h4 style="font-size: 10.5pt; font-weight: 700; color: #0f172a; margin: 0 0 4px 0; text-transform: uppercase;">
-                    Article ${a.num || (idx + 1)} — ${a.titre}
+                    Article ${esc(a.num || (idx + 1))} — ${esc(a.titre)}
                 </h4>
                 <p style="font-size: 9.8pt; line-height: 1.5; color: #1e293b; margin: 0; text-align: justify;">
-                    ${a.contenu}
+                    ${escNl(a.contenu)}
                 </p>
             </div>
         `).join('');
@@ -71,8 +89,8 @@ window.CCMVR.DocGenerator = {
             }
             return `
                 <tr>
-                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt;">${c.libelle}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt; font-weight: 700; text-align: right;">${displayVal}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt;">${esc(c.libelle)}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt; font-weight: 700; text-align: right;">${esc(displayVal)}</td>
                 </tr>
             `;
         }).join('');
@@ -83,8 +101,8 @@ window.CCMVR.DocGenerator = {
             return `
                 <tr>
                     <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9pt;">${fin.formatDate(p.date_debut)}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9pt;">${p.type_libelle || p.observations || 'Prestation communautaire'}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9pt; text-align: center;">${p.quantite} ${p.unite || ''}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9pt;">${esc(p.type_libelle || p.observations || 'Prestation communautaire')}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9pt; text-align: center;">${esc(p.quantite)} ${esc(p.unite || '')}</td>
                     <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9pt; text-align: right;">${fin.formatCurrency(p.tarif_unitaire_applique)}</td>
                     <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9pt; font-weight: 700; text-align: right;">${fin.formatCurrency(totalLigne)}</td>
                 </tr>
@@ -107,8 +125,8 @@ window.CCMVR.DocGenerator = {
 
         const clausesPoleHtml = activeAnnexeClauses.map((cl, idx) => `
             <div style="margin-bottom: 10px;">
-                <div style="font-size: 9.5pt; font-weight: 700; color: #1e3a8a;">${idx + 1}. ${cl.titre}</div>
-                <div style="font-size: 9pt; color: #334155; line-height: 1.45; text-align: justify;">${cl.texte}</div>
+                <div style="font-size: 9.5pt; font-weight: 700; color: #1e3a8a;">${idx + 1}. ${esc(cl.titre)}</div>
+                <div style="font-size: 9pt; color: #334155; line-height: 1.45; text-align: justify;">${escNl(cl.texte)}</div>
             </div>
         `).join('');
 
@@ -144,10 +162,10 @@ window.CCMVR.DocGenerator = {
         const sigAssoStatus = isAssoSigned
             ? `<div style="margin-top:8px; padding:10px; background:#ecfdf5; border:1px solid #10b981; border-radius:6px; font-size:8.5pt; color:#065f46; break-inside:avoid; page-break-inside:avoid;">
                  <strong>✓ SIGNÉ ÉLECTRONIQUEMENT PAR L'ASSOCIATION (SES)</strong><br/>
-                 Signataire : ${convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`} (${structure?.representant_fonction || 'Président(e)'})<br/>
+                 Signataire : ${esc(convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`)} (${esc(structure?.representant_fonction || 'Président(e)')})<br/>
                  Date & Horodatage : ${fin.formatDate(convention.date_signature_asso || new Date())}<br/>
-                 ${convention.audit_signature_asso?.email ? `Courriel de validation : ${convention.audit_signature_asso.email}<br/>` : ''}
-                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte certifiée : ${convention.audit_signature_asso?.hash || sealAssoHash}</span>
+                 ${convention.audit_signature_asso?.email ? `Courriel de validation : ${esc(convention.audit_signature_asso.email)}<br/>` : ''}
+                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte certifiée : ${esc(convention.audit_signature_asso?.hash || sealAssoHash)}</span>
                </div>`
             : `<div style="margin-top:10px; min-height:85px; border:1px dashed #94a3b8; border-radius:6px; padding:8px; font-size:8pt; color:#475569; break-inside:avoid; page-break-inside:avoid;">
                  Signature manuscrite et cachet de l'Association :<br/>
@@ -225,10 +243,10 @@ window.CCMVR.DocGenerator = {
                     ${typeBannerTitle}
                 </div>
                 <h1 style="font-size: 15pt; font-weight: 800; margin: 6px 0;">
-                    ${structure ? structure.nom_officiel : 'ASSOCIATION PARTENAIRE'}
+                    ${esc(structure ? structure.nom_officiel : 'ASSOCIATION PARTENAIRE')}
                 </h1>
                 <div style="font-size: 9.5pt; color: #e2e8f0; margin-bottom: 4px; font-weight: 600;">
-                    Objet : ${activeIntituleObjet}
+                    Objet : ${esc(activeIntituleObjet)}
                 </div>
                 <div style="font-size: 9pt; color: #cbd5e1;">
                     Période d'exécution : du ${fin.formatDate(dateDebut)} au ${fin.formatDate(dateFin)}
@@ -246,10 +264,10 @@ window.CCMVR.DocGenerator = {
                 </p>
                 <p style="margin: 0 0 6px 0;"><strong>ET :</strong></p>
                 <p style="margin: 0;">
-                    L'Association <strong>« ${structure?.nom_officiel || 'À COMPLÉTER'} »</strong>, association régie par la loi du 1er juillet 1901,<br/>
-                    <strong>N° SIREN :</strong> <span style="font-family:monospace;">${siren}</span> &nbsp;|&nbsp; <strong>SIRET Siège :</strong> <span style="font-family:monospace;">${structure?.siret || 'Non renseigné'}</span> &nbsp;|&nbsp; <strong>N° RNA :</strong> <span style="font-family:monospace;">${structure?.rna || 'Non renseigné'}</span><br/>
-                    <strong>Siège social :</strong> ${structure?.adresse_siege || ''}, ${structure?.code_postal || ''} ${structure?.ville || ''}<br/>
-                    Représentée par <strong>${structure?.representant_prenom || ''} ${structure?.representant_nom || 'À compléter'}</strong>, agissant en qualité de <strong>${structure?.representant_fonction || 'Président(e) / Personne dûment habilitée'}</strong>,<br/>
+                    L'Association <strong>« ${esc(structure?.nom_officiel || 'À COMPLÉTER')} »</strong>, association régie par la loi du 1er juillet 1901,<br/>
+                    <strong>N° SIREN :</strong> <span style="font-family:monospace;">${esc(siren)}</span> &nbsp;|&nbsp; <strong>SIRET Siège :</strong> <span style="font-family:monospace;">${esc(structure?.siret || 'Non renseigné')}</span> &nbsp;|&nbsp; <strong>N° RNA :</strong> <span style="font-family:monospace;">${esc(structure?.rna || 'Non renseigné')}</span><br/>
+                    <strong>Siège social :</strong> ${esc(structure?.adresse_siege || '')}, ${esc(structure?.code_postal || '')} ${esc(structure?.ville || '')}<br/>
+                    Représentée par <strong>${esc(structure?.representant_prenom || '')} ${esc(structure?.representant_nom || 'À compléter')}</strong>, agissant en qualité de <strong>${esc(structure?.representant_fonction || 'Président(e) / Personne dûment habilitée')}</strong>,<br/>
                     <em>Ci-après dénommée « l'Association », d'autre part.</em>
                 </p>
             </div>
@@ -270,16 +288,16 @@ window.CCMVR.DocGenerator = {
             <!-- ANNEXE 1 : DISPOSITIONS SPÉCIFIQUES MÉTIERS DU PÔLE SELON LE TYPE DE CONVENTION -->
             <div style="page-break-before: always; margin-top: 28px; margin-bottom: 24px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px;">
                 <div style="font-size: 11pt; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 6px;">
-                    Annexe 1 — ${customPoleAnnexe.intitule || `Dispositions Spécifiques (${typeInfo.shortLabel || typeInfo.label})`} — ${pole ? pole.libelle : 'Pôle Métier'}
+                    Annexe 1 — ${esc(customPoleAnnexe.intitule || `Dispositions Spécifiques (${typeInfo.shortLabel || typeInfo.label})`)} — ${esc(pole ? pole.libelle : 'Pôle Métier')}
                 </div>
                 <p style="font-size: 9.5pt; color: #334155; margin-bottom: 12px;">
-                    <strong>Objet opérationnel :</strong> ${activeIntituleObjet}
+                    <strong>Objet opérationnel :</strong> ${esc(activeIntituleObjet)}
                 </p>
 
                 <!-- Clauses spécifiques rédigées par le Pôle Métier -->
                 <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; margin-bottom: 14px;">
                     <div style="font-size: 9.5pt; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 8px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px;">
-                        Clauses et modalités techniques de l'Annexe (${pole ? pole.libelle : 'Service instructeur'})
+                        Clauses et modalités techniques de l'Annexe (${esc(pole ? pole.libelle : 'Service instructeur')})
                     </div>
                     ${clausesPoleHtml || '<div style="font-size:9pt; color:#64748b;">Aucune clause additionnelle renseignée.</div>'}
                 </div>
@@ -287,7 +305,7 @@ window.CCMVR.DocGenerator = {
                 ${activePrescriptions ? `
                     <div style="background:#eff6ff; padding:12px; border-left:4px solid #2563eb; border-radius:4px; font-size:9.5pt; margin-bottom:14px;">
                         <strong>Prescriptions particulières applicables à l'Association :</strong><br/>
-                        ${activePrescriptions}
+                        ${escNl(activePrescriptions)}
                     </div>
                 ` : ''}
 
@@ -365,12 +383,12 @@ window.CCMVR.DocGenerator = {
                         Feuille de Clôture & Signatures Officielles
                     </div>
                     <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                        <span>Dossier / Acte N° : <strong style="color: #0f172a; font-family: monospace;">#${codeHex}</strong></span>
+                        <span>Dossier / Acte N° : <strong style="color: #0f172a; font-family: monospace;">#${esc(codeHex)}</strong></span>
                         <span>Millésime : <strong style="color: #0f172a;">${annee}</strong></span>
-                        <span>Structure : <strong style="color: #0f172a;">${structure?.nom_officiel || structure?.nom_dusage || 'Association'}</strong> (SIREN : ${siren})</span>
+                        <span>Structure : <strong style="color: #0f172a;">${esc(structure?.nom_officiel || structure?.nom_dusage || 'Association')}</strong> (SIREN : ${esc(siren)})</span>
                     </div>
                     <div style="margin-top: 4px; font-style: italic; color: #64748b; font-size: 8pt;">
-                        Objet : ${activeIntituleObjet} — Montant voté : ${fin.formatCurrency(montantRetenu)}
+                        Objet : ${esc(activeIntituleObjet)} — Montant voté : ${fin.formatCurrency(montantRetenu)}
                     </div>
                 </div>
                 <p style="font-size: 9.5pt; margin-bottom: 14px;">
@@ -379,8 +397,8 @@ window.CCMVR.DocGenerator = {
                 <table style="width: 100%; border-collapse: collapse;">
                     <tr>
                         <td style="width: 48%; vertical-align: top; padding-right: 12px;">
-                            <div style="font-size: 9.5pt; font-weight: 700; color: #0f172a;">Pour l'Association « ${structure?.nom_dusage || structure?.nom_officiel || ''} »</div>
-                            <div style="font-size: 8.5pt; color: #475569;">${structure?.representant_fonction || 'La personne dûment habilitée'} : ${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}</div>
+                            <div style="font-size: 9.5pt; font-weight: 700; color: #0f172a;">Pour l'Association « ${esc(structure?.nom_dusage || structure?.nom_officiel || '')} »</div>
+                            <div style="font-size: 8.5pt; color: #475569;">${esc(structure?.representant_fonction || 'La personne dûment habilitée')} : ${esc(structure?.representant_prenom || '')} ${esc(structure?.representant_nom || '')}</div>
                             ${sigAssoStatus}
                         </td>
                         <td style="width: 4%;"></td>
@@ -400,6 +418,7 @@ window.CCMVR.DocGenerator = {
     buildAttestationNatureHTML({ structure, annee, prestationsNature }) {
         const cfg = window.CCMVR.CONFIG;
         const fin = window.CCMVR.FinanceEngine;
+        const esc = (v) => this._esc(v);
         const codeCert = fin.generateHexId();
         const siren = (structure?.siret || '').replace(/\s+/g, '').slice(0, 9) || '';
         const totalNature = (prestationsNature || []).reduce((acc, p) => acc + (parseFloat(p.montant_total_valorise) || (parseFloat(p.quantite || 0) * parseFloat(p.tarif_unitaire_applique || 0))), 0);
@@ -409,8 +428,8 @@ window.CCMVR.DocGenerator = {
             return `
                 <tr>
                     <td style="border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 9.5pt;">${fin.formatDate(p.date_debut)}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 9.5pt;"><strong>${p.type_libelle || 'Mise à disposition'}</strong><br/><span style="font-size:8.5pt; color:#64748b;">${p.observations || ''}</span></td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 9.5pt; text-align: center;">${p.quantite} ${p.unite || ''}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 9.5pt;"><strong>${esc(p.type_libelle || 'Mise à disposition')}</strong><br/><span style="font-size:8.5pt; color:#64748b;">${esc(p.observations || '')}</span></td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 9.5pt; text-align: center;">${esc(p.quantite)} ${esc(p.unite || '')}</td>
                     <td style="border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 9.5pt; text-align: right;">${fin.formatCurrency(p.tarif_unitaire_applique)}</td>
                     <td style="border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 9.5pt; font-weight: 700; text-align: right;">${fin.formatCurrency(totalLigne)}</td>
                 </tr>
@@ -451,9 +470,9 @@ window.CCMVR.DocGenerator = {
 
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 20px; font-size: 9.5pt; line-height: 1.5;">
                 La Présidente de la <strong>${cfg.COLLECTIVITE_NOM}</strong> certifie que l'association ci-après désignée :<br/><br/>
-                <strong>Dénomination :</strong> ${structure?.nom_officiel || ''}<br/>
-                <strong>N° SIREN :</strong> <span style="font-family:monospace;">${siren}</span> &nbsp;|&nbsp; <strong>SIRET :</strong> <span style="font-family:monospace;">${structure?.siret || ''}</span> &nbsp;|&nbsp; <strong>N° RNA :</strong> <span style="font-family:monospace;">${structure?.rna || ''}</span><br/>
-                <strong>Siège social :</strong> ${structure?.adresse_siege || ''}, ${structure?.code_postal || ''} ${structure?.ville || ''}<br/><br/>
+                <strong>Dénomination :</strong> ${esc(structure?.nom_officiel || '')}<br/>
+                <strong>N° SIREN :</strong> <span style="font-family:monospace;">${esc(siren)}</span> &nbsp;|&nbsp; <strong>SIRET :</strong> <span style="font-family:monospace;">${esc(structure?.siret || '')}</span> &nbsp;|&nbsp; <strong>N° RNA :</strong> <span style="font-family:monospace;">${esc(structure?.rna || '')}</span><br/>
+                <strong>Siège social :</strong> ${esc(structure?.adresse_siege || '')}, ${esc(structure?.code_postal || '')} ${esc(structure?.ville || '')}<br/><br/>
                 a bénéficié, au cours de l'exercice civil <strong>${annee}</strong>, des mises à disposition gracieuses et prestations techniques communautaires suivantes, valorisées selon le barème en vigueur pour l'exercice ${annee} :
             </div>
 
@@ -679,6 +698,8 @@ window.CCMVR.DocGenerator = {
         const cfg = window.CCMVR.CONFIG;
         const fin = window.CCMVR.FinanceEngine;
         const store = window.CCMVR.Store;
+        const esc = (v) => this._esc(v);
+        const escNl = (v) => this._escNl(v);
 
         const numAv = convention.numero_avenant || 1;
         const parentConv = convention.parentConvention || (convention.parent_convention_id ? store.state.conventions.find(c => c.id === convention.parent_convention_id) : null);
@@ -721,10 +742,10 @@ window.CCMVR.DocGenerator = {
         const articlesHtml = articles.map((a, idx) => `
             <div style="margin-bottom: 16px; page-break-inside: avoid;">
                 <h4 style="font-size: 10.5pt; font-weight: 700; color: #1e3a8a; margin: 0 0 6px 0; text-transform: uppercase;">
-                    ${a.titre || `Article ${idx + 1}`}
+                    ${esc(a.titre || `Article ${idx + 1}`)}
                 </h4>
                 <p style="font-size: 9.8pt; line-height: 1.55; color: #1e293b; margin: 0; text-align: justify;">
-                    ${a.contenu}
+                    ${escNl(a.contenu)}
                 </p>
             </div>
         `).join('');
@@ -732,10 +753,10 @@ window.CCMVR.DocGenerator = {
         const sigAssoStatus = isAssoSigned
             ? `<div style="margin-top:8px; padding:10px; background:#ecfdf5; border:1px solid #10b981; border-radius:6px; font-size:8.5pt; color:#065f46; break-inside:avoid; page-break-inside:avoid;">
                  <strong>✓ SIGNÉ ÉLECTRONIQUEMENT PAR L'ASSOCIATION (SES)</strong><br/>
-                 Signataire : ${convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`} (${structure?.representant_fonction || 'Président(e)'})<br/>
+                 Signataire : ${esc(convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`)} (${esc(structure?.representant_fonction || 'Président(e)')})<br/>
                  Date & Horodatage : ${fin.formatDate(convention.date_signature_asso || new Date())}<br/>
-                 ${convention.audit_signature_asso?.email ? `Courriel de validation : ${convention.audit_signature_asso.email}<br/>` : ''}
-                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte certifiée : ${convention.audit_signature_asso?.hash || `eIDAS-CCMVR-${annee}-${codeHex}-ASSO`}</span>
+                 ${convention.audit_signature_asso?.email ? `Courriel de validation : ${esc(convention.audit_signature_asso.email)}<br/>` : ''}
+                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte certifiée : ${esc(convention.audit_signature_asso?.hash || `eIDAS-CCMVR-${annee}-${codeHex}-ASSO`)}</span>
                </div>`
             : `<div style="margin-top:10px; min-height:85px; border:1px dashed #94a3b8; border-radius:6px; padding:8px; font-size:8pt; color:#475569; break-inside:avoid; page-break-inside:avoid;">
                  Signature manuscrite et cachet de l'Association :<br/>
@@ -812,10 +833,10 @@ window.CCMVR.DocGenerator = {
                     AVENANT N° ${numAv} MODIFICATIF À LA CONVENTION N° ${annee}-${parentCodeHex}
                 </div>
                 <h1 style="font-size: 15pt; font-weight: 800; margin: 8px 0;">
-                    ${structure ? structure.nom_officiel : 'ASSOCIATION PARTENAIRE'}
+                    ${esc(structure ? structure.nom_officiel : 'ASSOCIATION PARTENAIRE')}
                 </h1>
                 <div style="font-size: 9.5pt; color: #e2e8f0; margin-bottom: 4px; font-weight: 600;">
-                    Objet : ${convention.objet_avenant || 'Modification des conditions d\'accompagnement et des dispositions financières'}
+                    Objet : ${esc(convention.objet_avenant || 'Modification des conditions d\'accompagnement et des dispositions financières')}
                 </div>
                 <div style="font-size: 9pt; color: #cbd5e1;">
                     Période d'effet : Année budgétaire ${annee}
@@ -833,10 +854,10 @@ window.CCMVR.DocGenerator = {
                 </p>
                 <p style="margin: 0 0 6px 0;"><strong>ET :</strong></p>
                 <p style="margin: 0;">
-                    L'Association <strong>« ${structure?.nom_officiel || 'À COMPLÉTER'} »</strong>, association régie par la loi du 1er juillet 1901,<br/>
-                    <strong>N° SIREN :</strong> <span style="font-family:monospace;">${siren}</span> &nbsp;|&nbsp; <strong>SIRET Siège :</strong> <span style="font-family:monospace;">${structure?.siret || 'Non renseigné'}</span><br/>
-                    <strong>Siège social :</strong> ${structure?.adresse_siege || ''}, ${structure?.code_postal || ''} ${structure?.ville || ''}<br/>
-                    Représentée par <strong>${structure?.representant_prenom || ''} ${structure?.representant_nom || 'À compléter'}</strong>, agissant en qualité de <strong>${structure?.representant_fonction || 'Président(e) / Personne dûment habilitée'}</strong>,<br/>
+                    L'Association <strong>« ${esc(structure?.nom_officiel || 'À COMPLÉTER')} »</strong>, association régie par la loi du 1er juillet 1901,<br/>
+                    <strong>N° SIREN :</strong> <span style="font-family:monospace;">${esc(siren)}</span> &nbsp;|&nbsp; <strong>SIRET Siège :</strong> <span style="font-family:monospace;">${esc(structure?.siret || 'Non renseigné')}</span><br/>
+                    <strong>Siège social :</strong> ${esc(structure?.adresse_siege || '')}, ${esc(structure?.code_postal || '')} ${esc(structure?.ville || '')}<br/>
+                    Représentée par <strong>${esc(structure?.representant_prenom || '')} ${esc(structure?.representant_nom || 'À compléter')}</strong>, agissant en qualité de <strong>${esc(structure?.representant_fonction || 'Président(e) / Personne dûment habilitée')}</strong>,<br/>
                     <em>Ci-après dénommée « l'Association », d'autre part.</em>
                 </p>
             </div>
@@ -895,10 +916,10 @@ window.CCMVR.DocGenerator = {
                     <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                         <span>Acte N° : <strong style="color: #0f172a; font-family: monospace;">#${codeHex}</strong></span>
                         <span>Convention d'origine : <strong style="color: #0f172a; font-family: monospace;">#${parentCodeHex}</strong></span>
-                        <span>Structure : <strong style="color: #0f172a;">${structure?.nom_officiel || structure?.nom_dusage || 'Association'}</strong> (SIREN : ${siren})</span>
+                        <span>Structure : <strong style="color: #0f172a;">${esc(structure?.nom_officiel || structure?.nom_dusage || 'Association')}</strong> (SIREN : ${esc(siren)})</span>
                     </div>
                     <div style="margin-top: 4px; font-style: italic; color: #64748b; font-size: 8pt;">
-                        Objet : ${convention.objet_avenant || 'Avenant modificateur'} — Montant consolidé : ${fin.formatCurrency(montantNouveau)}
+                        Objet : ${esc(convention.objet_avenant || 'Avenant modificateur')} — Montant consolidé : ${fin.formatCurrency(montantNouveau)}
                     </div>
                 </div>
                 <p style="font-size: 9.5pt; margin-bottom: 14px;">

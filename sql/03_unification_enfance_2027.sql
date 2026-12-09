@@ -71,6 +71,7 @@ $$;
 UPDATE public.profiles
 SET role = 'elu',
     pole_code = NULL,
+    structure_id = NULL,
     nom_complet = COALESCE(nom_complet, 'Élus & Commission CCMVR'),
     updated_at = NOW()
 WHERE lower(email) = 'elus@ccmvr.fr';
@@ -111,6 +112,33 @@ DROP POLICY IF EXISTS "Interventions_select_elu" ON public.interventions_techniq
 CREATE POLICY "Interventions_select_elu" ON public.interventions_techniques
     FOR SELECT TO authenticated
     USING (public.ccmvr_is_elu() AND statut = 'REALISE');
+
+DROP POLICY IF EXISTS "Valeurs_select_elu" ON public.valeurs_criteres;
+CREATE POLICY "Valeurs_select_elu" ON public.valeurs_criteres
+    FOR SELECT TO authenticated
+    USING (
+        public.ccmvr_is_elu()
+        AND EXISTS (
+            SELECT 1 FROM public.dossiers_subventions d
+            WHERE d.id = dossier_id AND d.statut_workflow <> 'BROUILLON'
+        )
+    );
+
+DROP POLICY IF EXISTS "Justificatifs_select_auth" ON storage.objects;
+CREATE POLICY "Justificatifs_select_auth" ON storage.objects
+    FOR SELECT TO authenticated
+    USING (
+        bucket_id = 'justificatifs-subventions'
+        AND (
+            public.ccmvr_is_staff()
+            OR public.ccmvr_is_elu()
+            OR EXISTS (
+                SELECT 1 FROM public.dossiers_subventions d
+                WHERE d.id::text = split_part(name, '/', 1)
+                  AND d.structure_id = public.ccmvr_user_structure_id()
+            )
+        )
+    );
 
 -- ------------------------------------------------------------------------------
 -- 2. FONCTIONS UTILITAIRES demandesub2027_
@@ -680,7 +708,9 @@ DECLARE
   v_structure_id uuid;
   v_portail_id uuid;
   v_existing_wf text;
+  v_existing_notes text;
   v_target_wf text;
+  v_merged_notes text;
   v_services_txt text;
   v_intitule text;
   v_code_hex text;
@@ -782,13 +812,14 @@ BEGIN
   -- Vérifier s'il existe déjà un dossier Portail lié
   v_portail_id := v_dos.portail_dossier_id;
   IF v_portail_id IS NOT NULL THEN
-    SELECT statut_workflow INTO v_existing_wf
+    SELECT statut_workflow, notes_internes_pole INTO v_existing_wf, v_existing_notes
     FROM public.dossiers_subventions
     WHERE id = v_portail_id;
 
     IF NOT FOUND THEN
       v_portail_id := NULL;
       v_existing_wf := NULL;
+      v_existing_notes := NULL;
     END IF;
   END IF;
 
@@ -830,10 +861,32 @@ BEGIN
         v_target_wf := p_force_statut;
       ELSIF v_existing_wf = 'INCOMPLET' THEN
         v_target_wf := 'RETOUR_INCOMPLET_SOUMIS';
+      ELSIF v_existing_wf IS NOT NULL AND v_existing_wf NOT IN ('BROUILLON', 'INCOMPLET') THEN
+        -- Ne jamais rétrograder un dossier déjà engagé dans le circuit (DEPOSE, VISE_CDG, VALIDE_COMMISSION, VOTE_CONSEIL...)
+        v_target_wf := v_existing_wf;
       ELSIF v_dos.statut IN ('soumis', 'valide') THEN
-        v_target_wf := CASE WHEN v_existing_wf = 'RETOUR_INCOMPLET_SOUMIS' THEN 'RETOUR_INCOMPLET_SOUMIS' ELSE 'DEPOSE' END;
+        v_target_wf := 'DEPOSE';
       ELSE
         v_target_wf := v_existing_wf;
+      END IF;
+
+      -- Fusionner les métadonnées Enfance 2027 avec les éventuelles notes déjà saisies sur le Portail
+      v_merged_notes := v_notes_json;
+      IF v_existing_notes IS NOT NULL AND left(trim(v_existing_notes), 1) = '{' THEN
+        BEGIN
+          v_merged_notes := (
+            v_existing_notes::jsonb
+            || jsonb_build_object(
+              'enfance_2027_dossier_id', v_dos.id,
+              'enfance_2027_siren', v_asso.siren,
+              'enfance_2027_parcours', v_dos.parcours,
+              'description_projet', v_desc,
+              'motivation_demande', coalesce(v_dos.motivation_globale, v_services_txt)
+            )
+          )::text;
+        EXCEPTION WHEN OTHERS THEN
+          v_merged_notes := v_notes_json;
+        END;
       END IF;
 
       UPDATE public.dossiers_subventions
@@ -841,7 +894,7 @@ BEGIN
         intitule_projet = v_intitule,
         montant_demande = coalesce(v_dos.subvention_demandee_total, 0),
         statut_workflow = v_target_wf,
-        notes_internes_pole = v_notes_json,
+        notes_internes_pole = v_merged_notes,
         description_projet = v_desc,
         motivation_demande = coalesce(v_dos.motivation_globale, v_services_txt),
         date_depot = coalesce(date_depot, v_dos.submitted_at, NOW()),
@@ -1589,6 +1642,13 @@ BEGIN
     IF v_service_count = 0 THEN
       RAISE EXCEPTION 'Veuillez sélectionner au moins un service dans l''onglet Services.';
     END IF;
+
+    IF coalesce(v_dossier.declaration->>'q1', '') <> 'oui'
+       OR coalesce(v_dossier.declaration->>'q2', '') <> 'oui'
+       OR coalesce(v_dossier.declaration->>'q3', '') <> 'oui'
+       OR coalesce(v_dossier.declaration->>'q4', '') NOT IN ('oui', 'non') THEN
+      RAISE EXCEPTION 'Les engagements légaux obligatoires (obligations sociales/fiscales, Contrat d''Engagement Républicain et exactitude des informations) doivent être validés par « Oui ».';
+    END IF;
   ELSE
     SELECT count(*) INTO v_cerfa_count
     FROM public.demandesub2027_documents
@@ -1883,6 +1943,10 @@ DECLARE
   v_asso public.demandesub2027_associations%ROWTYPE;
   v_dossier_id uuid;
 BEGIN
+  IF public.ccmvr_is_elu() THEN
+    RAISE EXCEPTION 'Compte Élu strictement en lecture seule.';
+  END IF;
+
   IF length(v_digits_siren) = 9 THEN
     v_siren := v_digits_siren;
   ELSIF length(v_digits_siret) = 14 THEN
@@ -1979,6 +2043,10 @@ AS $$
 DECLARE
   v_asso public.demandesub2027_associations%ROWTYPE;
 BEGIN
+  IF public.ccmvr_is_elu() THEN
+    RAISE EXCEPTION 'Compte Élu strictement en lecture seule.';
+  END IF;
+
   SELECT * INTO v_asso
   FROM public.demandesub2027_associations
   WHERE access_token = coalesce(p_token, '');
@@ -2005,6 +2073,10 @@ AS $$
 DECLARE
   v_asso public.demandesub2027_associations%ROWTYPE;
 BEGIN
+  IF public.ccmvr_is_elu() THEN
+    RAISE EXCEPTION 'Compte Élu strictement en lecture seule.';
+  END IF;
+
   SELECT * INTO v_asso
   FROM public.demandesub2027_associations
   WHERE access_token = coalesce(p_token, '');
@@ -2035,6 +2107,10 @@ DECLARE
   v_dossier public.demandesub2027_dossiers%ROWTYPE;
   v_doc public.demandesub2027_documents%ROWTYPE;
 BEGIN
+  IF public.ccmvr_is_elu() THEN
+    RAISE EXCEPTION 'Compte Élu strictement en lecture seule.';
+  END IF;
+
   SELECT * INTO v_asso
   FROM public.demandesub2027_associations
   WHERE access_token = coalesce(p_token, '');
@@ -2115,7 +2191,14 @@ BEGIN
 END;
 $$;
 
--- Droits d'exécution RPC
+-- Droits d'exécution RPC (révocation explicite des helpers internes SECURITY DEFINER)
+REVOKE ALL ON FUNCTION public.demandesub2027_gen_code_acces() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.demandesub2027_resolve_auth_association(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.demandesub2027_sync_to_portail_dossier(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.demandesub2027_build_dossier_json(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.demandesub2027_save_dossier_internal(uuid, jsonb, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.demandesub2027_submit_dossier_internal(uuid, jsonb, timestamptz) FROM PUBLIC, anon, authenticated;
+
 GRANT EXECUTE ON FUNCTION public.ccmvr_is_elu() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.ccmvr_can_read_enfance_2027() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.ccmvr_can_write_enfance_2027() TO authenticated;
@@ -2158,9 +2241,10 @@ DROP POLICY IF EXISTS demandesub2027_storage_auth_insert ON storage.objects;
 CREATE POLICY demandesub2027_storage_auth_insert
   ON storage.objects
   FOR INSERT
-  TO authenticated
+  TO anon, authenticated
   WITH CHECK (
     bucket_id = 'demandesub2027_docs'
+    AND NOT public.ccmvr_is_elu()
     AND (
       public.ccmvr_can_write_enfance_2027()
       OR (

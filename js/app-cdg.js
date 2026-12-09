@@ -30,7 +30,8 @@ window.CCMVR.Modules.Cdg = {
         const totalNature = prestations.reduce((s, p) => s + (parseFloat(p.montant_total_valorise) || 0), 0);
         const dossiersSeuilCpo = dossiers.filter(d => parseFloat(d.montant_demande) >= 23000);
         const alertesConventions = conventions.filter(c => c.progress.daysLeft <= 90).length;
-        const horsCadrePending = conventions.filter(c => c.statut_signature === 'ATTENTE_VISA_CDG' || (c.normType === 'HORS_CADRE' && !c.visa_cdg_valide && c.statut_signature !== 'VALIDE'));
+        const horsCadrePending = conventions.filter(c => c.visaCdgHorsCadrePending);
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
 
         const avenantsPendingVisa = conventions.filter(c => c.visaCdgAvenantPending);
         const avenantsBoxHtml = avenantsPendingVisa.length > 0 ? `
@@ -48,7 +49,7 @@ window.CCMVR.Modules.Cdg = {
                             <div>
                                 <span class="font-mono-code font-extrabold text-purple-800">#${av.code_hex}</span>
                                 <span class="px-2 py-0.5 rounded bg-purple-100 text-purple-900 font-bold text-[10px] ml-1">Avenant n° ${av.numero_avenant || 1}</span>
-                                <strong class="text-slate-900 ml-2">${av.structure?.nom_officiel || 'Association'}</strong>
+                                <strong class="text-slate-900 ml-2">${esc(av.structure?.nom_officiel || 'Association')}</strong>
                                 <span class="text-purple-700 font-bold ml-1">• Variation : ${fin.formatCurrency(av.montant_delta)} (Nouveau total : ${fin.formatCurrency(av.montant_nouveau)})</span>
                                 <div class="text-[11px] text-slate-500 mt-0.5">Convention mère #${av.parentConvention?.code_hex || (av.code_hex.split('-AV')[0])} • Cumul annuel structure : <strong>${fin.formatCurrency(store.getCumulAnnuelStructure(av.structure_id, av.annee))}</strong></div>
                             </div>
@@ -81,8 +82,8 @@ window.CCMVR.Modules.Cdg = {
                             <div>
                                 <span class="font-mono-code font-extrabold text-rose-700">#${hc.code_hex}</span>
                                 <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px] ml-1">${hc.pole.code || 'PÔLE'}</span>
-                                <strong class="text-slate-900 ml-2">${hc.structure.nom_officiel}</strong>
-                                <span class="text-slate-500 ml-1">— ${hc.intitule_specifique || hc.type_convention}</span>
+                                <strong class="text-slate-900 ml-2">${esc(hc.structure.nom_officiel)}</strong>
+                                <span class="text-slate-500 ml-1">— ${esc(hc.intitule_specifique || hc.intitule || hc.type_convention)}</span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <button onclick="CCMVR.App.openCreateOrEditConventionModal('${hc.id}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-bold">
@@ -335,7 +336,7 @@ window.CCMVR.Modules.Cdg = {
                         (c.type_convention || '').toUpperCase().includes('MINIBUS') ||
                         (c.intitule || '').toUpperCase().includes('MINIBUS') ||
                         (c.customMeta?.nature_categories || []).includes('MINIBUS') ||
-                        (c.dossier?.categories_nature || []).includes('MINIBUS');
+                        (c.dossier?.nature_categories || c.dossier?.categories_nature || []).includes('MINIBUS');
                     if (!isMb) return false;
                 } else if (c.normType !== this.registreTypeFilter) {
                     return false;
@@ -345,18 +346,19 @@ window.CCMVR.Modules.Cdg = {
             if (this.registreStatutFilter === 'ATTENTE' && c.statut_signature === 'VALIDE') return false;
             if (this.registreStatutFilter === 'ALERTE' && c.progress.daysLeft > 90) return false;
             if (q) {
-                const hay = `${c.code_hex} ${c.structure.nom_officiel || ''} ${c.structure.siret || ''} ${c.intitule_specifique || ''} ${c.nom_fichier_pdf || ''} ${c.type_convention || ''}`.toLowerCase();
+                const hay = `${c.code_hex} ${c.structure.nom_officiel || ''} ${c.structure.siret || ''} ${c.intitule_specifique || ''} ${c.intitule || ''} ${c.nom_fichier_pdf || ''} ${c.type_convention || ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
         });
 
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
         const rowsHtml = filteredConventions.map(c => {
             const p = c.progress;
             const barColor = p.status === 'EXPIRE' ? 'bg-rose-600' : p.status === 'ALERTE_J30' ? 'bg-rose-500' : p.status === 'ALERTE_J90' ? 'bg-amber-500' : 'bg-emerald-500';
             const scanName = c.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${c.id}`);
             const isHorsCadre = c.normType === 'HORS_CADRE';
-            const needsVisaCdg = c.statut_signature === 'ATTENTE_VISA_CDG' || (isHorsCadre && !c.visa_cdg_valide && c.statut_signature !== 'VALIDE');
+            const needsVisaCdg = Boolean(c.visaCdgHorsCadrePending);
 
             const isDoubleSigned = c.statut_signature === 'VALIDE' || (c.isSignePresidente && c.isSigneAsso) || scanName;
             const sigBadge = needsVisaCdg
@@ -377,10 +379,10 @@ window.CCMVR.Modules.Cdg = {
                 <tr class="border-b border-slate-100 hover:bg-slate-50 transition">
                     <td class="py-3.5 px-4 font-mono-code text-xs font-extrabold text-slate-900">#${c.code_hex}</td>
                     <td class="py-3.5 px-4">
-                        <div class="text-xs font-bold text-slate-900">${c.structure.nom_officiel || 'Association'}</div>
-                        <div class="text-[11px] text-slate-600 font-semibold">${c.intitule_specifique || c.typeInfo?.label || c.type_convention}</div>
-                        <div class="text-[10px] text-slate-400 font-mono-code">SIREN : ${(c.structure.siret || '').slice(0, 9)}</div>
-                        ${scanName ? `<div class="text-[10px] text-emerald-700 font-bold mt-0.5">📎 Scan signé : ${scanName}</div>` : ''}
+                        <div class="text-xs font-bold text-slate-900">${esc(c.structure.nom_officiel || 'Association')}</div>
+                        <div class="text-[11px] text-slate-600 font-semibold">${esc(c.intitule_specifique || c.intitule || c.typeInfo?.label || c.type_convention)}</div>
+                        <div class="text-[10px] text-slate-400 font-mono-code">SIREN : ${esc((c.structure.siret || '').slice(0, 9))}</div>
+                        ${scanName ? `<div class="text-[10px] text-emerald-700 font-bold mt-0.5">📎 Scan signé : ${esc(scanName)}</div>` : ''}
                     </td>
                     <td class="py-3.5 px-4">
                         <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">${c.pole.code || 'CCMVR'}</span>
@@ -754,17 +756,21 @@ window.CCMVR.Modules.Cdg = {
         `;
     },
 
-    handleSaveSocle() {
+    async handleSaveSocle() {
         const activeType = this.activeCdgSocleType || 'COM_OBJECTIFS';
         const typesMap = window.CCMVR.CONFIG.TYPES_CONVENTIONS || {};
         const typeInfo = typesMap[activeType] || { shortLabel: activeType };
         const updatedArticles = this.getCurrentSocleArticlesFromDOM();
-        window.CCMVR.Store.saveSocleCommunArticles(activeType, updatedArticles);
-        this.toast(`Socle juridique « ${typeInfo.shortLabel} » enregistré avec succès (${updatedArticles.length} articles) !`);
-        this.renderMainView();
+        try {
+            await window.CCMVR.Store.saveSocleCommunArticles(activeType, updatedArticles);
+            this.toast(`Socle juridique « ${typeInfo.shortLabel} » enregistré avec succès (${updatedArticles.length} articles) !`);
+            this.renderMainView();
+        } catch (err) {
+            this.toast('Erreur sauvegarde socle : ' + (err.message || err), 'error');
+        }
     },
 
-    handleAddSocleArticle() {
+    async handleAddSocleArticle() {
         const activeType = this.activeCdgSocleType || 'COM_OBJECTIFS';
         const updatedArticles = this.getCurrentSocleArticlesFromDOM();
         const nextNum = updatedArticles.length > 0 ? (Math.max(...updatedArticles.map(a => parseInt(a.num, 10) || 0)) + 1) : 1;
@@ -773,12 +779,16 @@ window.CCMVR.Modules.Cdg = {
             titre: `Nouvel article du socle juridique`,
             contenu: `Rédigez ici le contenu de la clause réglementaire applicable à l'ensemble des conventions de ce type...`
         });
-        window.CCMVR.Store.saveSocleCommunArticles(activeType, updatedArticles);
-        this.toast(`Article ${nextNum} ajouté au socle « ${activeType} » !`);
-        this.renderMainView();
+        try {
+            await window.CCMVR.Store.saveSocleCommunArticles(activeType, updatedArticles);
+            this.toast(`Article ${nextNum} ajouté au socle « ${activeType} » !`);
+            this.renderMainView();
+        } catch (err) {
+            this.toast('Erreur ajout article : ' + (err.message || err), 'error');
+        }
     },
 
-    handleDeleteSocleArticle(idx) {
+    async handleDeleteSocleArticle(idx) {
         const activeType = this.activeCdgSocleType || 'COM_OBJECTIFS';
         const updatedArticles = this.getCurrentSocleArticlesFromDOM();
         const artToDelete = updatedArticles[idx];
@@ -786,24 +796,31 @@ window.CCMVR.Modules.Cdg = {
         if (!confirm(`Voulez-vous vraiment supprimer ${artLabel} de ce socle juridique ?`)) return;
 
         updatedArticles.splice(idx, 1);
-        // Renumérotation séquentielle propre
         updatedArticles.forEach((a, i) => {
             a.num = i + 1;
         });
-        window.CCMVR.Store.saveSocleCommunArticles(activeType, updatedArticles);
-        this.toast(`Article supprimé du socle juridique !`);
-        this.renderMainView();
+        try {
+            await window.CCMVR.Store.saveSocleCommunArticles(activeType, updatedArticles);
+            this.toast(`Article supprimé du socle juridique !`);
+            this.renderMainView();
+        } catch (err) {
+            this.toast('Erreur suppression article : ' + (err.message || err), 'error');
+        }
     },
 
-    handleResetSocleArticles() {
+    async handleResetSocleArticles() {
         const activeType = this.activeCdgSocleType || 'COM_OBJECTIFS';
         const typesMap = window.CCMVR.CONFIG.TYPES_CONVENTIONS || {};
         const typeInfo = typesMap[activeType] || { shortLabel: activeType };
         if (!confirm(`Attention : Voulez-vous réinitialiser le socle juridique « ${typeInfo.shortLabel} » aux articles modèles réglementaires d'origine ? Toutes vos modifications sur ce socle seront remplacées.`)) return;
 
-        const defaultArticles = window.CCMVR.Store.resetSocleCommunArticles(activeType);
-        this.toast(`Socle juridique « ${typeInfo.shortLabel} » réinitialisé aux modèles officiels (${defaultArticles.length} articles) !`);
-        this.renderMainView();
+        try {
+            const defaultArticles = await window.CCMVR.Store.resetSocleCommunArticles(activeType);
+            this.toast(`Socle juridique « ${typeInfo.shortLabel} » réinitialisé aux modèles officiels (${defaultArticles.length} articles) !`);
+            this.renderMainView();
+        } catch (err) {
+            this.toast('Erreur réinitialisation socle : ' + (err.message || err), 'error');
+        }
     },
 
     // ==========================================================================
@@ -877,9 +894,9 @@ window.CCMVR.Modules.Cdg = {
                         <span class="text-[10px] text-emerald-700 font-sans font-semibold">✓ ${apiInfo.regime || 'Loi 1901'}</span>
                     </td>
                     <td class="py-3 px-3 whitespace-nowrap">
-                        <div class="font-bold text-slate-900">${s.representant_prenom || ''} ${s.representant_nom || '—'}</div>
-                        <div class="text-[11px] text-blue-600 font-mono-code">${gov.gov_email || s.email_contact || ''}</div>
-                        ${gov.gov_type ? `<span class="mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-700 border border-slate-200 inline-block">${gov.gov_type}</span>` : ''}
+                        <div class="font-bold text-slate-900">${window.CCMVR.escapeHtml(s.representant_prenom || '')} ${window.CCMVR.escapeHtml(s.representant_nom || '—')}</div>
+                        <div class="text-[11px] text-blue-600 font-mono-code">${window.CCMVR.escapeHtml(gov.gov_email || s.email_contact || '')}</div>
+                        ${gov.gov_type ? `<span class="mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-700 border border-slate-200 inline-block">${window.CCMVR.escapeHtml(gov.gov_type)}</span>` : ''}
                     </td>
                     <td class="py-3 px-3 whitespace-nowrap">
                         ${s.cer_signe ? `
@@ -1342,17 +1359,18 @@ window.CCMVR.Modules.Cdg = {
                 else if (normType === 'CONV_PERSONNEL') typ = 'Convention Personnel';
                 else if (montant > 0 && montant < 5000 && (conv.statut_signature === 'ARRÊTÉ' || conv.statut_signature === 'NOTIFICATION')) typ = 'Notification';
 
-                const obj = (conv.intitule_specifique || d?.intitule_projet || 'Subvention de fonctionnement').trim();
+                const obj = (conv.intitule_specifique || conv.intitule || d?.intitule_projet || 'Subvention de fonctionnement').trim();
                 const dateDeb = conv.date_debut || `${d?.annee || millesime}-01-01`;
                 const dateFin = conv.date_fin || `${d?.annee || millesime}-12-31`;
                 const anneeDeb = parseInt(dateDeb.slice(0, 4)) || millesime;
                 const anneeFin = parseInt(dateFin.slice(0, 4)) || millesime;
                 const nbSign = typ === 'Notification' ? 1 : 2;
 
+                const isSignedConv = ['VALIDE', 'SIGNE', 'SIGNE_CCMVR', 'SIGNE_ASSO'].includes(conv.statut_signature) || (conv.isSignePresidente && conv.isSigneAsso);
                 const isArchived = (conv.statut_signature === 'ARCHIVE' || conv.statut_signature === 'SOLDE' || conv.is_archived === true) ||
                                   (d && (d.statut_workflow === 'ARCHIVE' || d.statut_workflow === 'CLOTURE')) ||
-                                  (anneeFin < millesime && conv.statut_signature === 'SIGNE');
-                const statutTexte = isArchived ? 'Archivé' : (conv.statut_signature === 'SIGNE' ? 'Signé' : (d?.statut_workflow === 'VOTE_CONSEIL' ? 'Voté Conseil' : 'Actif'));
+                                  (anneeFin < millesime && isSignedConv);
+                const statutTexte = isArchived ? 'Archivé' : (conv.statut_signature === 'VALIDE' || conv.statut_signature === 'SIGNE' ? 'Signé (2/2)' : ((conv.statut_signature === 'SIGNE_CCMVR' || conv.statut_signature === 'SIGNE_ASSO') ? 'Signature partielle (1/2)' : (d?.statut_workflow === 'VOTE_CONSEIL' ? 'Voté Conseil' : 'Actif')));
 
                 const criteresPole = (store.state.criteres_metiers || []).filter(cm => cm.pole_id === pole.id);
                 const valeursCriteres = d ? (d.valeurs || []) : [];
@@ -1504,6 +1522,15 @@ window.CCMVR.Modules.Cdg = {
     },
 
     generatePowerShellBackupScript(jsonString, supabaseUrl, supabaseAnonKey) {
+        const bytes = new TextEncoder().encode(jsonString || '{}');
+        let binary = '';
+        const chunkSize = 8192;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunkSize, bytes.length)));
+        }
+        const jsonB64 = btoa(binary);
+        const safeUrl = String(supabaseUrl || '').replace(/["`$]/g, '');
+        const safeAnon = String(supabaseAnonKey || '').replace(/["`$]/g, '');
         return `<#
 ================================================================================
 SCRIPT OFFICIEL DE SAUVEGARDE & CLASSEMENT RÉSEAU DES CONVENTIONS CCMVR
@@ -1572,8 +1599,8 @@ function Safe-FileName([string]$name) {
 }
 
 # 4. Chargement des données (Hybride : Supabase en direct si accessible, sinon données locales)
-$SupabaseUrl = "${supabaseUrl || ''}"
-$SupabaseKey = "${supabaseAnonKey || ''}"
+$SupabaseUrl = "${safeUrl}"
+$SupabaseKey = "${safeAnon}"
 $dataset = $null
 
 if ($SupabaseUrl -and $SupabaseKey -and $SupabaseUrl -notlike "*example*") {
@@ -1590,10 +1617,9 @@ if ($SupabaseUrl -and $SupabaseKey -and $SupabaseUrl -notlike "*example*") {
     }
 }
 
-# Données locales enregistrées dans le script
-$rawEmbeddedJson = @'
-${jsonString}
-'@
+# Données locales enregistrées dans le script (Base64 UTF-8 sécurisé anti-injection)
+$payloadB64 = "${jsonB64}"
+$rawEmbeddedJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($payloadB64))
 
 try {
     $dataset = $rawEmbeddedJson | ConvertFrom-Json

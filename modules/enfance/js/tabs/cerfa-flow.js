@@ -104,7 +104,7 @@ export function renderCerfaFlow(container) {
       </div>
 
       ${!ro ? `
-        <div class="mt-2">
+        <div class="mt-2" id="c-validation-zone">
           ${checkRes.blocking.length > 0 ? `
             <div class="banner banner-danger">
               <strong>Éléments manquants avant envoi :</strong>
@@ -133,23 +133,47 @@ export function renderCerfaFlow(container) {
   }
 
   if (!ro) {
+    const updateCerfaValidationUi = () => {
+      const res = validateDossier(state);
+      const valZone = document.getElementById('c-validation-zone');
+      if (valZone) {
+        const bannerEl = valZone.querySelector('.banner');
+        if (bannerEl) {
+          if (res.blocking.length > 0) {
+            bannerEl.className = 'banner banner-danger';
+            bannerEl.innerHTML = `<strong>Éléments manquants avant envoi :</strong><ul style="margin:6px 0 0;padding-left:20px;">${res.blocking.map((b) => `<li>${esc(b.message)}</li>`).join('')}</ul>`;
+          } else {
+            bannerEl.className = 'banner banner-ok';
+            bannerEl.innerHTML = `Dossier CERFA complet (${fmtEuro(Number(dos.subvention_demandee_total) || 0)}). Prêt à être transmis.`;
+          }
+        }
+      }
+      const btnSub = document.getElementById('c-btn-submit');
+      if (btnSub) btnSub.disabled = !res.isValid;
+    };
+
     const btnSwitch = document.getElementById('btn-switch-online');
     if (btnSwitch) {
       btnSwitch.onclick = async () => {
-        dos.parcours = 'en_ligne';
-        await flushSave();
-        state.activeTab = 'notice';
-        notify('tab');
+        try {
+          dos.parcours = 'en_ligne';
+          await flushSave();
+          state.activeTab = 'notice';
+          notify('tab');
+        } catch (err) {
+          showToast(err.message || 'Impossible de basculer de parcours.', 'err');
+        }
       };
     }
 
-    document.getElementById('c-nom').addEventListener('input', (e) => { asso.nom = e.target.value; scheduleAutoSave(); });
-    document.getElementById('c-email').addEventListener('input', (e) => { asso.email_contact = e.target.value.trim(); scheduleAutoSave(); });
-    document.getElementById('c-commune').addEventListener('input', (e) => { asso.commune = e.target.value; scheduleAutoSave(); });
-    document.getElementById('c-decl').addEventListener('input', (e) => { dos.declarant_nom = e.target.value; scheduleAutoSave(); });
+    document.getElementById('c-nom').addEventListener('input', (e) => { asso.nom = e.target.value; scheduleAutoSave(); updateCerfaValidationUi(); });
+    document.getElementById('c-email').addEventListener('input', (e) => { asso.email_contact = e.target.value.trim(); scheduleAutoSave(); updateCerfaValidationUi(); });
+    document.getElementById('c-commune').addEventListener('input', (e) => { asso.commune = e.target.value; scheduleAutoSave(); updateCerfaValidationUi(); });
+    document.getElementById('c-decl').addEventListener('input', (e) => { dos.declarant_nom = e.target.value; scheduleAutoSave(); updateCerfaValidationUi(); });
     document.getElementById('c-subv').addEventListener('input', (e) => {
       dos.subvention_demandee_total = parseNum(e.target.value) || 0;
       scheduleAutoSave();
+      updateCerfaValidationUi();
     });
     document.getElementById('c-motiv').addEventListener('input', (e) => { dos.motivation_globale = e.target.value; scheduleAutoSave(); });
     document.getElementById('c-chk-rib-mail').addEventListener('change', (e) => {

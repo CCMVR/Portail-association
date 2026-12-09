@@ -28,11 +28,11 @@
         };
     </script>
 
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Lucide Icons (version épinglée) -->
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 
-    <!-- Supabase Client JS v2 -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Supabase Client JS v2 (version épinglée) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
 
     <!-- Feuille de style métier CCMVR -->
     <link rel="stylesheet" href="css/styles.css" />
@@ -105,14 +105,14 @@
     <!-- ================================================================== -->
     <!-- MODALE UNIVERSELLE (INSTRUCTION, CONVENTION, ATTESTATION)          -->
     <!-- ================================================================== -->
-    <div id="universal-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="universal-modal-title" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto no-print" onclick="if(event.target === this) CCMVR.App.closeModal()">
+    <div id="universal-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="universal-modal-title" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto no-print" onclick="if(event.target === this) CCMVR.App.closeModal()">
         <div id="universal-modal-content" class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full overflow-hidden my-8"></div>
     </div>
 
     <!-- ================================================================== -->
     <!-- CONTENEUR DE NOTIFICATIONS TOAST                                   -->
     <!-- ================================================================== -->
-    <div id="toast-container" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-20 lg:bottom-5 right-5 z-50 flex flex-col gap-2 max-w-md no-print"></div>
+    <div id="toast-container" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-20 lg:bottom-5 right-5 z-[60] flex flex-col gap-2 max-w-md no-print"></div>
 
     <!-- Barre de navigation mobile dédiée (Agents & Services Techniques) -->
     <nav id="mobile-tech-nav" class="hidden lg:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-2 py-1.5 no-print"></nav>
@@ -127,14 +127,17 @@
     <script src="js/finance-engine.js"></script>
     <script src="js/doc-generator.js"></script>
     <script src="js/store.js"></script>
+    <script src="js/store-tech.js"></script>
     <script src="js/notification-service.js"></script>
     <script src="js/app-core.js"></script>
     <script src="js/app-cdg.js"></script>
     <script src="js/app-pole.js"></script>
+    <script src="js/app-pole-config.js"></script>
     <script src="js/app-regie.js"></script>
     <script src="js/app-technique.js"></script>
     <script src="js/app-sync.js"></script>
     <script src="js/app-asso.js"></script>
+    <script src="js/app-asso-demande.js"></script>
     <script src="js/app-asso-suivi.js"></script>
     <script src="js/app-enfance-bridge.js"></script>
     <script src="js/app-elu.js"></script>
@@ -169,13 +172,6 @@
     </script>
 
     <script>
-        // Fermeture rapide de la modale avec la touche Échap
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && window.CCMVR && window.CCMVR.App) {
-                window.CCMVR.App.closeModal();
-            }
-        });
-
         // Redimensionnement libre du volet latéral gauche à la souris
         (function initSidebarResizer() {
             const resizer = document.getElementById('sidebar-resizer');

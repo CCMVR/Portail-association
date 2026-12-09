@@ -51,7 +51,7 @@ window.CCMVR.Modules.Technique = {
                 <div class="text-xs leading-relaxed">
                     <div class="font-extrabold text-amber-900">⚠️ Tables Supabase Services Techniques non encore créées (mode cache local actif)</div>
                     <p class="mt-0.5 text-amber-800">
-                        Exécutez le fichier <code class="px-1.5 py-0.5 bg-amber-100 rounded font-mono-code font-bold">supabase_migration_services_techniques.sql</code> dans le SQL Editor de Supabase pour activer la synchronisation multi-téléphones en temps réel.
+                        Exécutez <code class="px-1.5 py-0.5 bg-amber-100 rounded font-mono-code font-bold">sql/01_services_techniques.sql</code> puis <code class="px-1.5 py-0.5 bg-amber-100 rounded font-mono-code font-bold">sql/05_hardening_v6_0_2.sql</code> dans le SQL Editor de Supabase pour activer la synchronisation multi-téléphones sécurisée en temps réel.
                     </p>
                 </div>
                 <button type="button" onclick="CCMVR.App.refreshTechFromCloud()" class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shrink-0">

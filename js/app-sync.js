@@ -140,10 +140,10 @@ window.CCMVR.Modules.SyncDossier = {
                                     </div>
                                 </div>
                                 <label class="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer">
-                                    <input type="checkbox" id="sync-purge-storage" ${cfg.purge_storage_after_sync !== false ? 'checked' : ''} onchange="CCMVR.App.saveDesktopSyncPrefs()" class="rounded text-amber-600 mt-0.5"/>
+                                    <input type="checkbox" id="sync-purge-storage" ${cfg.purge_storage_after_sync === true ? 'checked' : ''} onchange="CCMVR.App.saveDesktopSyncPrefs()" class="rounded text-amber-600 mt-0.5"/>
                                     <div>
-                                        <span class="font-extrabold text-amber-950 block">Relais cloud économe (recommandé)</span>
-                                        <span class="text-[11px] text-amber-900">Supprimer automatiquement les pièces justificatives de Supabase Storage dès qu'elles ont été copiées et vérifiées (SHA-256) dans votre dossier local/réseau.</span>
+                                        <span class="font-extrabold text-amber-950 block">Relais cloud économe (suppression cloud après vérif SHA-256)</span>
+                                        <span class="text-[11px] text-amber-900">Optionnel : supprimer automatiquement les pièces justificatives de Supabase Storage une fois copiées et vérifiées (SHA-256) dans votre dossier local/réseau. Décoché par défaut pour préserver les copies cloud.</span>
                                     </div>
                                 </label>
                             </div>
@@ -202,7 +202,7 @@ window.CCMVR.Modules.SyncDossier = {
     async saveDesktopSyncPrefs() {
         if (!this._hasDesktopBridge()) return;
         const auto = Boolean(document.getElementById('sync-auto-enabled')?.checked);
-        const purge = document.getElementById('sync-purge-storage')?.checked !== false;
+        const purge = Boolean(document.getElementById('sync-purge-storage')?.checked);
         const interval = parseInt(document.getElementById('sync-interval-min')?.value || '5', 10) || 5;
         await window.pywebview.api.save_sync_config({
             auto_sync_enabled: auto,

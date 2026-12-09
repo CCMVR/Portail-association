@@ -114,8 +114,15 @@ export function renderServicesTab(container) {
           });
         } else {
           const toRemove = state.data.services.filter((s) => s.type_service === type);
-          const hasData = toRemove.some((s) => (Number(s.subvention_demandee) || 0) > 0);
-          if (hasData && !window.confirm(`Décocher « ${meta.titre} » supprimera les montants saisis sur ce service. Continuer ?`)) {
+          const hasData = toRemove.some((s) =>
+            (Number(s.subvention_demandee) || 0) > 0 ||
+            Boolean((s.motivation || '').trim()) ||
+            Object.keys(s.details_2026 || {}).length > 0 ||
+            Object.keys(s.details_2027 || {}).length > 0 ||
+            state.data.charges.some((c) => c.service_client_key === s.client_key) ||
+            state.data.recettes.some((r) => r.service_client_key === s.client_key)
+          );
+          if (hasData && !window.confirm(`Décocher « ${meta.titre} » supprimera les données saisies sur ce service. Continuer ?`)) {
             e.target.checked = true;
             return;
           }
@@ -157,6 +164,18 @@ export function renderServicesTab(container) {
     container.querySelectorAll('.btn-remove-srv').forEach((btn) => {
       btn.onclick = () => {
         const key = btn.dataset.key;
+        const srv = state.data.services.find((s) => s.client_key === key);
+        const hasData = srv && (
+          (Number(srv.subvention_demandee) || 0) > 0 ||
+          Boolean((srv.motivation || '').trim()) ||
+          Object.keys(srv.details_2026 || {}).length > 0 ||
+          Object.keys(srv.details_2027 || {}).length > 0 ||
+          state.data.charges.some((c) => c.service_client_key === key) ||
+          state.data.recettes.some((r) => r.service_client_key === key)
+        );
+        if (hasData && !window.confirm(`Retirer le service « ${srv.libelle || key} » supprimera ses données saisies. Continuer ?`)) {
+          return;
+        }
         state.data.services = state.data.services.filter((s) => s.client_key !== key);
         state.data.charges = state.data.charges.filter((c) => c.service_client_key !== key);
         state.data.recettes = state.data.recettes.filter((r) => r.service_client_key !== key);

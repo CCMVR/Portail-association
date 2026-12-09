@@ -1,6 +1,6 @@
 import { fmtEuro, parseNum } from '../calcul-compta.js';
 import { CAMPAGNE_ANNEE } from '../config.js';
-import { state, isReadOnly, scheduleAutoSave, notify } from '../state.js';
+import { state, isReadOnly, scheduleAutoSave, notify, recordHistoricalChange } from '../state.js';
 import { esc } from '../ui-helpers.js';
 
 export function renderIdentiteTab(container) {
@@ -95,8 +95,8 @@ export function renderIdentiteTab(container) {
                 <td class="lbl-blue-light">Subvention de fonctionnement reçue de la CCMVR (hors AJC)</td>
                 <td class="cell-calc">${fmtEuro(Number(dos.subvention_demandee_total) || 0, 0)}</td>
                 <td class="cell-green"><input type="text" class="xl-input num histo-subv" data-year="2026" value="${esc(histo['2026'] ?? '')}" ${dis}></td>
-                <td class="cell-green"><input type="text" class="xl-input num histo-subv" data-year="2025" value="${esc(histo['2025'] ?? '')}" ${dis}></td>
-                <td class="cell-green"><input type="text" class="xl-input num histo-subv" data-year="2024" value="${esc(histo['2024'] ?? '')}" ${dis}></td>
+                <td class="cell-gray"><input type="text" class="xl-input num histo-subv" data-year="2025" value="${esc(histo['2025'] ?? '')}" ${ro || !state.editHistoUnlocked ? 'disabled' : ''}></td>
+                <td class="cell-gray"><input type="text" class="xl-input num histo-subv" data-year="2024" value="${esc(histo['2024'] ?? '')}" ${ro || !state.editHistoUnlocked ? 'disabled' : ''}></td>
               </tr>
             </tbody>
           </table>
@@ -178,10 +178,26 @@ export function renderIdentiteTab(container) {
     bindVal('id-decl', (v) => { dos.declarant_nom = v; });
 
     container.querySelectorAll('.histo-subv').forEach((inp) => {
-      inp.addEventListener('change', (e) => {
+      let oldSnap = inp.value;
+      inp.addEventListener('input', (e) => {
         if (!dos.subv_ccmvr_histo) dos.subv_ccmvr_histo = {};
         dos.subv_ccmvr_histo[e.target.dataset.year] = parseNum(e.target.value);
         scheduleAutoSave();
+      });
+      inp.addEventListener('change', (e) => {
+        const y = Number(e.target.dataset.year);
+        if ((y === 2024 || y === 2025) && state.editHistoUnlocked) {
+          recordHistoricalChange({
+            tableCible: 'dossier_identite',
+            annee: y,
+            champ: `subv_ccmvr_${y}`,
+            serviceLibelle: 'Global Association',
+            oldVal: oldSnap,
+            newVal: e.target.value,
+            motif: state.histoMotif || 'Correction historique subvention CCMVR',
+          });
+          oldSnap = e.target.value;
+        }
       });
     });
 

@@ -130,6 +130,193 @@ AS $$
     );
 $$;
 
+-- Inscription / rattachement sécurisé d'une structure associative lors du signup
+CREATE OR REPLACE FUNCTION public.ccmvr_register_association_structure(
+    p_siret text,
+    p_rna text DEFAULT '',
+    p_nom_officiel text DEFAULT '',
+    p_nom_dusage text DEFAULT '',
+    p_adresse_siege text DEFAULT '',
+    p_code_postal text DEFAULT '',
+    p_ville text DEFAULT '',
+    p_email_contact text DEFAULT '',
+    p_telephone text DEFAULT '',
+    p_representant_prenom text DEFAULT '',
+    p_representant_nom text DEFAULT '',
+    p_representant_fonction text DEFAULT 'Président(e)',
+    p_signataire_cer_nom text DEFAULT ''
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_uid uuid;
+    v_existing_role text;
+    v_existing_structure_id uuid;
+    v_auth_email text;
+    v_siret text;
+    v_fonction text;
+    v_signataire text;
+    v_struct public.structures%ROWTYPE;
+    v_already_claimed boolean := FALSE;
+BEGIN
+    v_uid := auth.uid();
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'Authentification requise.';
+    END IF;
+
+    SELECT role, structure_id INTO v_existing_role, v_existing_structure_id
+    FROM public.profiles
+    WHERE id = v_uid
+    LIMIT 1;
+
+    IF v_existing_role IS NOT NULL AND v_existing_role <> 'association' THEN
+        RAISE EXCEPTION 'Action réservée aux comptes associations.';
+    END IF;
+
+    v_siret := regexp_replace(COALESCE(p_siret, ''), '\s+', '', 'g');
+    IF char_length(v_siret) <> 14 THEN
+        RAISE EXCEPTION 'SIRET invalide (14 chiffres requis).';
+    END IF;
+
+    SELECT lower(email) INTO v_auth_email
+    FROM auth.users
+    WHERE id = v_uid
+    LIMIT 1;
+
+    IF v_auth_email IS NULL THEN
+        RAISE EXCEPTION 'Compte utilisateur introuvable.';
+    END IF;
+
+    v_fonction := COALESCE(
+        NULLIF(trim(regexp_replace(COALESCE(p_representant_fonction, ''), '\s*\([^)]*\)\s*$', '')), ''),
+        'Président(e)'
+    );
+    v_signataire := COALESCE(
+        NULLIF(trim(p_signataire_cer_nom), ''),
+        NULLIF(trim(COALESCE(p_representant_prenom, '') || ' ' || COALESCE(p_representant_nom, '')), '')
+    );
+
+    SELECT * INTO v_struct
+    FROM public.structures
+    WHERE siret = v_siret
+    LIMIT 1;
+
+    IF FOUND THEN
+        SELECT EXISTS(
+            SELECT 1
+            FROM public.profiles
+            WHERE structure_id = v_struct.id
+              AND id <> v_uid
+        ) INTO v_already_claimed;
+
+        IF v_already_claimed THEN
+            RAISE EXCEPTION 'Cette association (SIRET %) dispose déjà d''un compte actif sur le portail. Veuillez vous connecter ou utiliser « Mot de passe oublié ».', v_siret;
+        END IF;
+        IF v_existing_structure_id IS NOT NULL AND v_existing_structure_id <> v_struct.id THEN
+            RAISE EXCEPTION 'Ce compte utilisateur est déjà rattaché à une autre structure associative.';
+        END IF;
+
+        UPDATE public.structures
+        SET
+            rna = COALESCE(NULLIF(trim(rna), ''), NULLIF(trim(p_rna), '')),
+            nom_dusage = COALESCE(NULLIF(trim(nom_dusage), ''), NULLIF(trim(p_nom_dusage), ''), nom_officiel),
+            adresse_siege = COALESCE(NULLIF(trim(adresse_siege), ''), NULLIF(trim(p_adresse_siege), '')),
+            code_postal = COALESCE(NULLIF(trim(code_postal), ''), NULLIF(trim(p_code_postal), '')),
+            ville = COALESCE(NULLIF(trim(ville), ''), NULLIF(trim(p_ville), '')),
+            email_contact = COALESCE(NULLIF(lower(trim(p_email_contact)), ''), v_auth_email, email_contact),
+            telephone = COALESCE(NULLIF(trim(p_telephone), ''), telephone),
+            representant_prenom = COALESCE(NULLIF(trim(p_representant_prenom), ''), representant_prenom),
+            representant_nom = COALESCE(NULLIF(trim(p_representant_nom), ''), representant_nom),
+            representant_fonction = COALESCE(NULLIF(v_fonction, ''), representant_fonction),
+            signataire_cer_nom = COALESCE(v_signataire, signataire_cer_nom),
+            date_signature_cer = COALESCE(date_signature_cer, NOW()),
+            updated_at = NOW()
+        WHERE id = v_struct.id
+        RETURNING * INTO v_struct;
+    ELSE
+        IF v_existing_structure_id IS NOT NULL THEN
+            RAISE EXCEPTION 'Ce compte utilisateur est déjà rattaché à une structure associative existante.';
+        END IF;
+        IF NULLIF(trim(p_nom_officiel), '') IS NULL THEN
+            RAISE EXCEPTION 'Nom officiel de l''association requis.';
+        END IF;
+
+        INSERT INTO public.structures (
+            siret,
+            rna,
+            nom_officiel,
+            nom_dusage,
+            adresse_siege,
+            code_postal,
+            ville,
+            email_contact,
+            telephone,
+            representant_prenom,
+            representant_nom,
+            representant_fonction,
+            iban,
+            bic,
+            signataire_cer_nom,
+            date_signature_cer
+        ) VALUES (
+            v_siret,
+            NULLIF(trim(p_rna), ''),
+            trim(p_nom_officiel),
+            COALESCE(NULLIF(trim(p_nom_dusage), ''), trim(p_nom_officiel)),
+            NULLIF(trim(p_adresse_siege), ''),
+            NULLIF(trim(p_code_postal), ''),
+            NULLIF(trim(p_ville), ''),
+            COALESCE(NULLIF(lower(trim(p_email_contact)), ''), v_auth_email),
+            NULLIF(trim(p_telephone), ''),
+            NULLIF(trim(p_representant_prenom), ''),
+            NULLIF(trim(p_representant_nom), ''),
+            v_fonction,
+            '',
+            '',
+            v_signataire,
+            NOW()
+        )
+        RETURNING * INTO v_struct;
+    END IF;
+
+    INSERT INTO public.profiles (
+        id,
+        email,
+        nom_complet,
+        role,
+        pole_code,
+        structure_id,
+        updated_at
+    ) VALUES (
+        v_uid,
+        v_auth_email,
+        COALESCE(
+            NULLIF(trim(COALESCE(p_representant_prenom, '') || ' ' || COALESCE(p_representant_nom, '')), ''),
+            v_struct.nom_officiel
+        ),
+        'association',
+        NULL,
+        v_struct.id,
+        NOW()
+    )
+    ON CONFLICT (id) DO UPDATE SET
+        email = EXCLUDED.email,
+        nom_complet = COALESCE(NULLIF(EXCLUDED.nom_complet, ''), public.profiles.nom_complet),
+        role = 'association',
+        pole_code = NULL,
+        structure_id = EXCLUDED.structure_id,
+        updated_at = NOW();
+
+    RETURN to_jsonb(v_struct);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.ccmvr_register_association_structure(text, text, text, text, text, text, text, text, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.ccmvr_register_association_structure(text, text, text, text, text, text, text, text, text, text, text, text, text) TO authenticated;
+
 -- ------------------------------------------------------------------------------
 -- 5. VUE CONFIDENTIELLE POUR LES ASSOCIATIONS + TRIGGER ANTI-FALSIFICATION
 -- ------------------------------------------------------------------------------
@@ -157,7 +344,7 @@ SELECT
     d.nature_details,
     d.description_projet,
     d.motivation_demande,
-    d.historique_etapes,
+    CASE WHEN d.statut_workflow = 'VOTE_CONSEIL' THEN d.historique_etapes ELSE NULL END AS historique_etapes,
     d.commentaire_association,
     d.created_at,
     d.updated_at
@@ -222,6 +409,7 @@ BEGIN
         SELECT schemaname, tablename, policyname
         FROM pg_policies
         WHERE schemaname = 'public'
+          AND tablename NOT LIKE 'demandesub2027_%'
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I', pol.policyname, pol.schemaname, pol.tablename);
     END LOOP;
@@ -246,8 +434,18 @@ CREATE POLICY "Profiles_select_own_or_admin" ON public.profiles FOR SELECT TO au
 CREATE POLICY "Profiles_insert_self_asso" ON public.profiles FOR INSERT TO authenticated
     WITH CHECK (id = auth.uid() AND role = 'association' AND pole_code IS NULL);
 CREATE POLICY "Profiles_update_self_asso" ON public.profiles FOR UPDATE TO authenticated
-    USING (id = auth.uid())
-    WITH CHECK (id = auth.uid() AND (public.ccmvr_is_admin() OR (role = 'association' AND pole_code IS NULL)));
+    USING (id = auth.uid() AND (public.ccmvr_is_admin() OR public.ccmvr_user_role() = 'association'))
+    WITH CHECK (
+        id = auth.uid()
+        AND (
+            public.ccmvr_is_admin()
+            OR (
+                role = 'association'
+                AND pole_code IS NULL
+                AND (public.ccmvr_user_structure_id() IS NULL OR structure_id = public.ccmvr_user_structure_id())
+            )
+        )
+    );
 CREATE POLICY "Profiles_admin_all" ON public.profiles FOR ALL TO authenticated
     USING (public.ccmvr_is_admin()) WITH CHECK (public.ccmvr_is_admin());
 
@@ -423,6 +621,69 @@ CREATE POLICY "Prestations_select_scoped" ON public.prestations_nature_consommee
 CREATE POLICY "Prestations_write_regie_admin" ON public.prestations_nature_consommees FOR ALL TO authenticated
     USING (public.ccmvr_user_role() IN ('admin', 'pole_accueil', 'pole_batiments', 'service_technique', 'pole_metier'))
     WITH CHECK (public.ccmvr_user_role() IN ('admin', 'pole_accueil', 'pole_batiments', 'service_technique', 'pole_metier'));
+CREATE POLICY "Prestations_insert_asso_minibus" ON public.prestations_nature_consommees FOR INSERT TO authenticated
+    WITH CHECK (
+        public.ccmvr_user_role() = 'association'
+        AND structure_id = public.ccmvr_user_structure_id()
+        AND statut = 'DEMANDE_RESERVATION'
+        AND EXISTS (
+            SELECT 1 FROM public.conventions c
+            WHERE c.structure_id = public.ccmvr_user_structure_id()
+              AND c.statut_signature = 'VALIDE'
+              AND (
+                  upper(COALESCE(c.type_convention, '')) LIKE '%MINIBUS%'
+                  OR upper(COALESCE(c.nom_fichier_docx, '')) LIKE '%MINIBUS%'
+              )
+        )
+    );
+CREATE POLICY "Prestations_update_asso_edl" ON public.prestations_nature_consommees FOR UPDATE TO authenticated
+    USING (
+        public.ccmvr_user_role() = 'association'
+        AND structure_id = public.ccmvr_user_structure_id()
+        AND statut IN ('DEMANDE_RESERVATION', 'RESERVE', 'CONFIRME')
+    )
+    WITH CHECK (
+        public.ccmvr_user_role() = 'association'
+        AND structure_id = public.ccmvr_user_structure_id()
+        AND statut IN ('DEMANDE_RESERVATION', 'RESERVE', 'CONFIRME', 'VALIDE')
+    );
+
+CREATE OR REPLACE FUNCTION public.ccmvr_guard_prestation_asso_update()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF public.ccmvr_user_role() = 'association' THEN
+        IF NEW.structure_id IS DISTINCT FROM OLD.structure_id
+           OR NEW.dossier_id IS DISTINCT FROM OLD.dossier_id
+           OR NEW.type_prestation_id IS DISTINCT FROM OLD.type_prestation_id
+           OR NEW.annee IS DISTINCT FROM OLD.annee
+           OR NEW.tarif_unitaire_applique IS DISTINCT FROM OLD.tarif_unitaire_applique THEN
+            RAISE EXCEPTION 'Modification non autorisée des paramètres comptables de la prestation.';
+        END IF;
+        IF OLD.statut NOT IN ('DEMANDE_RESERVATION', 'RESERVE', 'CONFIRME') THEN
+            RAISE EXCEPTION 'Prestation verrouillée : état des lieux déjà clôturé.';
+        END IF;
+        IF NEW.statut NOT IN (OLD.statut, 'VALIDE') THEN
+            RAISE EXCEPTION 'Transition de statut non autorisée pour une association.';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_prestation_asso_update ON public.prestations_nature_consommees;
+CREATE TRIGGER trg_guard_prestation_asso_update
+    BEFORE UPDATE ON public.prestations_nature_consommees
+    FOR EACH ROW EXECUTE FUNCTION public.ccmvr_guard_prestation_asso_update();
+
+-- Colonnes structurantes pour persistance des avenants (seuil 23 000 € multi-postes)
+ALTER TABLE public.conventions
+    ADD COLUMN IF NOT EXISTS parent_convention_id UUID REFERENCES public.conventions(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS montant_delta NUMERIC(12,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS montant_nouveau NUMERIC(12,2);
 
 -- 7.10 conventions (cloisonnement par Pôle ; associations ne voient que les conventions transmises/signées de leur structure)
 ALTER TABLE public.conventions ENABLE ROW LEVEL SECURITY;
@@ -515,6 +776,7 @@ CREATE POLICY "Justificatifs_select_auth" ON storage.objects FOR SELECT TO authe
         bucket_id = 'justificatifs-subventions'
         AND (
             public.ccmvr_is_staff()
+            OR public.ccmvr_user_role() = 'elu'
             OR EXISTS (
                 SELECT 1 FROM public.dossiers_subventions d
                 WHERE d.id::text = split_part(name, '/', 1)

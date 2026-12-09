@@ -25,7 +25,60 @@ export const state = {
 };
 
 let saveTimer = null;
+let saveGeneration = 0;
+let activeSavePromise = null;
 const listeners = new Set();
+
+function notifyParentDirtyState(dirty) {
+  if (state.authMode === 'portal' && window.parent && window.parent !== window && window.location.origin !== 'null') {
+    try {
+      window.parent.postMessage({ type: 'CCMVR_ENFANCE_DIRTY', dirty: Boolean(dirty) }, window.location.origin);
+    } catch (_) {}
+  }
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (state.dirty && !isReadOnly()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+function mergeFreshStateInPlace(target, fresh) {
+  if (!target || !fresh) return fresh;
+  if (fresh.association) {
+    target.association = target.association || {};
+    Object.assign(target.association, fresh.association);
+  }
+  if (fresh.dossier) {
+    target.dossier = target.dossier || {};
+    Object.assign(target.dossier, fresh.dossier);
+  }
+
+  const mergeCollection = (key, matchFn) => {
+    const curArr = Array.isArray(target[key]) ? target[key] : [];
+    const freshArr = Array.isArray(fresh[key]) ? fresh[key] : [];
+    const merged = freshArr.map((fItem) => {
+      const existing = curArr.find((cItem) => matchFn(cItem, fItem));
+      if (existing) {
+        Object.assign(existing, fItem);
+        return existing;
+      }
+      return fItem;
+    });
+    curArr.splice(0, curArr.length, ...merged);
+    target[key] = curArr;
+  };
+
+  mergeCollection('services', (a, b) => (a.client_key && a.client_key === b.client_key) || (a.id && a.id === b.id));
+  mergeCollection('charges', (a, b) => Number(a.annee) === Number(b.annee) && (a.service_client_key || null) === (b.service_client_key || null));
+  mergeCollection('recettes', (a, b) => Number(a.annee) === Number(b.annee) && (a.service_client_key || null) === (b.service_client_key || null));
+  mergeCollection('bilan', (a, b) => Number(a.annee) === Number(b.annee));
+
+  target.documents = fresh.documents || [];
+  target.historique_modifs = fresh.historique_modifs || [];
+  return target;
+}
 
 export function subscribe(fn) {
   listeners.add(fn);
@@ -49,6 +102,7 @@ export async function loadByToken(token) {
   state.editHistoUnlocked = false;
   state.pendingHistoTraces = [];
   state.dirty = false;
+  notifyParentDirtyState(false);
   state.conflictDetected = false;
   state.conflictMessage = '';
   state.lastKnownUpdatedAt = state.data?.dossier?.updated_at || null;
@@ -67,6 +121,7 @@ export async function loadByPortalAuth(structureId = null) {
   state.editHistoUnlocked = false;
   state.pendingHistoTraces = [];
   state.dirty = false;
+  notifyParentDirtyState(false);
   state.conflictDetected = false;
   state.conflictMessage = '';
   state.lastKnownUpdatedAt = state.data?.dossier?.updated_at || null;
@@ -81,6 +136,7 @@ export function clearSession() {
   state.token = null;
   state.data = null;
   state.dirty = false;
+  notifyParentDirtyState(false);
   state.conflictDetected = false;
   state.conflictMessage = '';
   state.lastKnownUpdatedAt = null;
@@ -161,14 +217,16 @@ export function buildSavePayload() {
     charges: d.charges || [],
     recettes: d.recettes || [],
     bilan: d.bilan || [],
-    historique_modifs_nouveaux: state.pendingHistoTraces,
+    historique_modifs_nouveaux: state.pendingHistoTraces.slice(),
   };
 }
 
 export function scheduleAutoSave() {
   if (isReadOnly() || !state.data || state.conflictDetected) return;
   if (state.authMode === 'token' && !state.token) return;
+  saveGeneration += 1;
   state.dirty = true;
+  notifyParentDirtyState(true);
   state.saveStatus = 'saving';
   notify('save_status');
   if (saveTimer) clearTimeout(saveTimer);
@@ -180,25 +238,85 @@ export function scheduleAutoSave() {
 export async function flushSave() {
   if (isReadOnly() || !state.data) return;
   if (state.authMode === 'token' && !state.token) return;
+  if (activeSavePromise) {
+    await activeSavePromise.catch(() => {});
+    if (!state.dirty) return;
+  }
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
+
+  const genAtStart = saveGeneration;
+  const sentTraceCount = state.pendingHistoTraces.length;
   state.saveStatus = 'saving';
   notify('save_status');
+
+  const runSave = async () => {
+    try {
+      const payload = buildSavePayload();
+      const fresh = state.authMode === 'portal'
+        ? await saveMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId)
+        : await saveDossier(state.token, payload, state.lastKnownUpdatedAt);
+
+      state.lastKnownUpdatedAt = fresh?.dossier?.updated_at || state.lastKnownUpdatedAt;
+      state.conflictDetected = false;
+      state.conflictMessage = '';
+      if (sentTraceCount > 0) {
+        state.pendingHistoTraces.splice(0, sentTraceCount);
+      }
+
+      if (saveGeneration === genAtStart) {
+        // Aucune saisie concurrente pendant l'appel réseau : fusionner en place en conservant les références d'objets
+        mergeFreshStateInPlace(state.data, fresh);
+        state.dirty = false;
+        notifyParentDirtyState(false);
+        state.saveStatus = 'saved';
+        notify('save_status');
+      } else {
+        // Des frappes ont eu lieu pendant la requête : ne pas écraser les saisies locales, programmer une nouvelle sauvegarde
+        state.data.documents = fresh?.documents || state.data.documents;
+        state.data.historique_modifs = fresh?.historique_modifs || state.data.historique_modifs;
+        state.dirty = true;
+        notifyParentDirtyState(true);
+        scheduleAutoSave();
+      }
+    } catch (err) {
+      state.saveStatus = 'error';
+      const msg = String(err?.message || err || '');
+      if (msg.includes('CONFLICT_UPDATED_AT')) {
+        state.conflictDetected = true;
+        state.conflictMessage = msg.replace(/^.*CONFLICT_UPDATED_AT:\s*/, '');
+        notify('conflict');
+      } else {
+        notify('save_status');
+      }
+      throw err;
+    } finally {
+      activeSavePromise = null;
+    }
+  };
+
+  activeSavePromise = runSave();
+  return activeSavePromise;
+}
+
+export async function submitFinalDossier() {
+  if (!state.data) throw new Error('Aucun dossier chargé.');
+  if (state.authMode === 'token' && !state.token) throw new Error('Jeton manquant.');
+  if (activeSavePromise) {
+    await activeSavePromise.catch(() => {});
+  }
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const payload = buildSavePayload();
+  let fresh;
   try {
-    const payload = buildSavePayload();
-    const fresh = state.authMode === 'portal'
-      ? await saveMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId)
-      : await saveDossier(state.token, payload, state.lastKnownUpdatedAt);
-    state.data = fresh;
-    state.lastKnownUpdatedAt = fresh?.dossier?.updated_at || state.lastKnownUpdatedAt;
-    state.conflictDetected = false;
-    state.conflictMessage = '';
-    state.pendingHistoTraces = [];
-    state.dirty = false;
-    state.saveStatus = 'saved';
-    notify('save_status');
+    fresh = state.authMode === 'portal'
+      ? await submitMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId)
+      : await submitDossier(state.token, payload, state.lastKnownUpdatedAt);
   } catch (err) {
     state.saveStatus = 'error';
     const msg = String(err?.message || err || '');
@@ -211,29 +329,17 @@ export async function flushSave() {
     }
     throw err;
   }
-}
-
-export async function submitFinalDossier() {
-  if (!state.data) throw new Error('Aucun dossier chargé.');
-  if (state.authMode === 'token' && !state.token) throw new Error('Jeton manquant.');
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
-  const payload = buildSavePayload();
-  const fresh = state.authMode === 'portal'
-    ? await submitMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId)
-    : await submitDossier(state.token, payload, state.lastKnownUpdatedAt);
-  state.data = fresh;
+  mergeFreshStateInPlace(state.data, fresh);
   state.lastKnownUpdatedAt = fresh?.dossier?.updated_at || state.lastKnownUpdatedAt;
   state.conflictDetected = false;
   state.conflictMessage = '';
   state.pendingHistoTraces = [];
   state.dirty = false;
+  notifyParentDirtyState(false);
   state.saveStatus = 'saved';
   notify('submitted');
 
-  if (state.authMode === 'portal' && window.parent && window.parent !== window) {
+  if (state.authMode === 'portal' && window.parent && window.parent !== window && window.location.origin !== 'null') {
     try {
       window.parent.postMessage({
         type: 'CCMVR_ENFANCE_SUBMITTED',

@@ -498,3 +498,169 @@ CREATE INDEX IF NOT EXISTS idx_profiles_association_id ON public.profiles(associ
 CREATE INDEX IF NOT EXISTS idx_profiles_pole_code ON public.profiles(pole_code);
 CREATE INDEX IF NOT EXISTS idx_profiles_validated_by ON public.profiles(validated_by);
 CREATE INDEX IF NOT EXISTS idx_valeurs_criteres_critere_id ON public.valeurs_criteres(critere_id);
+
+-- ------------------------------------------------------------------------------
+-- 6. TRIGGERS GUARD : EXEMPTION SERVICE_ROLE (EDGE FUNCTIONS) & SQL ADMIN (POSTGRES)
+-- ------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.ccmvr_guard_profiles_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+    IF coalesce(auth.role(), '') = 'service_role'
+       OR (auth.uid() IS NULL AND session_user IN ('postgres', 'supabase_admin')) THEN
+        RETURN NEW;
+    END IF;
+
+    IF NOT public.ccmvr_is_admin() THEN
+        IF NEW.role IS DISTINCT FROM OLD.role
+           OR NEW.pole_code IS DISTINCT FROM OLD.pole_code
+           OR NEW.structure_id IS DISTINCT FROM OLD.structure_id
+           OR NEW.permissions IS DISTINCT FROM OLD.permissions
+           OR NEW.account_tier IS DISTINCT FROM OLD.account_tier
+           OR NEW.access_status IS DISTINCT FROM OLD.access_status
+           OR NEW.asso_permissions IS DISTINCT FROM OLD.asso_permissions
+           OR NEW.requested_at IS DISTINCT FROM OLD.requested_at
+           OR NEW.validated_at IS DISTINCT FROM OLD.validated_at
+           OR NEW.validated_by IS DISTINCT FROM OLD.validated_by THEN
+            RAISE EXCEPTION 'Modification non autorisée des privilèges ou du rattachement du profil.';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.ccmvr_guard_conventions_write()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+    v_role TEXT;
+    v_jwt_role TEXT;
+BEGIN
+    v_jwt_role := coalesce(auth.role(), '');
+    IF v_jwt_role = 'service_role'
+       OR (auth.uid() IS NULL AND session_user IN ('postgres', 'supabase_admin')) THEN
+        RETURN NEW;
+    END IF;
+
+    v_role := public.ccmvr_user_role();
+    IF v_role IN ('association', 'elu') THEN
+        RAISE EXCEPTION 'Les écritures directes sur les conventions sont interdites aux comptes % (signature via OTP sécurisé uniquement).', v_role;
+    END IF;
+
+    IF TG_OP = 'UPDATE' AND OLD.statut_signature = 'VALIDE' THEN
+        IF NEW.code_hex IS DISTINCT FROM OLD.code_hex
+           OR NEW.structure_id IS DISTINCT FROM OLD.structure_id
+           OR NEW.dossier_id IS DISTINCT FROM OLD.dossier_id
+           OR NEW.pole_id IS DISTINCT FROM OLD.pole_id
+           OR NEW.type_convention IS DISTINCT FROM OLD.type_convention
+           OR NEW.date_debut IS DISTINCT FROM OLD.date_debut
+           OR NEW.date_fin IS DISTINCT FROM OLD.date_fin
+           OR NEW.duree_mois IS DISTINCT FROM OLD.duree_mois
+           OR NEW.parent_convention_id IS DISTINCT FROM OLD.parent_convention_id
+           OR NEW.montant_delta IS DISTINCT FROM OLD.montant_delta
+           OR NEW.montant_nouveau IS DISTINCT FROM OLD.montant_nouveau
+           OR NEW.custom_meta IS DISTINCT FROM OLD.custom_meta
+           OR NEW.nom_fichier_docx IS DISTINCT FROM OLD.nom_fichier_docx
+           OR NEW.statut_signature IS DISTINCT FROM OLD.statut_signature
+           OR NEW.date_signature_ccmvr IS DISTINCT FROM OLD.date_signature_ccmvr
+           OR NEW.date_signature_asso IS DISTINCT FROM OLD.date_signature_asso
+           OR NEW.audit_signature_ccmvr IS DISTINCT FROM OLD.audit_signature_ccmvr
+           OR NEW.audit_signature_asso IS DISTINCT FROM OLD.audit_signature_asso THEN
+            RAISE EXCEPTION 'Convention exécutoire (VALIDE 2/2) verrouillée : toute modification contractuelle doit passer par un avenant.';
+        END IF;
+    END IF;
+
+    IF v_role = 'pole_metier' AND TG_OP = 'UPDATE' THEN
+        IF NEW.visa_cdg_valide IS DISTINCT FROM OLD.visa_cdg_valide
+           OR NEW.date_visa_cdg IS DISTINCT FROM OLD.date_visa_cdg THEN
+            RAISE EXCEPTION 'Le visa Contrôle de Gestion sur un avenant est réservé à l''administrateur.';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.ccmvr_guard_dossier_association_write()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+    v_role TEXT;
+BEGIN
+    IF coalesce(auth.role(), '') = 'service_role'
+       OR (auth.uid() IS NULL AND session_user IN ('postgres', 'supabase_admin')) THEN
+        RETURN NEW;
+    END IF;
+
+    v_role := public.ccmvr_user_role();
+    IF v_role = 'association' OR v_role IS NULL THEN
+        IF v_role = 'association' AND NOT public.ccmvr_asso_has_perm('edit_dossiers') THEN
+            RAISE EXCEPTION 'Votre compte secondaire est en lecture seule pour les dossiers de subvention.';
+        END IF;
+        IF TG_OP = 'INSERT' THEN
+            IF v_role = 'association' AND NEW.statut_workflow <> 'BROUILLON' AND NOT public.ccmvr_asso_has_perm('submit_dossiers') THEN
+                RAISE EXCEPTION 'Votre compte secondaire peut enregistrer des brouillons, mais seul le compte principal (ou un compte habilité) peut transmettre définitivement une demande.';
+            END IF;
+            NEW.montant_propose_pole := NULL;
+            NEW.montant_vote := NULL;
+            NEW.notes_internes_cdg := NULL;
+            NEW.date_visa_cdg := NULL;
+            NEW.date_vote_conseil := NULL;
+            NEW.date_avis_pole := NULL;
+            NEW.date_retour_cdg := NULL;
+            NEW.date_commission := NULL;
+            NEW.historique_etapes := '[]'::jsonb;
+            IF NEW.statut_workflow NOT IN ('BROUILLON', 'DEPOSE') THEN
+                NEW.statut_workflow := 'DEPOSE';
+            END IF;
+        ELSIF TG_OP = 'UPDATE' THEN
+            IF v_role = 'association' AND NEW.statut_workflow <> 'BROUILLON' AND NOT public.ccmvr_asso_has_perm('submit_dossiers') THEN
+                RAISE EXCEPTION 'Votre compte secondaire peut enregistrer des brouillons, mais seul le compte principal (ou un compte habilité) peut transmettre définitivement une demande.';
+            END IF;
+            NEW.montant_propose_pole := OLD.montant_propose_pole;
+            NEW.montant_vote := OLD.montant_vote;
+            NEW.notes_internes_cdg := OLD.notes_internes_cdg;
+            NEW.date_visa_cdg := OLD.date_visa_cdg;
+            NEW.date_vote_conseil := OLD.date_vote_conseil;
+            NEW.date_avis_pole := OLD.date_avis_pole;
+            NEW.date_retour_cdg := OLD.date_retour_cdg;
+            NEW.date_commission := OLD.date_commission;
+            NEW.historique_etapes := OLD.historique_etapes;
+            NEW.code_hex := OLD.code_hex;
+            NEW.pole_id := OLD.pole_id;
+            IF OLD.statut_workflow NOT IN ('BROUILLON', 'INCOMPLET', 'RETOUR_INCOMPLET_SOUMIS') THEN
+                RAISE EXCEPTION 'Modification interdite : dossier déjà en cours d''instruction.';
+            END IF;
+            IF NEW.statut_workflow NOT IN ('BROUILLON', 'DEPOSE', 'RETOUR_INCOMPLET_SOUMIS') THEN
+                NEW.statut_workflow := 'RETOUR_INCOMPLET_SOUMIS';
+            END IF;
+        END IF;
+    ELSIF v_role = 'pole_metier' AND TG_OP = 'UPDATE' THEN
+        IF NEW.montant_vote IS DISTINCT FROM OLD.montant_vote
+           OR NEW.date_visa_cdg IS DISTINCT FROM OLD.date_visa_cdg
+           OR NEW.notes_internes_cdg IS DISTINCT FROM OLD.notes_internes_cdg
+           OR NEW.date_vote_conseil IS DISTINCT FROM OLD.date_vote_conseil
+           OR NEW.date_commission IS DISTINCT FROM OLD.date_commission THEN
+            RAISE EXCEPTION 'Action réservée au Contrôle de Gestion / Conseil Communautaire.';
+        END IF;
+        IF NEW.statut_workflow IS DISTINCT FROM OLD.statut_workflow
+           AND NEW.statut_workflow IN ('VISE_CDG', 'VALIDE_COMMISSION', 'VOTE_CONSEIL', 'RETOUR_CDG_POLE') THEN
+            RAISE EXCEPTION 'Seul le Contrôle de Gestion peut acter cette étape de validation.';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+REVOKE EXECUTE ON FUNCTION public.ccmvr_guard_profiles_update() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.ccmvr_guard_dossier_association_write() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.ccmvr_guard_conventions_write() FROM PUBLIC, anon, authenticated;

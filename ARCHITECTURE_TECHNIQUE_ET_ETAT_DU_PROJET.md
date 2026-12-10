@@ -9,7 +9,8 @@
 > **Boussole & Règle d'Or pour Modèle IA :**  
 > 1. Ce document constitue la source de vérité technique du projet. Consultez en priorité la **Section 2 (Index d'Intervention Rapide & Contraintes BDD)** avant toute modification du code afin de cibler directement le bon fichier modulaire.  
 > 2. **Règle absolue d'intégrité :** ne **JAMAIS** modifier ni supprimer de fichier dans `ANNEXES/` ou `Archives/` (archives historiques et pièces annexes en lecture seule stricte).  
-> 3. **Anti-régression obligatoire :** après chaque patch, exécuter `python scripts/verify_unification.py --browser` (audit statique + 22 tests V8 headless) et `python -m py_compile scripts/*.py desktop/*.py`.
+> 3. **Anti-régression obligatoire :** après chaque patch, exécuter `python scripts/verify_unification.py --browser` (audit statique + 22 tests V8 headless) et `python -m py_compile scripts/*.py desktop/*.py`.  
+> 4. **Déploiements automatisés Supabase MCP + GitHub :** appliquer directement les migrations SQL (`apply_migration`), redéployer directement les Edge Functions (`deploy_edge_function`) et vérifier la sécurité (`get_issues`) sur le projet `fnudhgwtgqznstnmzdfp`, puis commiter et pousser sur GitHub (`.githooks/pre-push`).
 
 ---
 
@@ -25,7 +26,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.2.0)
 ├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.2.0)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 07)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 08)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -33,7 +34,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 04_correctifs_v6_0_1.sql                 # Migration v6.0.1 : vues consolidées et index
 │   ├── 05_hardening_v6_0_2.sql                  # Migration v6.0.2 : ccmvr_otps serveur, justificatifs_dossiers, triggers RBAC, vues v_demandesub2027_*_elu, Storage privé
 │   ├── 06_multi_comptes_et_recettes_caf.sql     # Migration v6.1 : multi-comptes Principal/Secondaire, pré-autorisations & colonnes recettes CAF
-│   └── 07_audit_hardening_v6_2_0.sql            # Migration v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrou VALIDE, vues Élus & Storage durcis
+│   ├── 07_audit_hardening_v6_2_0.sql            # Migration v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrou VALIDE, vues Élus & Storage durcis
+│   └── 08_cleanup_and_hardening.sql             # Migration v6.2.1 : suppression 20 tables V1/projet_*, purge Storage public, lock anon complet, initplan & index FK
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -132,7 +134,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Synchronisation Supabase des Socles & Tronc Commun** | `store.js` & `app-cdg.js` | `saveSocleCommunArticles`, `resetSocleCommunArticles`, `conventions_socles` |
 | **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
 | **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso-suivi.js` & `store-tech.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
-| **Durcissement Sécurité & Audit v6.2.0** | `sql/02_production_hardening.sql`, `sql/05_hardening_v6_0_2.sql`, `sql/07_audit_hardening_v6_2_0.sql`, `send-email/index.ts`, `proxy-api-entreprise/index.ts`, `manage-tech-agent/index.ts` | `v_dossiers_association`, `v_dossiers_elu`, `ccmvr_asso_update_dossier`, `ccmvr_guard_conventions_write`, `ccmvr_otps`, `saveAgentTechnique` |
+| **Durcissement Sécurité & Audit v6.2.0+** | `sql/02_production_hardening.sql`, `sql/05_hardening_v6_0_2.sql`, `sql/07_audit_hardening_v6_2_0.sql`, `sql/08_cleanup_and_hardening.sql`, `send-email/index.ts`, `proxy-api-entreprise/index.ts`, `manage-tech-agent/index.ts` | `v_dossiers_association`, `v_dossiers_elu`, `ccmvr_asso_update_dossier`, `ccmvr_guard_conventions_write`, `ccmvr_otps`, `saveAgentTechnique` |
 | **Suite Anti-Régression Statique & V8** | `scripts/verify_unification.py`, `scripts/run_browser_checks.py`, `tests/smoke_and_unit_tests.html` | `python scripts/verify_unification.py --browser` (lexer JS, `Object.assign`, sync `sw.js`, 22 tests V8 headless) |
 | **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store-tech.js`, `app-core.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `loginTechAgent` |
 | **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store-tech.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
@@ -272,5 +274,5 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 19. **Consolidation Audit, Conformité Légale & Anti-Régression (v6.2.0) :**
     - **Correctifs front/back-office & Enfance :** correction `const esc`, alignement seuils **23 000 €** CPO / **153 000 €** CAC (`Art. L. 612-4 C. com.`), références `L. 2313-1 & L. 5211-36 CGCT`, compte M57 `65748`, clauses d'exclusion de tacite reconduction (Minibus/Locaux/Personnel), mention SES honnête (`Art. 1367 C. civ.`) + empreinte `document_hash`, retours `RETOUR_CDG_POLE`, protection anti-dirty formulaires/modales, ergonomie tactile Agents Tech et ratios CAF/PAJE Enfance 2027.
     - **RGPD & Mentions légales complètes (`openLegalRgpdModal`) :** responsable de traitement, DPO, transferts GitHub Pages (CCT) + hébergement Supabase UE, durées de conservation (10 ans + Code du patrimoine), droit d'opposition/effacement Art. 17.3.b et réclamation CNIL.
-    - **Durcissement SQL & Edge (`07_audit_hardening_v6_2_0.sql` + Edge Functions) :** colonne `metadata JSONB` dédiée, RPC `ccmvr_asso_update_dossier`, vues Élus isolées (`v_dossiers_elu`, `v_structures_elu`), verrouillage `VALIDE`, anti-IDOR `proxy-api-entreprise`, anti-TOCTOU & anti-takeover OTP dans `send-email`, protection Principal dans `app-asso-parametres.js`.
-    - **Suite anti-régression durable :** `scripts/verify_unification.py --browser` (lexer JS complet, redéclarations, collisions `Object.assign`, cohérence `.md`, SQL 00→07, synchronisation `sw.js` et 22 tests dans V8 headless Edge/Chrome).
+    - **Durcissement SQL & Edge (`07_audit_hardening_v6_2_0.sql` + `08_cleanup_and_hardening.sql` + Edge Functions) :** colonne `metadata JSONB` dédiée, RPC `ccmvr_asso_update_dossier`, vues Élus isolées (`v_dossiers_elu`, `v_structures_elu`), verrouillage `VALIDE`, suppression des 20 tables obsolètes/prototypes et des règles Storage publiques résiduelles, révocation `anon` complète, indexation FK/RLS `(select auth.uid())`, anti-IDOR `proxy-api-entreprise`, anti-TOCTOU & anti-takeover OTP dans `send-email`, protection Principal dans `app-asso-parametres.js`.
+    - **Suite anti-régression durable & déploiement automatisé :** `scripts/verify_unification.py --browser` (lexer JS complet, redéclarations, collisions `Object.assign`, cohérence `.md`, SQL 00→08, synchronisation `sw.js` et 22 tests dans V8 headless Edge/Chrome), hook Git `.githooks/pre-push` et pilotage direct Supabase MCP + GitHub par l'IA (`AGENTS.md`).

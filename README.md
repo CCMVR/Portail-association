@@ -104,7 +104,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.2.0)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 07)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 08)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
 │   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
@@ -112,7 +112,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── 04_correctifs_v6_0_1.sql    # Correctifs v6.0.1 (vues associatives/réferentiels & index)
 │   ├── 05_hardening_v6_0_2.sql     # Durcissement v6.0.2 (OTPs serveur, justificatifs DB, vues Elu sans token, triggers RLS, Storage privé)
 │   ├── 06_multi_comptes_et_recettes_caf.sql # v6.1 : multi-comptes associatifs, pré-autorisations & recettes CAF détaillées
-│   └── 07_audit_hardening_v6_2_0.sql        # v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrouillage conventions VALIDE, RLS Élus & Storage durcis
+│   ├── 07_audit_hardening_v6_2_0.sql        # v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrouillage conventions VALIDE, RLS Élus & Storage durcis
+│   └── 08_cleanup_and_hardening.sql         # v6.2.1 : purge 20 tables obsolètes/prototypes, suppression policies Storage publiques, verrouillage anon & index FK
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -193,20 +194,17 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ## 🚀 Mise en Production v6.2.0 (Checklist Complète)
 
-1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** exécuter successivement dans le SQL Editor Supabase (scripts dans `sql/`, idempotents) :
-   - `sql/01_services_techniques.sql` à `sql/05_hardening_v6_0_2.sql` (si non déjà appliqués)
-   - `sql/06_multi_comptes_et_recettes_caf.sql` (multi-comptes associatifs & recettes CAF)
-   - `sql/07_audit_hardening_v6_2_0.sql` (**obligatoire v6.2.0** : colonne `metadata JSONB`, vues `v_dossiers_elu`/`v_structures_elu`, RPC `ccmvr_asso_update_dossier`, verrouillage des conventions `VALIDE` et durcissement Storage)
-2. **Déploiement des 3 Edge Functions & Secrets Supabase :**
+1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/08_cleanup_and_hardening.sql`, scripts idempotents).
+2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :
    ```powershell
-   supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_ORIGINS=https://ccmvr.github.io,http://127.0.0.1
+   supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_PORTAL_ORIGINS=https://ccmvr.github.io,http://127.0.0.1
    supabase functions deploy proxy-api-entreprise send-email manage-tech-agent
    ```
-3. **Suite Anti-Régression Locale (avant tout push / patch) :**
+3. **Suite Anti-Régression Locale (automatisée dans `.githooks/pre-push` & `AGENTS.md`) :**
    ```powershell
    python scripts/verify_unification.py --browser
    ```
-   *(Exécute l'audit statique complet + les 22 tests unitaires/smoke JS & ES6 dans V8 headless Edge/Chrome).*
+   *(Exécute l'audit statique complet + les 22 tests unitaires/smoke JS & ES6 dans V8 headless Edge/Chrome avant chaque `git push`).*
 4. **Import 2026 & Pré-création des comptes :** copier `scripts/.env.example` en `scripts/.env`, renseigner `SUPABASE_SERVICE_ROLE_KEY` et `PORTAL_BASE_URL`, puis lancer :
    ```powershell
    python scripts/import_unifie_enfance_2027.py --apply --provision-accounts

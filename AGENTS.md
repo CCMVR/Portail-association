@@ -19,6 +19,9 @@ Ce fichier est chargé automatiquement par l'agent IA sur tout ce dépôt.
   * Mettre à jour `README.md`, `ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md` et `cahier_des_charges.md`.
 * Conserver la conformité juridique : seuils **23 000 €** CPO et **153 000 €** CAC (`Art. L. 612-4 C. com.`), références `L. 2313-1 & L. 5211-36 CGCT`, mention SES honnête (`Art. 1367 C. civ.`) sans allégation trompeuse.
 
-## 4. Sécurité, Secrets & Déploiements Supabase
+## 4. Sécurité, Secrets & Déploiements Automatiques (Supabase MCP + GitHub)
 * Ne jamais commiter ni exposer `scripts/.env`, `publipostage_*.csv`, `DOSSIER_PASSATION*.docx` ou toute clé `service_role`.
-* Toute modification dans `sql/` ou `supabase/functions/` nécessite un déploiement sur Supabase : rappeler explicitement les fichiers SQL à exécuter et les Edge Functions à redéployer si le CLI Supabase n'est pas disponible localement.
+* **Autonomie totale Supabase & GitHub (sans manipulation manuelle utilisateur) :**
+  * Avec le serveur **Supabase MCP** connecté sur le projet `fnudhgwtgqznstnmzdfp`, appliquer directement toute nouvelle migration SQL via `apply_migration` (et la versionner dans `sql/`), déployer directement les Edge Functions via `deploy_edge_function` et vérifier la santé/sécurité via `get_issues` / `execute_sql`.
+  * Ne jamais demander à l'utilisateur de copier-coller du SQL ou du code d'Edge Function sauf si le MCP Supabase est indisponible. *(Seuls les `DROP TABLE` / purges destructives sur des données existantes demandent un accord explicite au préalable).*
+  * Après exécution réussie de `python scripts/verify_unification.py --browser` et `py_compile`, exécuter directement `git commit` et `git push` (protégé par `.githooks/pre-push`).

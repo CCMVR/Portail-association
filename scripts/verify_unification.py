@@ -162,6 +162,7 @@ def check_sql_sanity():
         "sql/05_hardening_v6_0_2.sql",
         "sql/06_multi_comptes_et_recettes_caf.sql",
         "sql/07_audit_hardening_v6_2_0.sql",
+        "sql/08_cleanup_and_hardening.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name

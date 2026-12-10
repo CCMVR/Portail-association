@@ -12,6 +12,8 @@ window.CCMVR.Modules.AssoDemande = {
     renderAssoDemandeForm(container) {
         const store = window.CCMVR.Store;
         const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((s) => String(s ?? ''));
+        this._demandeDirty = false;
         const s = store.state.structures.find(x => x.id === store.activeStructureId) || store.state.structures[0];
         if (!s || !s.nom_officiel) {
             this.switchTab('asso_profil');
@@ -34,8 +36,8 @@ window.CCMVR.Modules.AssoDemande = {
                         <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-500/30 text-blue-200 border border-blue-400/30">
                             Guichet Unique Zéro Document • Exercice ${store.activeMillesime}
                         </span>
-                        <h1 class="text-xl font-extrabold text-white mt-1">Déposer une Demande de Subvention — ${s.nom_officiel}</h1>
-                        <p class="text-xs text-blue-200 mt-0.5">Le formulaire budgétaire se calibre automatiquement selon le montant demandé (Simplifié sous 23 000 € • Analytique PCG dès 23 000 € • Audit Stratégique dès 50 000 €).</p>
+                        <h1 class="text-xl font-extrabold text-white mt-1">Déposer une Demande de Subvention — ${esc(s.nom_officiel)}</h1>
+                        <p class="text-xs text-blue-200 mt-0.5">Le formulaire budgétaire se calibre automatiquement selon le cumul annuel sollicité (Simplifié sous 23 000 € • Analytique PCG dès 23 000 € • Audit CAC dès 153 000 €).</p>
                     </div>
                 </div>
 
@@ -193,7 +195,7 @@ window.CCMVR.Modules.AssoDemande = {
                                 </div>
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1">Intitulé de l'action ou projet soutenu *</label>
-                                    <input type="text" id="dem-intitule" required value="${defaultIntitule}" placeholder="Ex: Projet de développement de l'école de jeunes, stages, matériel..." class="input-clean"/>
+                                    <input type="text" id="dem-intitule" required value="${esc(defaultIntitule)}" placeholder="Ex: Projet de développement de l'école de jeunes, stages, matériel..." class="input-clean"/>
                                 </div>
                                 <div id="box-dem-montant">
                                     <label class="block font-semibold text-slate-700 mb-1">Montant de subvention sollicité (€) *</label>
@@ -248,7 +250,7 @@ window.CCMVR.Modules.AssoDemande = {
 - Descriptif précis de l'action ou des activités menées
 - Publics ciblés (jeunes, scolaires, seniors, tout public, nombre estimé de participants)
 - Sollicitations spécifiques (besoin financier, mise à disposition de locaux / gymnase, minibus, soutien technique)
-- Retombées pour les habitants des communes des Marches du Velay-Rochebaron...">${defaultMotivation}</textarea>
+- Retombées pour les habitants des communes des Marches du Velay-Rochebaron...">${esc(defaultMotivation)}</textarea>
                             </div>
                             <!-- Bannières verbeuses supprimées pour un parcours épuré et direct -->
                         </div>
@@ -520,29 +522,29 @@ window.CCMVR.Modules.AssoDemande = {
                                             <span class="text-[10px] font-mono-code text-blue-600">FRNG & BFR</span>
                                         </div>
                                         <div>
-                                            <label class="block text-slate-800 font-bold mb-1">512/53 — Trésorerie active (Banque + Livret A)</label>
+                                            <label class="block text-slate-800 font-bold mb-1" title="Soldes disponibles sur comptes bancaires et livrets associatifs">512/53 — Trésorerie active (Banque + Livret A)</label>
                                             <input type="number" id="bud-treso" value="" placeholder="0" oninput="CCMVR.App.recalcLiveFormRatios()" class="input-clean font-mono-code font-bold bg-white"/>
                                         </div>
                                         <div>
-                                            <label class="block text-slate-700 font-medium mb-1">10/11 — Fonds propres & Réserves associatives</label>
+                                            <label class="block text-slate-700 font-medium mb-1" title="Réserves cumulées issues des excédents des exercices précédents">10/11 — Fonds propres & Réserves associatives</label>
                                             <input type="number" id="bud-reserves" value="" placeholder="0" oninput="CCMVR.App.recalcLiveFormRatios()" class="input-clean font-mono-code bg-white"/>
                                         </div>
                                         <div class="grid grid-cols-2 gap-2">
                                             <div>
-                                                <label class="block text-slate-700 font-medium mb-1">20/21 — Actif immobilisé</label>
+                                                <label class="block text-slate-700 font-medium mb-1" title="Biens durables conservés par l'association (matériel, véhicules, locaux)">20/21 — Actif immobilisé</label>
                                                 <input type="number" id="bud-immo" value="" placeholder="0" oninput="CCMVR.App.recalcLiveFormRatios()" class="input-clean font-mono-code bg-white"/>
                                             </div>
                                             <div>
-                                                <label class="block text-slate-700 font-medium mb-1">41 — Créances à recevoir</label>
+                                                <label class="block text-slate-700 font-medium mb-1" title="Sommes dues à l'association (subventions notifiées non encore versées, factures clients)">41 — Créances à recevoir</label>
                                                 <input type="number" id="bud-creances" value="" placeholder="0" oninput="CCMVR.App.recalcLiveFormRatios()" class="input-clean font-mono-code bg-white"/>
                                             </div>
                                         </div>
                                         <div>
-                                            <label class="block text-slate-700 font-medium mb-1">40/42/43 — Dettes à court terme (Fournisseurs, URSSAF)</label>
+                                            <label class="block text-slate-700 font-medium mb-1" title="Factures fournisseurs, cotisations sociales et salaires restant à payer à moins d'un an">40/42/43 — Dettes à court terme (Fournisseurs, URSSAF)</label>
                                             <input type="number" id="bud-dettes" value="" placeholder="0" oninput="CCMVR.App.recalcLiveFormRatios()" class="input-clean font-mono-code bg-white"/>
                                         </div>
                                         <div>
-                                            <label class="block text-slate-700 font-medium mb-1">86/87 — Valorisation comptable du bénévolat (€)</label>
+                                            <label class="block text-slate-700 font-medium mb-1" title="Valorisation indicative des heures de bénévolat ou mises à disposition gratuites (annexe comptable)">86/87 — Valorisation comptable du bénévolat (€)</label>
                                             <input type="number" id="bud-benevolat" value="" placeholder="0" class="input-clean font-mono-code bg-white"/>
                                         </div>
                                     </div>
@@ -623,7 +625,7 @@ window.CCMVR.Modules.AssoDemande = {
                                 </div>
                                 <div class="p-2.5 bg-white rounded-lg border border-blue-100 flex items-start gap-2 col-span-1 sm:col-span-2">
                                     <span class="text-blue-600 font-bold">7.</span>
-                                    <span>Respect des symboles de la République et neutralité des services publics concédés</span>
+                                    <span>Respect des symboles de la République</span>
                                 </div>
                             </div>
                         </div>
@@ -687,8 +689,8 @@ window.CCMVR.Modules.AssoDemande = {
             }
             this.applyFormVisualFeedback(container);
             if (!container.dataset.feedbackBound) {
-                container.addEventListener('input', () => this.applyFormVisualFeedback(container));
-                container.addEventListener('change', () => this.applyFormVisualFeedback(container));
+                container.addEventListener('input', () => { this._demandeDirty = true; this.applyFormVisualFeedback(container); });
+                container.addEventListener('change', () => { this._demandeDirty = true; this.applyFormVisualFeedback(container); });
                 container.dataset.feedbackBound = '1';
             }
         }, 10);
@@ -730,7 +732,9 @@ window.CCMVR.Modules.AssoDemande = {
         if (stepNumber === 3) {
             const nature = document.querySelector('input[name="dem-nature"]:checked')?.value || 'MONETAIRE';
             const montantDem = nature === 'NATURE' ? 0 : (parseFloat(document.getElementById('dem-montant')?.value) || 0);
-            if (nature !== 'NATURE' && montantDem < 23000) {
+            const store = window.CCMVR.Store;
+            const cumulAnnee = this._getProjectedCumulAnnuel(store, montantDem);
+            if (nature !== 'NATURE' && cumulAnnee < 23000) {
                 const choice = document.querySelector('input[name="dem-budget-choice"]:checked')?.value;
                 if (!choice) {
                     const boxChoice = document.getElementById('box-budget-type-choice');
@@ -785,9 +789,19 @@ window.CCMVR.Modules.AssoDemande = {
         setTimeout(() => this.applyFormVisualFeedback(), 10);
     },
 
+    _getProjectedCumulAnnuel(store, montantCourant) {
+        const sId = store.activeStructureId;
+        const annee = Number(store.activeMillesime) || 2027;
+        const existingOther = (store.state.dossiers_subventions || [])
+            .filter(d => d.structure_id === sId && Number(d.annee) === annee && d.id !== this.currentDraftDossierId && !['REJETE', 'REFUSE', 'ARCHIVE', 'BROUILLON'].includes(d.statut_workflow))
+            .reduce((sum, d) => sum + (parseFloat(d.montant_vote || d.montant_propose_pole || d.montant_demande) || 0), 0);
+        return existingOther + (parseFloat(montantCourant) || 0);
+    },
+
     updateStep3Summary() {
         const store = window.CCMVR.Store;
         const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((s) => String(s ?? ''));
         const s = store.state.structures.find(x => x.id === store.activeStructureId) || store.state.structures[0];
         const summaryEl = document.getElementById('demande-step3-summary');
         if (!summaryEl || !s) return;
@@ -797,18 +811,19 @@ window.CCMVR.Modules.AssoDemande = {
         const poleLibelle = poleEl?.options[poleEl.selectedIndex]?.text || 'Pôle Métier';
         const nature = document.querySelector('input[name="dem-nature"]:checked')?.value || 'MONETAIRE';
         const rawMontant = nature === 'NATURE' ? 0 : (parseFloat(document.getElementById('dem-montant')?.value) || 0);
+        const cumulAnnee = this._getProjectedCumulAnnuel(store, rawMontant);
 
         let palierBadge = '';
         let conventionType = '';
-        if (rawMontant >= 50000) {
-            palierBadge = '<span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-extrabold text-[10px]">Palier 3 • Partenariat Stratégique (≥ 50k€)</span>';
-            conventionType = 'Convention pluriannuelle d\'objectifs & de moyens + Commissaire aux Comptes';
-        } else if (rawMontant >= 23000) {
-            palierBadge = '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-extrabold text-[10px]">Palier 2 • Conventionnement Légal (≥ 23k€)</span>';
+        if (cumulAnnee >= 153000) {
+            palierBadge = '<span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-extrabold text-[10px]">Palier 4 • Seuil CAC (≥ 153k€)</span>';
+            conventionType = 'CPOM Pluriannuelle + Commissaire aux Comptes (Art. L. 612-4 C. com.)';
+        } else if (cumulAnnee >= 23000) {
+            palierBadge = '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-extrabold text-[10px]">Palier 3 • Conventionnement Légal (≥ 23k€ cumulés)</span>';
             conventionType = 'Convention d\'objectifs et de moyens obligatoire (Loi n° 2000-321)';
         } else {
-            palierBadge = '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">Palier 1 • Procédure Simplifiée (&lt; 23k€)</span>';
-            conventionType = 'Arrêté attributif simple / Délibération directe du Conseil';
+            palierBadge = '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">Palier 1/2 • Procédure Simplifiée (&lt; 23k€)</span>';
+            conventionType = 'Arrêté attributif simple / Convention annuelle';
         }
 
         const natureLabel = nature === 'MONETAIRE' ? '💶 Subvention Monétaire' : (nature === 'NATURE' ? '🚐 Concours en Nature Exclusif' : '🤝 Demande Mixte');
@@ -817,7 +832,7 @@ window.CCMVR.Modules.AssoDemande = {
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200 pb-3">
                 <div>
                     <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Récapitulatif de votre demande</span>
-                    <h3 class="text-sm font-extrabold text-slate-900">${intitule || 'Projet associatif'}</h3>
+                    <h3 class="text-sm font-extrabold text-slate-900">${esc(intitule || 'Projet associatif')}</h3>
                 </div>
                 ${palierBadge}
             </div>
@@ -825,12 +840,12 @@ window.CCMVR.Modules.AssoDemande = {
             <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-1">
                 <div class="p-3 bg-white rounded-xl border border-slate-200">
                     <span class="text-[10px] text-slate-400 block font-bold uppercase">Association</span>
-                    <strong class="text-slate-900 block truncate">${s.nom_officiel}</strong>
-                    <span class="font-mono-code text-[11px] text-slate-500">SIREN : ${s.siren}</span>
+                    <strong class="text-slate-900 block truncate">${esc(s.nom_officiel)}</strong>
+                    <span class="font-mono-code text-[11px] text-slate-500">SIREN : ${esc(s.siren)}</span>
                 </div>
                 <div class="p-3 bg-white rounded-xl border border-slate-200">
                     <span class="text-[10px] text-slate-400 block font-bold uppercase">Pôle & Nature</span>
-                    <strong class="text-slate-900 block truncate">${poleLibelle}</strong>
+                    <strong class="text-slate-900 block truncate">${esc(poleLibelle)}</strong>
                     <span class="text-[11px] text-blue-600 font-semibold">${natureLabel}</span>
                 </div>
                 <div class="p-3 bg-white rounded-xl border border-slate-200">
@@ -840,7 +855,7 @@ window.CCMVR.Modules.AssoDemande = {
                 </div>
                 <div class="p-3 bg-white rounded-xl border border-slate-200">
                     <span class="text-[10px] text-slate-400 block font-bold uppercase">Régime Juridique</span>
-                    <strong class="text-slate-800 text-[11px] block leading-tight">${conventionType}</strong>
+                    <strong class="text-slate-800 text-[11px] block leading-tight">${esc(conventionType)}</strong>
                 </div>
             </div>
         `;
@@ -895,12 +910,16 @@ window.CCMVR.Modules.AssoDemande = {
     },
 
     onDemandeMontantChange() {
+        const store = window.CCMVR.Store;
         const nature = document.querySelector('input[name="dem-nature"]:checked')?.value || 'MONETAIRE';
         const montant = nature === 'NATURE' ? 0 : (parseFloat(document.getElementById('dem-montant')?.value) || 0);
+        const cumulAnnee = this._getProjectedCumulAnnuel(store, montant);
 
-        // Bascule visuelle sobre et minimaliste entre Mode Simplifié (<23k€ ou Nature) et Mode Analytique (≥23k€)
+        // Bascule visuelle sobre et minimaliste entre Mode Simplifié (<23k€ cumulés ou Nature) et Mode Analytique (≥23k€)
         const boxSimplifie = document.getElementById('budget-mode-simplifie');
         const boxAnalytique = document.getElementById('budget-mode-analytique');
+        const boxPcgEq = document.getElementById('box-pcg-equilibre-budget');
+        const boxRatios = document.getElementById('live-ratios-summary');
         const modeBadge = document.getElementById('dem-budget-mode-badge');
         const subTitle = document.getElementById('dem-budget-subtitle');
 
@@ -908,16 +927,20 @@ window.CCMVR.Modules.AssoDemande = {
         if (nature === 'NATURE') {
             if (boxSimplifie) boxSimplifie.classList.add('hidden');
             if (boxAnalytique) boxAnalytique.classList.add('hidden');
+            if (boxPcgEq) boxPcgEq.classList.add('hidden');
+            if (boxRatios) boxRatios.classList.add('hidden');
             if (boxNature) boxNature.classList.remove('hidden');
             if (modeBadge) {
                 modeBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-indigo-100 text-indigo-900 border border-indigo-300';
                 modeBadge.textContent = '🚐 Mode Concours en Nature (Dispense Budgétaire)';
             }
             if (subTitle) subTitle.textContent = 'Mise à disposition gratuite : aucune saisie budgétaire financière requise.';
-        } else if (montant < 23000) {
+        } else if (cumulAnnee < 23000) {
             if (boxNature) boxNature.classList.add('hidden');
             if (boxSimplifie) boxSimplifie.classList.remove('hidden');
             if (boxAnalytique) boxAnalytique.classList.add('hidden');
+            if (boxPcgEq) boxPcgEq.classList.add('hidden');
+            if (boxRatios) boxRatios.classList.remove('hidden');
             if (modeBadge) {
                 modeBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300';
                 modeBadge.textContent = '✓ Formulaire Budgétaire Simplifié (< 23 000 €)';
@@ -927,9 +950,13 @@ window.CCMVR.Modules.AssoDemande = {
             if (boxNature) boxNature.classList.add('hidden');
             if (boxSimplifie) boxSimplifie.classList.add('hidden');
             if (boxAnalytique) boxAnalytique.classList.remove('hidden');
+            if (boxPcgEq) boxPcgEq.classList.remove('hidden');
+            if (boxRatios) boxRatios.classList.remove('hidden');
             if (modeBadge) {
                 modeBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-blue-100 text-blue-900 border border-blue-300';
-                modeBadge.textContent = '⚖️ Formulaire Budgétaire Analytique (≥ 23 000 €)';
+                modeBadge.textContent = cumulAnnee > montant
+                    ? '⚖️ Formulaire Budgétaire Analytique (Cumul annuel ≥ 23 000 €)'
+                    : '⚖️ Formulaire Budgétaire Analytique (≥ 23 000 €)';
             }
             if (subTitle) subTitle.textContent = 'Ventilation analytique par nature de charges et de produits, et situation bilancielle.';
         }
@@ -1386,12 +1413,33 @@ window.CCMVR.Modules.AssoDemande = {
         }
     },
 
+    _captureCriteriaValues() {
+        const saved = {};
+        document.querySelectorAll('.dyn-crit-input').forEach(inp => {
+            const key = inp.getAttribute('data-crit-code') || inp.getAttribute('data-crit-id');
+            if (!key) return;
+            saved[key] = inp.type === 'checkbox' ? { checked: inp.checked } : { value: inp.value };
+        });
+        return saved;
+    },
+
+    _restoreCriteriaValues(saved) {
+        if (!saved) return;
+        document.querySelectorAll('.dyn-crit-input').forEach(inp => {
+            const key = inp.getAttribute('data-crit-code') || inp.getAttribute('data-crit-id');
+            if (!key || !(key in saved)) return;
+            if (inp.type === 'checkbox') inp.checked = Boolean(saved[key].checked);
+            else if (saved[key].value !== undefined) inp.value = saved[key].value;
+        });
+    },
+
     // Téléversement d'un justificatif pour un volet de la grille
     async handleJustificatifUpload(inputEl, voletId, voletNumero) {
         const file = inputEl.files && inputEl.files[0];
         if (!file) return;
 
         const store = window.CCMVR.Store;
+        const savedCriteria = this._captureCriteriaValues();
         try {
             await store.uploadJustificatifFile(file, {
                 dossierId: this.currentDraftDossierId || 'draft',
@@ -1401,6 +1449,8 @@ window.CCMVR.Modules.AssoDemande = {
 
             this.toast(`Justificatif "${file.name}" téléversé avec succès !`);
             this.refreshDynamicCriteriaFields();
+            this._restoreCriteriaValues(savedCriteria);
+            this.recalcAssoScoringGrid();
         } catch(err) {
             this.toast('Erreur téléversement : ' + err.message, 'error');
         }
@@ -1408,14 +1458,19 @@ window.CCMVR.Modules.AssoDemande = {
 
     // Suppression / Remplacement d'un justificatif
     async handleRemoveJustificatif(justifId, voletId) {
+        const savedCriteria = this._captureCriteriaValues();
         await window.CCMVR.Store.deleteJustificatifFile(justifId);
         this.toast('Justificatif retiré.');
         this.refreshDynamicCriteriaFields();
+        this._restoreCriteriaValues(savedCriteria);
+        this.recalcAssoScoringGrid();
     },
 
     getActiveFormBudgetPayload() {
+        const store = window.CCMVR.Store;
         const nature = document.querySelector('input[name="dem-nature"]:checked')?.value || 'MONETAIRE';
         const montantDem = nature === 'NATURE' ? 0 : (parseFloat(document.getElementById('dem-montant')?.value) || 0);
+        const cumulAnnee = this._getProjectedCumulAnnuel(store, montantDem);
 
         if (nature === 'NATURE') {
             return {
@@ -1433,7 +1488,7 @@ window.CCMVR.Modules.AssoDemande = {
             };
         }
 
-        if (montantDem < 23000) {
+        if (cumulAnnee < 23000) {
             const choice = document.querySelector('input[name="dem-budget-choice"]:checked')?.value || 'GLOBAL';
             const isActionGlobal = choice === 'GLOBAL';
             const totalCharges = parseFloat(document.getElementById('simp-total-charges')?.value) || (parseFloat(document.getElementById('simp-action-charges')?.value) || 0) + (parseFloat(document.getElementById('simp-structure-charges')?.value) || 0);
@@ -1444,7 +1499,8 @@ window.CCMVR.Modules.AssoDemande = {
             const autresSubv = parseFloat(document.getElementById('simp-recette-autres-subv')?.value) || 0;
             const recettesPropres = parseFloat(document.getElementById('simp-recette-propres')?.value) || 0;
             const autofin = parseFloat(document.getElementById('simp-recette-autofin')?.value) || 0;
-            const totalRecettes = ccmvrSubv + autresSubv + recettesPropres + autofin;
+            // PCG ANC 2018-06 : l'apport sur réserves n'est pas un produit d'exploitation classe 7
+            const totalProduitsClasse7 = ccmvrSubv + autresSubv + recettesPropres;
 
             const tresoSimp = parseFloat(document.getElementById('simp-treso')?.value) || 0;
             const reservesSimp = parseFloat(document.getElementById('simp-reserves')?.value) || 0;
@@ -1465,20 +1521,21 @@ window.CCMVR.Modules.AssoDemande = {
                 cotisations: 0,
                 recettes_activites: recettesPropres,
                 apport_fonds_propres: autofin,
-                total_produits_association: totalRecettes,
-                total_produits: totalRecettes,
+                total_produits_association: totalProduitsClasse7,
+                total_produits: totalProduitsClasse7,
                 tresorerie_banque: tresoSimp,
                 tresorerie_active: tresoSimp,
                 fonds_propres_reserves: reservesSimp,
                 reserves_associatives: reservesSimp,
                 dettes_court_terme: 0,
-                actif_immobilise: reservesSimp,
+                actif_immobilise: 0,
                 creances_recevoir: autresSubv
             };
         }
 
         const achats = (parseFloat(document.getElementById('bud-achats')?.value) || 0) + (parseFloat(document.getElementById('bud-services-ext')?.value) || 0);
         const personnel = parseFloat(document.getElementById('bud-personnel')?.value) || 0;
+        const etp = parseFloat(document.getElementById('bud-etp')?.value) || 0;
         const autresCharges = parseFloat(document.getElementById('bud-autres-charges')?.value) || 0;
         const dotations = parseFloat(document.getElementById('bud-dotations')?.value) || 0;
         const cotisations = parseFloat(document.getElementById('bud-cotisations')?.value) || 0;
@@ -1491,10 +1548,12 @@ window.CCMVR.Modules.AssoDemande = {
         const dettes = parseFloat(document.getElementById('bud-dettes')?.value) || 0;
         const immo = parseFloat(document.getElementById('bud-immo')?.value) || 0;
         const creances = parseFloat(document.getElementById('bud-creances')?.value) || 0;
+        const benevolat = parseFloat(document.getElementById('bud-benevolat')?.value) || 0;
 
         return {
             achats_charges_externes: achats,
             charges_personnel: personnel,
+            effectif_etp: etp,
             autres_charges: autresCharges,
             dotations_amortissements: dotations,
             cotisations,
@@ -1505,7 +1564,8 @@ window.CCMVR.Modules.AssoDemande = {
             fonds_propres_reserves: reserves,
             dettes_court_terme: dettes,
             actif_immobilise: immo,
-            actif_circulant: treso + creances
+            actif_circulant: treso + creances,
+            valorisation_benevolat: benevolat
         };
     },
 
@@ -1646,7 +1706,13 @@ window.CCMVR.Modules.AssoDemande = {
         }
         const fin = window.CCMVR.FinanceEngine;
         const poleSelect = document.getElementById('dem-pole');
-        const poleId = poleSelect?.value || (isDraft ? store.state.poles[0]?.id : null);
+        const poleId = poleSelect?.value || null;
+        if (!poleId) {
+            this.toast('Veuillez sélectionner le pôle instructeur destinataire (même pour enregistrer un brouillon).', 'warning');
+            this.goToDemandeStep(1);
+            poleSelect?.focus();
+            return;
+        }
         let intitule = (document.getElementById('dem-intitule')?.value || '').trim();
         if (isDraft && !intitule) intitule = 'Brouillon de demande en cours';
         const natureDemande = document.querySelector('input[name="dem-nature"]:checked')?.value || 'MONETAIRE';
@@ -1698,7 +1764,7 @@ window.CCMVR.Modules.AssoDemande = {
 
         const catSelect = document.getElementById('dem-categorie');
         const boxCat = document.getElementById('box-dem-categorie');
-        if (boxCat && !boxCat.classList.contains('hidden')) {
+        if (!isDraft && boxCat && !boxCat.classList.contains('hidden')) {
             if (!catSelect || !catSelect.value) {
                 this.toast('Veuillez obligatoirement sélectionner le dispositif ou programme sollicité auprès du Pôle.', 'warning');
                 this.goToDemandeStep(1);
@@ -1754,6 +1820,7 @@ window.CCMVR.Modules.AssoDemande = {
                 criteresValues: critValues
             });
             this.currentDraftDossierId = null;
+            this._demandeDirty = false;
 
             // Rattachement des justificatifs déposés en brouillon au nouveau dossier
             try {
@@ -1828,11 +1895,19 @@ window.CCMVR.Modules.AssoDemande = {
         if (!d) return;
 
         this.currentDraftDossierId = dossierId;
-        this.switchTab('asso_demande');
+        this.switchTab('asso_demande', { preserveDraft: true, force: true });
 
         setTimeout(() => {
             if (d.nature_demande) {
                 this.selectNatureDemande(d.nature_demande);
+            }
+            if (Array.isArray(d.nature_categories) && d.nature_categories.length > 0) {
+                const natCatRadio = document.querySelector(`input[name="nat-cat-choice"][value="${d.nature_categories[0]}"]`);
+                if (natCatRadio) natCatRadio.checked = true;
+            }
+            if (d.nature_details) {
+                const natDetEl = document.getElementById('dem-nature-details');
+                if (natDetEl) natDetEl.value = d.nature_details;
             }
             if (d.pole_id) {
                 const poleSelect = document.getElementById('dem-pole');
@@ -1894,17 +1969,22 @@ window.CCMVR.Modules.AssoDemande = {
             setVal('simp-reserves', b.fonds_propres_reserves || b.reserves_associatives);
             // Restauration du budget analytique (>= 23 000 €)
             setVal('bud-achats', b.achats_charges_externes);
+            setVal('bud-services-ext', b.services_exterieurs || 0);
             setVal('bud-personnel', b.charges_personnel);
+            setVal('bud-etp', b.effectif_etp);
             setVal('bud-autres-charges', b.autres_charges);
             setVal('bud-dotations', b.dotations_amortissements);
             setVal('bud-cotisations', b.cotisations);
             setVal('bud-recettes', b.recettes_activites);
+            setVal('bud-sponsoring', b.sponsoring || 0);
             setVal('bud-subv-autres', b.subventions_autres ?? b.subventions_publiques_total);
+            setVal('bud-prod-fin', b.produits_financiers || 0);
             setVal('bud-treso', b.tresorerie_banque);
             setVal('bud-reserves', b.fonds_propres_reserves);
             setVal('bud-immo', b.actif_immobilise);
             setVal('bud-creances', b.actif_circulant ? Math.max(0, (b.actif_circulant || 0) - (b.tresorerie_banque || 0)) : b.creances_recevoir);
             setVal('bud-dettes', b.dettes_court_terme);
+            setVal('bud-benevolat', b.valorisation_benevolat);
 
             this.recalcLiveFormRatios();
             this.toast(`Brouillon #${d.code_hex || ''} chargé. Vous pouvez poursuivre et finaliser votre demande.`, 'info');

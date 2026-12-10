@@ -32,10 +32,23 @@ window.CCMVR.Modules.Elu = {
             return true;
         });
 
+        const filteredStructIds = new Set(filtered.map(d => d.structure_id).filter(Boolean));
+        const filteredPrestations = allPrestations.filter(p => {
+            if (this._eluPoleFilter !== 'ALL') {
+                const poleType = (store.state.types_prestations_nature || []).find(t => t.id === p.type_prestation_id)?.pole_gestionnaire;
+                if (poleType && poleType !== this._eluPoleFilter && !filteredStructIds.has(p.structure_id)) return false;
+                if (!poleType && !filteredStructIds.has(p.structure_id)) return false;
+            }
+            if ((this._eluSearch.trim() || this._eluStatutFilter !== 'ALL') && !filteredStructIds.has(p.structure_id)) {
+                return false;
+            }
+            return true;
+        });
+
         const totDemande = filtered.reduce((a, d) => a + (parseFloat(d.montant_demande) || 0), 0);
         const totPropose = filtered.reduce((a, d) => a + (parseFloat(d.montant_propose_pole) || 0), 0);
         const totVote = filtered.reduce((a, d) => a + (parseFloat(d.montant_vote) || 0), 0);
-        const totNature = allPrestations.reduce((a, p) => a + (parseFloat(p.montant_total_valorise) || 0), 0);
+        const totNature = filteredPrestations.reduce((a, p) => a + (parseFloat(p.montant_total_valorise) || 0), 0);
 
         const polesOpts = (store.state.poles || [])
             .filter(p => ['SPORT', 'ENFANCE', 'CULTURE', 'TOURISME', 'ECONOMIE', 'CDG'].includes(p.code));
@@ -51,7 +64,7 @@ window.CCMVR.Modules.Elu = {
                         <p class="text-xs text-slate-300 mt-0.5">Consultation consolidée des dossiers déposés, propositions des Pôles, votes du Conseil et concours en nature.</p>
                     </div>
                     <button type="button" onclick="CCMVR.App.switchTab('elu_enfance_2027')" class="px-4 py-2.5 bg-white text-indigo-950 hover:bg-indigo-50 rounded-xl text-xs font-extrabold shadow-sm shrink-0">
-                        🎯 Ouvrir la Commission Enfance-Jeunesse 2027
+                        🎯 Ouvrir la Commission Enfance-Jeunesse ${annee}
                     </button>
                 </div>
 

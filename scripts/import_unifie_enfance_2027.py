@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = Path(__file__).resolve().parent
-LEGACY_IMPORT_PATH = ROOT_DIR / "ANNEXES" / "Support subvention 2027" / "scripts" / "import_2026.py"
+LEGACY_IMPORT_PATH = SCRIPTS_DIR / "import_2026_legacy.py"
 
 
 def load_legacy_extractor():
@@ -323,6 +323,11 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
         asso_row = res_asso[0]
         asso_id = asso_row["id"]
 
+        filtered_services = [
+            s for s in (item.get("services") or [])
+            if not (siren == "484111950" and s.get("client_key") == "autre_caf_clas")
+        ]
+
         existing_dos = rest_request(
             base_url, secret_key, "GET",
             f"demandesub2027_dossiers?association_id=eq.{asso_id}&annee_campagne=eq.2027&select=id,statut",
@@ -341,10 +346,6 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
             dossier_id = res_dos[0]["id"]
 
             key_to_id = {}
-            filtered_services = [
-                s for s in (item["services"] or [])
-                if not (siren == "484111950" and s.get("client_key") == "autre_caf_clas")
-            ]
             if filtered_services:
                 srv_payloads = legacy_mod.normalize_rows([dict(s, dossier_id=dossier_id) for s in filtered_services])
                 res_srvs = rest_request(
@@ -437,14 +438,18 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
                 acct_status = "NON_PROVISIONNE"
                 temp_pwd = ""
                 if provision_accounts:
-                    acct_status, temp_pwd = ensure_auth_user(
-                        base_url, secret_key, auth_users_by_email,
-                        email=target_email,
-                        nom_complet=asso_row["nom"],
-                        role="association",
-                        structure_id=structure_id,
-                        pole_code=None,
-                    )
+                    if structure_id is None:
+                        acct_status = "STRUCTURE_INCONNUE_SKIP_AUTH"
+                        print(f"  [SKIP AUTH] {asso_row['nom']} ({siren}) : structure_id est None — aucun compte Auth provisionné.")
+                    else:
+                        acct_status, temp_pwd = ensure_auth_user(
+                            base_url, secret_key, auth_users_by_email,
+                            email=target_email,
+                            nom_complet=asso_row["nom"],
+                            role="association",
+                            structure_id=structure_id,
+                            pole_code=None,
+                        )
                 publipostage_rows.append({
                     "Nom": asso_row["nom"] if idx_mail == 0 else f"{asso_row['nom']} (Interlocuteur {idx_mail + 1})",
                     "Commune": asso_row.get("commune") or "",
@@ -454,7 +459,7 @@ def apply_unified_import(consolidated, anomalies, legacy_mod, base_url: str, sec
                     "Statut_Compte": acct_status,
                     "Mot_De_Passe_Temporaire": temp_pwd,
                     "Lien_Portail": portal_base_url,
-                    "Services": " | ".join(s["libelle"] for s in item["services"]),
+                    "Services": " | ".join(s["libelle"] for s in filtered_services),
                 })
 
     if provision_accounts or publipostage_rows:

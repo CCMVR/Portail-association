@@ -3,7 +3,7 @@
 
 **Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
 *Document opposable annexé aux règlements d'attribution des subventions intercommunales.*  
-*Version actualisée au 30 octobre 2026.*
+*Version actualisée au 10 décembre 2026 (Portail v6.2.0).*
 
 ---
 
@@ -51,9 +51,9 @@ Les services de la CCMVR s'engagent à instruire chaque dossier de manière rigo
 #### Article 7 : Transparence et lisibilité des critères
 Chaque pôle métier (Sport, Enfance-Jeunesse & Solidarités, Culture, Tourisme, Développement Économique) met à disposition sur son espace de dépôt la liste complète et préalable de ses critères d'évaluation et de son barème indicatif.
 
-#### Article 8 : Respect des délais et communication constructive
-* L’association est informée par notification électronique en temps réel de chaque étape d'avancement de son dossier (Dépôt $\rightarrow$ En cours d'instruction $\rightarrow$ Compléments requis $\rightarrow$ Avis commission $\rightarrow$ Vote Conseil).
-* En cas de dossier incomplet ou de difficulté d’interprétation, le service instructeur privilégie toujours une demande formelle d’éclaircissement via l'encart d'échange public avant tout rejet.
+#### Article 8 : Transparence d'avancement, notifications et dialogue constructif
+* L’association suit en temps réel, depuis son espace connecté (*Mes Conventions & Suivi*), l’état exact d’avancement de son dossier (Brouillon $\rightarrow$ Déposé $\rightarrow$ Visa Contrôle de Gestion $\rightarrow$ Avis Pôle $\rightarrow$ Avis Commission $\rightarrow$ Vote Conseil $\rightarrow$ Signature 0/2, 1/2, 2/2).
+* Des notifications e-mail transactionnelles sécurisées sont expédiées aux étapes critiques (codes OTP de vérification et de signature, gestion/validation des accès multi-comptes, transmission de convention à signer et contre-signatures), tandis que toute demande de pièce ou d'éclaircissement est tracée dans l'encart d'échange public du dossier avant toute décision de rejet.
 
 #### Article 9 : Nature préparatoire des avis techniques et autorité exclusive du Conseil Communautaire
 Les échanges d'instruction, avis de commissions et propositions financières des pôles métiers constituent des actes préparatoires internes non créateurs de droits. Pour préserver la sérénité des arbitrages, les éventuelles propositions de réduction de subvention demeurent confidentielles jusqu'au vote officiel. Seul le Conseil Communautaire a compétence légale pour acter le montant final attribué.

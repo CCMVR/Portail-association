@@ -64,8 +64,14 @@ function getTotalSubventionsPubliques(bundle) {
   const recs = bundle.recettes || [];
   for (const y of [2027, 2026, 2025]) {
     const rg = recs.find((x) => !x.service_id && Number(x.annee) === y);
-    if (rg && parseNum(rg.total_74) != null) {
+    if (!rg) continue;
+    if (parseNum(rg.total_74) != null) {
       return parseNum(rg.total_74);
+    }
+    const ccmvr = parseNum(rg.r74_ccmvr);
+    const ajc = parseNum(rg.r74_ajc);
+    if (ccmvr != null || ajc != null) {
+      return (ccmvr || 0) + (ajc || 0);
     }
   }
   return 0;
@@ -98,7 +104,16 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
     tauxRefactionTreso = Math.min(1, (joursTreso - 150) * 0.005);
   }
 
-  let opposableIndex = 0;
+  // Tri déterministe des services opposables pour l'attribution du rang 1 (SF-3/4/5/6)
+  const opposableOrder = [...services]
+    .filter((s) => ELIGIBLE_OPPOSABLE.has(s.type_service))
+    .sort((a, b) => {
+      const ja = parseNum(getEffectiveDetails(a, yearMode).jauge_places) || 0;
+      const jb = parseNum(getEffectiveDetails(b, yearMode).jauge_places) || 0;
+      if (jb !== ja) return jb - ja;
+      return String(a.libelle || '').localeCompare(String(b.libelle || ''), 'fr');
+    });
+  const opposableRankMap = new Map(opposableOrder.map((s, idx) => [s.id || s.client_key || s.libelle || idx, idx + 1]));
   const resultsByService = [];
 
   for (const s of services) {
@@ -159,7 +174,7 @@ export function simulateDossier2027(bundle, territorialHandicap = { tauxHoraire:
     }
 
     // Cas 3 : Référentiel Opposable 2027 (Crèches & ALSH)
-    opposableIndex += 1;
+    const opposableIndex = opposableRankMap.get(s.id || s.client_key || s.libelle) || 1;
     const isFirst = opposableIndex === 1;
     const jauge = parseNum(d.jauge_places) || 0;
     const isCreche = s.type_service === 'creche';

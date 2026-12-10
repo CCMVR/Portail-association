@@ -331,7 +331,7 @@ window.CCMVR.Modules.AssoSuivi = {
                                         <tr class="border-b border-slate-100 hover:bg-slate-50/50 transition">
                                             <td class="py-3 px-4 text-xs font-medium text-slate-700">${fin.formatDate(p.date_debut)}</td>
                                             <td class="py-3 px-4 text-xs font-bold text-slate-900">${p.type_libelle}</td>
-                                            <td class="py-3 px-4 text-xs text-slate-500">${p.observations || '—'}</td>
+                                            <td class="py-3 px-4 text-xs text-slate-500">${(window.CCMVR.escapeHtml || (x => x))(p.observations || '—')}</td>
                                             <td class="py-3 px-4 text-center font-mono-code text-xs font-semibold">${p.quantite} ${p.unite}</td>
                                             <td class="py-3 px-4 text-right font-mono-code text-xs font-bold text-emerald-700">${fin.formatCurrency(p.montant_total_valorise)}</td>
                                             <td class="py-3 px-4 text-center">
@@ -418,13 +418,13 @@ window.CCMVR.Modules.AssoSuivi = {
                     <div class="font-bold text-slate-900">${(window.CCMVR.escapeHtml || (x => x))(d.intitule_projet)}</div>
                     <span class="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold ${palier.color}">${palier.label}</span>
                     ${(d.description_projet || d.motivation_demande) ? `
-                        <div class="mt-1 text-[11px] text-slate-600 line-clamp-2 italic" title="${(d.description_projet || d.motivation_demande).replace(/"/g, '&quot;')}">
-                            « ${(d.description_projet || d.motivation_demande).slice(0, 150)}${(d.description_projet || d.motivation_demande).length > 150 ? '...' : ''} »
+                        <div class="mt-1 text-[11px] text-slate-600 line-clamp-2 italic" title="${(window.CCMVR.escapeHtml || (x => x))(d.description_projet || d.motivation_demande)}">
+                            « ${(window.CCMVR.escapeHtml || (x => x))((d.description_projet || d.motivation_demande).slice(0, 150))}${(d.description_projet || d.motivation_demande).length > 150 ? '...' : ''} »
                         </div>
                     ` : ''}
                     ${d.commentaire_association ? `
                         <div class="mt-2 text-[11px] font-medium ${isRefuse ? 'text-rose-900 bg-rose-50 border-rose-300' : isIncomplet ? 'text-amber-900 bg-amber-50 border-amber-300' : 'text-blue-900 bg-blue-50 border-blue-200'} p-2 rounded border">
-                            <strong>📢 Message du service instructeur :</strong> ${d.commentaire_association}
+                            <strong>📢 Message du service instructeur :</strong> ${(window.CCMVR.escapeHtml || (x => x))(d.commentaire_association)}
                         </div>
                     ` : ''}
                 </td>
@@ -507,99 +507,6 @@ window.CCMVR.Modules.AssoSuivi = {
                     `}
                 </td>
             </tr>
-            `;
-        }).join('');
-
-        const annee = store.activeMillesime;
-        const assoPrestations = store.getEnrichedPrestations(s.id, annee);
-        const prestationsRowsHtml = assoPrestations.map(pr => {
-            let edl = null;
-            try {
-                if (pr.observations && pr.observations.startsWith('{')) {
-                    edl = JSON.parse(pr.observations);
-                }
-            } catch (_) {}
-            const immat = edl?.immatriculation || (pr.type_code === 'MINIBUS_KM' ? 'GK-412-VR' : pr.type_libelle);
-            const condNom = edl?.conducteur_nom || 'Non renseigné';
-            const isClos = Boolean(edl?.etat_des_lieux_clos || pr.statut === 'VALIDE');
-            const kmParcourus = edl?.retour_km_parcourus || pr.quantite || 0;
-
-            return `
-                <tr class="border-b border-slate-100 hover:bg-slate-50">
-                    <td class="py-3 px-4 text-xs font-semibold text-slate-900">${fin.formatDate(pr.date_debut)} au ${fin.formatDate(pr.date_fin)}</td>
-                    <td class="py-3 px-4 text-xs font-bold text-slate-800">
-                        <span class="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-900 font-mono-code text-[10px] font-bold">${immat}</span>
-                        <div class="text-[11px] text-slate-500">${pr.type_libelle}</div>
-                    </td>
-                    <td class="py-3 px-4 text-xs text-slate-700">
-                        <div class="font-semibold text-slate-900">${condNom}</div>
-                        <div class="text-[11px] text-slate-500">${edl?.conducteur_permis ? 'Permis ' + edl.conducteur_permis : 'Conducteur désigné'}</div>
-                    </td>
-                    <td class="py-3 px-4 text-center font-mono-code text-xs font-bold">${kmParcourus} ${pr.unite || 'km'}</td>
-                    <td class="py-3 px-4 text-center">
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isClos ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                            ${isClos ? '✓ État des Lieux Clos' : '⏳ En cours (À compléter au retour)'}
-                        </span>
-                    </td>
-                    <td class="py-3 px-4 text-right">
-                        <div class="flex items-center justify-end gap-1.5">
-                            <button onclick="CCMVR.App.openEtatDesLieuxModal('${pr.id}')" class="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-800 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1">
-                                📋 ${isClos ? 'Consulter' : 'Valider Sortie'}
-                            </button>
-                            <button onclick="CCMVR.App.printEtatDesLieux('${pr.id}')" class="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs transition" title="Imprimer la Fiche Officielle">
-                                🖨️ 
-                            </button>
-                        </div>
-                    </td>
-                </tr>
-            `;
-        }).join('');
-
-        const convRowsHtml = store.getEnrichedConventions().filter(c => c.structure_id === s.id).map(c => {
-            const typeConf = c.typeInfo || typesMap.COM_OBJECTIFS || { shortLabel: c.normType, badgeClass: 'bg-slate-100 text-slate-800' };
-            const isTransmis = Boolean(c.isTransmisAsso);
-            const isSigneAsso = Boolean(c.isSigneAsso);
-            return `
-                <tr class="border-b border-slate-100 hover:bg-slate-50">
-                    <td class="py-3 px-4 font-mono-code text-xs font-bold text-blue-700">#${c.code_hex}</td>
-                    <td class="py-3 px-4 text-xs">
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${typeConf.badgeClass}">${typeConf.shortLabel}</span>
-                    </td>
-                    <td class="py-3 px-4 text-xs font-semibold text-slate-900">
-                        ${c.is_avenant ? `<strong>${(window.CCMVR.escapeHtml || (x => x))(c.objet_avenant || 'Avenant modificateur')}</strong> (Convention mère #${(window.CCMVR.escapeHtml || (x => x))(c.parentConvention?.code_hex || (c.code_hex.split('-AV')[0]))})` : (window.CCMVR.escapeHtml || (x => x))(c.intitule || typeConf.label || 'Convention CCMVR')}
-                    </td>
-                    <td class="py-3 px-4 text-xs text-slate-600">${c.pole?.libelle || 'Intercommunalité'}</td>
-                    <td class="py-3 px-4 text-center text-xs">
-                        ${c.statut_signature === 'VALIDE'
-                            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">✓ Signé des 2 parties</span>`
-                            : isSigneAsso
-                                ? `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">Signé Asso (Attente CCMVR)</span>`
-                                : !isTransmis
-                                    ? (c.visaCdgAvenantPending
-                                        ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">⏳ En attente Visa CdG (Avenant)</span>`
-                                        : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">⏳ En cours d'instruction Pôle</span>`)
-                                    : c.visaCdgHorsCadrePending
-                                        ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">Attente Visa CdG (Hors Cadre)</span>`
-                                        : `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-extrabold">🔔 Prêt pour Signature</span>`}
-                    </td>
-                    <td class="py-3 px-4 text-right">
-                        ${!isTransmis ? `
-                            <span class="text-xs text-slate-400 italic">En attente de transmission</span>
-                        ` : !isSigneAsso ? (store.hasAssoPermission('sign_and_minibus') ? `
-                            <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-extrabold shadow-sm animate-pulse">
-                                ✍️ ${c.is_avenant ? 'Signer l\'Avenant' : 'Signer la Convention'}
-                            </button>
-                        ` : `
-                            <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-slate-600 hover:bg-slate-700 text-white rounded text-xs font-bold">
-                                👁️ Consulter (Signature réservée)
-                            </button>
-                        `) : `
-                            <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-bold">
-                                📄 ${c.is_avenant ? 'Consulter l\'Avenant' : 'Consulter la Convention'}
-                            </button>
-                        `}
-                    </td>
-                </tr>
             `;
         }).join('');
 
@@ -766,11 +673,15 @@ window.CCMVR.Modules.AssoSuivi = {
                                                 <td class="py-3 px-4 text-right">
                                                     ${!isTransmis ? `
                                                         <span class="text-xs text-slate-400 italic">En attente de transmission</span>
-                                                    ` : !isSigneAsso ? `
+                                                    ` : !isSigneAsso ? (store.hasAssoPermission('sign_and_minibus') ? `
                                                         <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-extrabold shadow-sm animate-pulse">
                                                             ✍️ ${c.is_avenant ? 'Signer l\'Avenant' : 'Signer la Convention'}
                                                         </button>
                                                     ` : `
+                                                        <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-slate-600 hover:bg-slate-700 text-white rounded text-xs font-bold" title="Votre compte secondaire n'est pas habilité à signer">
+                                                            👁️ Consulter (Signature réservée)
+                                                        </button>
+                                                    `) : `
                                                         <button onclick="CCMVR.App.openConventionPreviewModal('${c.dossier_id || ''}', '${c.id}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-bold">
                                                             📄 ${c.is_avenant ? 'Consulter l\'Avenant' : 'Consulter la Convention'}
                                                         </button>
@@ -805,7 +716,7 @@ window.CCMVR.Modules.AssoSuivi = {
                             <i data-lucide="edit-3" class="w-5 h-5"></i>
                         </div>
                         <div>
-                            <h3 class="font-extrabold text-slate-900 text-base">Compléter ma demande de subvention</h3>
+                            <h3 id="universal-modal-title" class="font-extrabold text-slate-900 text-base">Compléter ma demande de subvention</h3>
                             <p class="text-xs text-slate-500">Dossier #${(window.CCMVR.escapeHtml || (x => x))(d.code_hex)} — ${(window.CCMVR.escapeHtml || (x => x))(d.structure.nom_officiel || 'Association')}</p>
                         </div>
                     </div>
@@ -896,16 +807,22 @@ window.CCMVR.Modules.AssoSuivi = {
                 commentaire: complements + pieceInfo
             };
 
-            const notesMisesAJour = (d.notes_internes_pole ? d.notes_internes_pole + '\n\n' : '') +
-                `[Compléments association le ${new Date().toLocaleDateString('fr-FR')}] : ${complements}${pieceInfo}`;
+            const existingMeta = (d.metadata && typeof d.metadata === 'object') ? { ...d.metadata } : {};
+            const nextMeta = {
+                ...existingMeta,
+                description_projet: description,
+                motivation_demande: description,
+                dernier_complement_asso: `[${new Date().toLocaleDateString('fr-FR')}] ${complements}${pieceInfo}`
+            };
 
             const patch = {
                 intitule_projet: intitule,
                 montant_demande: montant,
                 description_projet: description,
                 motivation_demande: description,
+                commentaire_association: `[Compléments association le ${new Date().toLocaleDateString('fr-FR')}] : ${complements}${pieceInfo}`,
                 statut_workflow: 'RETOUR_INCOMPLET_SOUMIS',
-                notes_internes_pole: notesMisesAJour,
+                metadata: nextMeta,
                 nouvelle_etape_historique: historyEntry
             };
 

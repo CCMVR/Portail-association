@@ -307,6 +307,12 @@ Deno.serve(async (req) => {
       if (existing.auth_user_id === userRes.user.id && !actif) {
         return jsonResponse(corsHeaders, { error: "Vous ne pouvez pas désactiver votre propre compte." }, 400);
       }
+      if (existing.auth_user_id) {
+        const { data: targetAuth } = await adminClient.auth.admin.getUserById(existing.auth_user_id);
+        if (targetAuth?.user && !String(targetAuth.user.email || "").toLowerCase().endsWith("@tech.ccmvr.local")) {
+          return jsonResponse(corsHeaders, { error: "Action limitée aux comptes techniques (@tech.ccmvr.local)." }, 403);
+        }
+      }
 
       const { data: ag, error: fErr } = await adminClient
         .from("agents_techniques")

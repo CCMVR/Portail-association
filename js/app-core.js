@@ -34,6 +34,7 @@ window.CCMVR.Modules.Core = {
     currentPersonaKey: 'admin',
     searchQuery: '',
     pendingGrantDraft: null,
+    _modalDirty: false,
 
     async init() {
         this.showLoader(true);
@@ -55,6 +56,27 @@ window.CCMVR.Modules.Core = {
                     if (modal && !modal.classList.contains('hidden')) {
                         window.CCMVR.App.closeModal();
                     }
+                }
+            });
+            const modalEl = document.getElementById('universal-modal');
+            const modalContentEl = document.getElementById('universal-modal-content');
+            if (modalContentEl) {
+                modalContentEl.addEventListener('input', () => { this._modalDirty = true; });
+                modalContentEl.addEventListener('change', () => { this._modalDirty = true; });
+                modalContentEl.addEventListener('submit', () => { this._modalDirty = false; });
+            }
+            if (modalEl && typeof MutationObserver !== 'undefined') {
+                const observer = new MutationObserver(() => {
+                    if (!modalEl.classList.contains('hidden')) {
+                        this._modalDirty = false;
+                    }
+                });
+                observer.observe(modalEl, { attributes: true, attributeFilter: ['class'] });
+            }
+            window.addEventListener('beforeunload', (e) => {
+                if (this._demandeDirty || this._modalDirty) {
+                    e.preventDefault();
+                    e.returnValue = '';
                 }
             });
         }
@@ -585,26 +607,30 @@ window.CCMVR.Modules.Core = {
             </div>
             <div class="p-6 space-y-4 text-xs text-slate-700 max-h-[75vh] overflow-y-auto leading-relaxed">
                 <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Éditeur du portail</div>
-                    <p><b>Communauté de Communes Marches du Velay Rochebaron (CCMVR)</b> — Portail de gestion des subventions associatives, conventions pluriannuelles et valorisation des concours en nature.</p>
-                    <p>Contact officiel & DPO / assistance : <a href="mailto:${esc(emailContact)}" class="text-blue-700 font-bold underline">${esc(emailContact)}</a></p>
+                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Éditeur & Responsable de publication</div>
+                    <p><b>Communauté de Communes Marches du Velay Rochebaron (CCMVR)</b> — Établissement Public de Coopération Intercommunale (EPCI).</p>
+                    <p><b>Siège social :</b> 138 avenue de la Gare, 43210 Bas-en-Basset (Haute-Loire).</p>
+                    <p><b>Directrice de la publication :</b> Madame la Présidente de la CCMVR, en exercice.</p>
+                    <p><b>Contact officiel & Délégué à la Protection des Données (DPO / DPD) :</b> <a href="mailto:${esc(emailContact)}" class="text-blue-700 font-bold underline">${esc(emailContact)}</a></p>
                 </div>
                 <div class="space-y-1.5">
-                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Finalité & Base légale (RGPD)</div>
-                    <p>Les données collectées (identité des représentants légaux, coordonnées associatives, IBAN, pièces comptables et justificatives, suivis techniques) sont traitées exclusivement pour l'instruction, l'attribution, le conventionnement et le contrôle des subventions et mises à disposition communautaires (mission d'intérêt public).</p>
+                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Finalité, Base légale & Durées de conservation (RGPD)</div>
+                    <p>Les données collectées (identité des représentants légaux, coordonnées associatives, IBAN, pièces comptables et justificatives, suivis techniques) sont traitées exclusivement pour l'instruction, l'attribution, le conventionnement et le contrôle des subventions et mises à disposition communautaires (exécution d'une mission d'intérêt public — Art. 6.1.e du RGPD — et obligations légales — Art. 6.1.c).</p>
+                    <p><b>Durées de conservation :</b> 10 ans pour les pièces comptables et dossiers de subventions en base active/intermédiaire (Code de commerce et prescriptions financières publiques), puis tri et versement éventuel aux archives publiques conformément au Code du patrimoine.</p>
                 </div>
                 <div class="space-y-1.5">
-                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Hébergement & Sous-traitants techniques</div>
+                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Hébergement, Sous-traitants & Transferts hors-UE</div>
                     <ul class="list-disc pl-5 space-y-1">
-                        <li><b>Interface applicative :</b> GitHub Pages (fichiers statiques publics, sans donnée nominative intégrée).</li>
-                        <li><b>Base de données & Authentification :</b> Supabase (PostgreSQL chiffré, contrôle d'accès strict par Row Level Security).</li>
-                        <li><b>Messagerie transactionnelle :</b> Brevo (envoi des notifications officielles de suivi de dossier).</li>
+                        <li><b>Interface applicative :</b> GitHub Pages (GitHub, Inc. / Microsoft — États-Unis, fichiers statiques sans donnée nominative intégrée ; transferts techniques encadrés par les Clauses Contractuelles Types (CCT) de la Commission européenne).</li>
+                        <li><b>Base de données, Stockage & Authentification :</b> Supabase (PostgreSQL chiffré hébergé dans l'Union européenne, contrôle d'accès strict par Row Level Security).</li>
+                        <li><b>Messagerie transactionnelle :</b> Brevo (envoi sécurisé des notifications officielles de suivi de dossier et codes de vérification).</li>
                         <li><b>Référentiels publics :</b> API Annuaire des Entreprises / API Entreprise DINUM (pré-remplissage administratif via SIRET/RNA).</li>
                     </ul>
                 </div>
                 <div class="space-y-1.5">
-                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Vos droits</div>
-                    <p>Conformément au Règlement Général sur la Protection des Données (RGPD) et à la loi Informatique et Libertés, vous disposez d'un droit d'accès, de rectification et d'effacement de vos données en écrivant à <a href="mailto:${esc(emailContact)}" class="text-blue-700 font-bold underline">${esc(emailContact)}</a>.</p>
+                    <div class="font-extrabold text-slate-900 uppercase text-[11px]">Vos droits & Réclamation</div>
+                    <p>Conformément au Règlement (UE) 2016/679 (RGPD) et à la loi Informatique et Libertés, vous disposez d'un droit d'accès, de rectification, d'opposition, de limitation du traitement et, sous réserve des obligations légales et d'intérêt public (Art. 17.3.b et 17.3.d du RGPD), d'effacement de vos données en écrivant au DPO / contact officiel : <a href="mailto:${esc(emailContact)}" class="text-blue-700 font-bold underline">${esc(emailContact)}</a>.</p>
+                    <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez introduire une réclamation auprès de l'autorité de contrôle compétente : la <b>CNIL</b> (<a href="https://www.cnil.fr" target="_blank" rel="noopener" class="text-blue-700 font-bold underline">https://www.cnil.fr</a>).</p>
                 </div>
                 <div class="pt-2 flex justify-end">
                     <button type="button" onclick="CCMVR.App.closeModal()" class="px-5 py-2 btn-accent rounded-xl font-extrabold">Fermer</button>
@@ -896,20 +922,37 @@ window.CCMVR.Modules.Core = {
         }
         this.showLoader(true);
 
+        const setManualSignupFields = (editable) => {
+            ['signup-nom', 'signup-rna', 'signup-adresse', 'signup-siret-display', 'signup-cp', 'signup-ville'].forEach(fid => {
+                const el = document.getElementById(fid);
+                if (!el) return;
+                el.readOnly = !editable;
+                el.classList.toggle('bg-slate-100', !editable);
+                el.classList.toggle('cursor-not-allowed', !editable);
+                el.classList.toggle('bg-white', editable);
+            });
+            if (editable) {
+                const disp = document.getElementById('signup-siret-display');
+                if (disp && !disp.value) disp.value = query;
+            }
+        };
+
         try {
             const esc = window.CCMVR.escapeHtml;
             const res = await window.CCMVR.FinanceEngine.lookupSiretApiGouv(query);
             if (!res || (res.found === false) || (!res.nom_officiel && !res.siren)) {
+                setManualSignupFields(true);
                 if (statusBox) {
                     statusBox.className = 'rounded-xl p-3 text-xs font-semibold bg-amber-50 border border-amber-300 text-amber-900';
-                    statusBox.innerHTML = `⚠️ ${esc(res?.error || 'Aucune structure trouvée pour ce numéro.')} Vous pouvez compléter les champs manuellement ci-dessous.`;
+                    statusBox.innerHTML = `⚠️ ${esc(res?.error || 'Aucune structure trouvée pour ce numéro.')} Saisie manuelle déverrouillée : vous pouvez compléter les champs ci-dessous.`;
                 }
-                this.toast(res?.error || 'SIRET non trouvé sur API Gouv', 'warning');
+                this.toast(res?.error || 'SIRET non trouvé sur API Gouv — saisie manuelle activée', 'warning');
                 this.signupSirenValidated = true;
                 this.applyFormVisualFeedback(document.getElementById('auth-screen'));
                 return;
             }
 
+            setManualSignupFields(false);
             if (document.getElementById('signup-nom')) document.getElementById('signup-nom').value = res.nom_officiel || '';
             if (document.getElementById('signup-sigle') && !document.getElementById('signup-sigle').value) document.getElementById('signup-sigle').value = res.sigle || '';
             if (document.getElementById('signup-siret')) document.getElementById('signup-siret').value = res.siret || query;
@@ -943,11 +986,12 @@ window.CCMVR.Modules.Core = {
             this.applyFormVisualFeedback(document.getElementById('auth-screen'));
         } catch (err) {
             console.error('Erreur lookup API Gouv:', err);
+            setManualSignupFields(true);
             if (statusBox) {
                 statusBox.className = 'rounded-xl p-3 text-xs font-semibold bg-amber-50 border border-amber-300 text-amber-900';
-                statusBox.innerHTML = `⚠️ ${window.CCMVR.escapeHtml(err.message || 'Impossible d\'interroger l\'API Gouv.')} Vous pouvez compléter les champs manuellement ci-dessous.`;
+                statusBox.innerHTML = `⚠️ ${window.CCMVR.escapeHtml(err.message || 'Impossible d\'interroger l\'API Gouv.')} Saisie manuelle déverrouillée : vous pouvez compléter les champs ci-dessous.`;
             }
-            this.toast(err.message || 'Erreur API Gouv', 'warning');
+            this.toast((err.message || 'Erreur API Gouv') + ' — saisie manuelle activée', 'warning');
             this.signupSirenValidated = true;
             this.applyFormVisualFeedback(document.getElementById('auth-screen'));
         } finally {
@@ -1342,13 +1386,23 @@ window.CCMVR.Modules.Core = {
         this.toast(`Vue active : ${u.nom}`, 'info');
     },
 
-    switchTab(tabId) {
+    switchTab(tabId, opts = {}) {
         const store = window.CCMVR.Store;
-        if (this.currentTab === 'asso_enfance_2027' && tabId !== 'asso_enfance_2027' && this._enfanceDirty) {
+        if (!opts.force && this.currentTab === 'asso_enfance_2027' && tabId !== 'asso_enfance_2027' && this._enfanceDirty) {
             if (!window.confirm('Des modifications dans le dossier Enfance 2027 sont en cours d\'enregistrement. Quitter cet onglet ?')) {
                 return;
             }
             this._enfanceDirty = false;
+        }
+        if (!opts.force && this.currentTab === 'asso_demande' && tabId !== 'asso_demande' && this._demandeDirty) {
+            if (!window.confirm('Votre demande de subvention contient des saisies non enregistrées. Quitter cet onglet ?')) {
+                return;
+            }
+            this._demandeDirty = false;
+        }
+        if (tabId === 'asso_demande' && !opts.preserveDraft) {
+            this.currentDraftDossierId = null;
+            this._demandeDirty = false;
         }
         if (tabId === 'asso_minibus' && store.currentUser.role === 'association') {
             const tabs = this.getTabsForCurrentRole();
@@ -1445,8 +1499,7 @@ window.CCMVR.Modules.Core = {
                 { id: 'tech_admin', label: 'Agents, Équipements & Tarif/h', icon: 'users', alertCount: 0 },
                 { id: 'nat_pointage', label: 'Pointage Salles & Matériel', icon: 'clipboard-list', alertCount: 0 },
                 { id: 'nat_attestations', label: 'Attestations L. 2313-1', icon: 'award', alertCount: 0 },
-                { id: 'nat_calendrier', label: 'Planning Minibus', icon: 'truck', alertCount: counts.nat_calendrier },
-                { id: 'cdg_sync_dossier', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 }
+                { id: 'nat_calendrier', label: 'Planning Minibus', icon: 'truck', alertCount: counts.nat_calendrier }
             ];
         }
         if (role === 'agent_technique') {
@@ -1770,6 +1823,12 @@ window.CCMVR.Modules.Core = {
                 this.renderCdgImportMasse(container);
                 break;
             case 'cdg_sync_dossier':
+                if (!['admin', 'pole_metier'].includes(window.CCMVR.Store.currentUser?.role)) {
+                    this.toast('Accès au module Dossier Automatique réservé aux services instructeurs et au Contrôle de Gestion.', 'warning');
+                    this.syncDefaultTabForRole();
+                    this.renderNavigation();
+                    return this.renderMainView();
+                }
                 this.renderCdgSyncDossier(container);
                 break;
 

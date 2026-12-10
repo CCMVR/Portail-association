@@ -10,7 +10,7 @@ export function parseTimeToHours(val) {
   const m = s.match(/^(\d{1,2})\s*[h:]\s*(\d{0,2})$/);
   if (m) {
     const h = parseInt(m[1], 10);
-    const min = m[2] ? parseInt(m[2].padEnd(2, '0'), 10) : 0;
+    const min = m[2] ? parseInt(m[2].padStart(2, '0'), 10) : 0;
     if (h >= 0 && h <= 24 && min >= 0 && min < 60) {
       return Math.round((h + min / 60) * 100) / 100;
     }
@@ -67,7 +67,7 @@ export function calcServiceHeuresOuverture(typeService, sousOptions = {}, detail
   if (typeService === 'periscolaire_mercredi') {
     const merFerm = Number(h.semaines_fermeture ?? 0) || 0;
     const merOuv = Math.max(0, 36 - merFerm);
-    const total = diffHours(h.ouverture, h.fermeture) * merOuv;
+    const total = diffHours(h.ouverture || h.h_ouverture, h.fermeture || h.h_fermeture) * merOuv;
     if (total > 0) return Math.round(total * 100) / 100;
     return Object.keys(h).length > 0 ? 0 : (Number(detailsYear.heures_ouverture) || 0);
   }
@@ -76,7 +76,7 @@ export function calcServiceHeuresOuverture(typeService, sousOptions = {}, detail
     const jours = Number(h.jours_semaine ?? 5) || 0;
     const semFerm = Number(h.semaines_fermeture ?? 3) || 0; // 16 sem vacances - 3 fermeture = 13 sem
     const semOuv = Math.max(0, 16 - semFerm);
-    const total = diffHours(h.ouverture, h.fermeture) * jours * semOuv;
+    const total = diffHours(h.ouverture || h.h_ouverture, h.fermeture || h.h_fermeture) * jours * semOuv;
     if (total > 0) return Math.round(total * 100) / 100;
     return Object.keys(h).length > 0 ? 0 : (Number(detailsYear.heures_ouverture) || 0);
   }
@@ -85,7 +85,7 @@ export function calcServiceHeuresOuverture(typeService, sousOptions = {}, detail
   const jours = Number(h.jours_semaine ?? 5) || 0;
   const semFerm = Number(h.semaines_fermeture ?? 5) || 0;
   const semOuv = Math.max(0, 52 - semFerm);
-  const total = diffHours(h.ouverture, h.fermeture) * jours * semOuv;
+  const total = diffHours(h.ouverture || h.h_ouverture, h.fermeture || h.h_fermeture) * jours * semOuv;
   if (total > 0) return Math.round(total * 100) / 100;
   return Object.keys(h).length > 0 ? 0 : (Number(detailsYear.heures_ouverture) || 0);
 }

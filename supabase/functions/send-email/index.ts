@@ -93,6 +93,53 @@ async function sha256Hex(input: string): Promise<string> {
     .join("");
 }
 
+async function hmacSha256Hex(secret: string, input: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(input));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function constantTimeEqualHex(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length || a.length === 0) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function sanitizePortalUrl(raw: unknown): string {
+  const fallback = "https://mjacquiot.github.io/Conventions-mutualisation-2026/";
+  const str = String(raw || "").trim();
+  if (!str) return fallback;
+  try {
+    const parsed = new URL(str);
+    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(parsed.origin);
+    if (parsed.protocol !== "https:" && !isLocal) return fallback;
+    const envAllowed = (Deno.env.get("ALLOWED_PORTAL_ORIGINS") || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const allowed = isAllowedOrigin(parsed.origin)
+      || envAllowed.includes(parsed.origin)
+      || /\.github\.io$/i.test(parsed.hostname);
+    return allowed ? parsed.toString() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function buildServerEmailHtml(opts: {
   badgeText: string;
   title: string;
@@ -319,8 +366,9 @@ Deno.serve(async (req) => {
         });
       }
 
+      const otpSecret = Deno.env.get("OTP_HMAC_SECRET") || serviceRoleKey;
       const otpCode = generateSixDigitOtp();
-      const codeHash = await sha256Hex(`signup:${email}:${otpCode}`);
+      const codeHash = await hmacSha256Hex(otpSecret, `signup:${email}:${otpCode}`);
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
       const { error: insErr } = await adminClient.from("ccmvr_otps").insert({
@@ -411,10 +459,23 @@ Deno.serve(async (req) => {
         return jsonRes(corsHeaders, 429, { success: false, error: "Nombre maximal d'essais atteint. Veuillez demander un nouveau code." });
       }
 
-      const expectedHash = await sha256Hex(`signup:${email}:${otpCode}`);
-      if (expectedHash !== otpRow.code_hash) {
+      const otpSecret = Deno.env.get("OTP_HMAC_SECRET") || serviceRoleKey;
+      const expectedHash = await hmacSha256Hex(otpSecret, `signup:${email}:${otpCode}`);
+      if (!constantTimeEqualHex(expectedHash, String(otpRow.code_hash || ""))) {
         await adminClient.from("ccmvr_otps").update({ attempts: (otpRow.attempts || 0) + 1 }).eq("id", otpRow.id);
         return jsonRes(corsHeaders, 400, { success: false, error: "Code incorrect. Vérifiez les 6 chiffres reçus par e-mail." });
+      }
+
+      // Consommation atomique anti-TOCTOU avant création de compte
+      const { data: consumedOtp, error: consumeErr } = await adminClient
+        .from("ccmvr_otps")
+        .update({ consumed_at: new Date().toISOString() })
+        .eq("id", otpRow.id)
+        .is("consumed_at", null)
+        .select("id")
+        .maybeSingle();
+      if (consumeErr || !consumedOtp) {
+        return jsonRes(corsHeaders, 409, { success: false, error: "Ce code de validation a déjà été utilisé. Demandez un nouveau code." });
       }
 
       // Rechercher une structure existante par SIREN (9 chiffres) ou SIRET exact
@@ -463,6 +524,9 @@ Deno.serve(async (req) => {
       let accessStatus: "actif" | "en_attente" = "actif";
       let targetPerms: Record<string, boolean> = { ...DEFAULT_ASSO_PERMS };
 
+      const structContactEmail = String(existingStruct?.email_contact || "").trim().toLowerCase();
+      const matchesExistingContact = Boolean(structContactEmail && structContactEmail === email);
+
       if (!existingStruct) {
         targetTier = "principal";
         accessStatus = "actif";
@@ -472,12 +536,12 @@ Deno.serve(async (req) => {
         targetPerms = targetTier === "principal"
           ? { ...DEFAULT_ASSO_PERMS }
           : normalizeAssoPerms(matchedPreauth.asso_permissions);
-      } else if (!activePrincipal && !otherPrincipalPreauth) {
-        // Aucun principal actif ni futur principal pré-autorisé -> ce compte devient principal
+      } else if (!activePrincipal && !otherPrincipalPreauth && matchesExistingContact) {
+        // Seul l'e-mail de contact certifié de la structure existante peut s'auto-activer Principal sans pré-autorisation
         targetTier = "principal";
         accessStatus = "actif";
       } else {
-        // Compte supplémentaire en attente de validation par le compte principal
+        // Compte supplémentaire ou structure sans correspondance e-mail -> en attente de validation
         targetTier = "secondaire";
         accessStatus = "en_attente";
       }
@@ -828,8 +892,9 @@ Deno.serve(async (req) => {
         return jsonRes(corsHeaders, 429, { success: false, error: "Trop de codes de signature demandés. Réessayez dans 15 minutes." });
       }
 
+      const otpSecret = Deno.env.get("OTP_HMAC_SECRET") || serviceRoleKey;
       const otpCode = generateSixDigitOtp();
-      const codeHash = await sha256Hex(`signature:${userRes.user.id}:${conventionId}:${otpCode}`);
+      const codeHash = await hmacSha256Hex(otpSecret, `signature:${userRes.user.id}:${conventionId}:${otpCode}`);
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
       await adminClient.from("ccmvr_otps").insert({
@@ -858,7 +923,7 @@ Deno.serve(async (req) => {
           <p style="margin:12px 0 0 0;font-size:12px;color:#64748b;">Ce code à usage unique expire dans <b>15 minutes</b>.</p>
         </div>
         <div style="background:#f8fafc;border-left:4px solid #cbd5e1;padding:12px 16px;border-radius:4px;font-size:12px;color:#64748b;line-height:1.5;">
-          Conformément à l'article 1367 du Code civil et au règlement eIDAS, la validation de ce code vaut consentement exprès aux clauses de la convention.
+          Conformément à l'article 1367 du Code civil, la validation de ce code constitue une Signature Électronique Simple (SES) manifestant votre consentement exprès aux clauses de la convention.
         </div>
       `;
 
@@ -948,15 +1013,44 @@ Deno.serve(async (req) => {
         return jsonRes(corsHeaders, 429, { success: false, error: "Trop de tentatives erronées. Redemandez un nouveau code." });
       }
 
-      const expectedHash = await sha256Hex(`signature:${userRes.user.id}:${conventionId}:${otpCode}`);
-      if (expectedHash !== otpRow.code_hash) {
+      const otpSecret = Deno.env.get("OTP_HMAC_SECRET") || serviceRoleKey;
+      const expectedHash = await hmacSha256Hex(otpSecret, `signature:${userRes.user.id}:${conventionId}:${otpCode}`);
+      if (!constantTimeEqualHex(expectedHash, String(otpRow.code_hash || ""))) {
         await adminClient.from("ccmvr_otps").update({ attempts: (otpRow.attempts || 0) + 1 }).eq("id", otpRow.id);
         return jsonRes(corsHeaders, 400, { success: false, error: "Code de signature incorrect." });
       }
 
       const dateIso = new Date().toISOString();
-      const sealDigest = await sha256Hex(`${conventionId}|${conv.code_hex}|${otpRow.email}|${dateIso}|${userRes.user.id}`);
+      // Consommation atomique anti-TOCTOU avant apposition de la signature
+      const { data: consumedSigOtp, error: consumeSigErr } = await adminClient
+        .from("ccmvr_otps")
+        .update({ consumed_at: dateIso })
+        .eq("id", otpRow.id)
+        .is("consumed_at", null)
+        .select("id")
+        .maybeSingle();
+      if (consumeSigErr || !consumedSigOtp) {
+        return jsonRes(corsHeaders, 409, { success: false, error: "Ce code de signature a déjà été utilisé. Redemandez un code." });
+      }
+
+      const canonicalPayload = JSON.stringify({
+        id: conv.id,
+        code_hex: conv.code_hex,
+        structure_id: conv.structure_id,
+        type_convention: conv.type_convention,
+        date_debut: conv.date_debut,
+        date_fin: conv.date_fin,
+        montant_nouveau: conv.montant_nouveau ?? null,
+        nom_fichier_docx: conv.nom_fichier_docx ?? null,
+        custom_meta: conv.custom_meta ?? null,
+      });
+      const documentHash = await sha256Hex(canonicalPayload);
+      const sealDigest = await sha256Hex(`${conventionId}|${conv.code_hex}|${documentHash}|${otpRow.email}|${dateIso}|${userRes.user.id}`);
       const sealHash = `SES-SHA256-${sealDigest.slice(0, 24).toUpperCase()}`;
+      const ipClient = req.headers.get("cf-connecting-ip")
+        || (req.headers.get("x-forwarded-for") || "").split(",")[0]?.trim()
+        || null;
+      const userAgent = (req.headers.get("user-agent") || "").slice(0, 250) || null;
 
       const { data: struct } = await adminClient
         .from("structures")
@@ -971,7 +1065,10 @@ Deno.serve(async (req) => {
         email: otpRow.email,
         date: dateIso,
         seal_hash: sealHash,
-        methode: "OTP E-mail Serveur (SES eIDAS Art. 1367 Code Civil)",
+        document_hash: documentHash,
+        ip_client: ipClient,
+        user_agent: userAgent,
+        methode: "OTP E-mail Serveur (Signature Électronique Simple — Art. 1367 Code Civil)",
         statut_juridique: "VALIDE_ET_OPPOSABLE",
       };
 
@@ -993,22 +1090,21 @@ Deno.serve(async (req) => {
         return jsonRes(corsHeaders, 500, { success: false, error: updErr.message });
       }
 
-      await adminClient.from("ccmvr_otps").update({ consumed_at: dateIso }).eq("id", otpRow.id);
-
       const horodatage = new Date(dateIso).toLocaleString("fr-FR");
       const receiptHtml = buildServerEmailHtml({
         badgeText: "Acte Paraphé",
-        title: "Récépissé de Signature Électronique",
+        title: "Récépissé de Signature Électronique Simple",
         subtitle: `Convention #${conv.code_hex || "ACTE"} validée et scellée`,
         contentHtml: `
           <p style="font-size:15px;color:#1e293b;margin-top:0;">Bonjour <b>${escapeHtml(finalRepName)}</b>,</p>
-          <p style="font-size:14px;color:#334155;line-height:1.6;">Votre signature électronique a été apposée avec succès sur la <b>Convention #${escapeHtml(conv.code_hex || "ACTE")}</b> (${escapeHtml(struct.nom_officiel)}).</p>
+          <p style="font-size:14px;color:#334155;line-height:1.6;">Votre Signature Électronique Simple (SES — Art. 1367 C. civ.) a été apposée avec succès sur la <b>Convention #${escapeHtml(conv.code_hex || "ACTE")}</b> (${escapeHtml(struct.nom_officiel)}).</p>
           <div style="background:#f0fdf4;border-left:4px solid #16a34a;padding:18px;border-radius:6px;margin:20px 0;">
             <ul style="margin:0;padding-left:20px;font-size:13px;color:#334155;line-height:1.8;">
               <li><b>Signataire :</b> ${escapeHtml(finalRepName)}</li>
               <li><b>E-mail vérifié :</b> ${escapeHtml(otpRow.email)}</li>
-              <li><b>Horodatage certifié :</b> ${escapeHtml(horodatage)}</li>
-              <li><b>Empreinte SHA-256 :</b> <code style="font-size:11px;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${escapeHtml(sealHash)}</code></li>
+              <li><b>Horodatage serveur (UTC/FR) :</b> ${escapeHtml(horodatage)}</li>
+              <li><b>Empreinte du sceau (SHA-256) :</b> <code style="font-size:11px;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${escapeHtml(sealHash)}</code></li>
+              <li><b>Empreinte du document :</b> <code style="font-size:11px;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${escapeHtml(documentHash.slice(0, 24).toUpperCase())}</code></li>
             </ul>
           </div>
         `,
@@ -1066,7 +1162,7 @@ Deno.serve(async (req) => {
       const siren = digitsOnly(struct.siret).slice(0, 9);
       const subAction = String(body.sub_action || "list").toLowerCase();
       const nowIso = new Date().toISOString();
-      const portalUrl = String(body.portal_url || "https://mjacquiot.github.io/Conventions-mutualisation-2026/").trim();
+      const portalUrl = sanitizePortalUrl(body.portal_url);
 
       const loadAccountsState = async () => {
         const [pRes, paRes] = await Promise.all([
@@ -1257,31 +1353,36 @@ Deno.serve(async (req) => {
             successor = (sucList || [])[0] || null;
           }
 
-          if (successor) {
-            await adminClient
-              .from("profiles")
-              .update({
-                account_tier: "principal",
-                asso_permissions: DEFAULT_ASSO_PERMS,
-                updated_at: nowIso,
-              })
-              .eq("id", successor.id);
-
-            const sucHtml = buildServerEmailHtml({
-              badgeText: "Nouveau Compte Principal",
-              title: "Vous êtes désormais Compte Principal",
-              subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
-              contentHtml: `<p style="font-size:14px;color:#334155;">Suite à la désactivation du précédent compte principal, votre compte <code>${escapeHtml(successor.email)}</code> est automatiquement passé <b>Compte Principal</b> de l'association <b>${escapeHtml(struct.nom_officiel)}</b>.</p>`,
+          if (!successor) {
+            return jsonRes(corsHeaders, 400, {
+              success: false,
+              error: "Impossible de suspendre ou révoquer l'unique Compte Principal actif sans désigner un compte secondaire actif pour prendre le relais.",
             });
-            await sendViaBrevo({
-              brevoApiKey,
-              senderEmail,
-              to: String(successor.email),
-              recipientName: String(successor.nom_complet || successor.email),
-              subject: `[CCMVR] Passage en Compte Principal — ${struct.nom_officiel}`,
-              htmlContent: sucHtml,
-            }).catch(() => {});
           }
+
+          await adminClient
+            .from("profiles")
+            .update({
+              account_tier: "principal",
+              asso_permissions: DEFAULT_ASSO_PERMS,
+              updated_at: nowIso,
+            })
+            .eq("id", successor.id);
+
+          const sucHtml = buildServerEmailHtml({
+            badgeText: "Nouveau Compte Principal",
+            title: "Vous êtes désormais Compte Principal",
+            subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
+            contentHtml: `<p style="font-size:14px;color:#334155;">Suite à la désactivation du précédent compte principal, votre compte <code>${escapeHtml(successor.email)}</code> est automatiquement passé <b>Compte Principal</b> de l'association <b>${escapeHtml(struct.nom_officiel)}</b>.</p>`,
+          });
+          await sendViaBrevo({
+            brevoApiKey,
+            senderEmail,
+            to: String(successor.email),
+            recipientName: String(successor.nom_complet || successor.email),
+            subject: `[CCMVR] Passage en Compte Principal — ${struct.nom_officiel}`,
+            htmlContent: sucHtml,
+          }).catch(() => {});
 
           await adminClient
             .from("profiles")
@@ -1403,13 +1504,7 @@ Deno.serve(async (req) => {
             return jsonRes(corsHeaders, 404, { success: false, error: "Pré-autorisation introuvable." });
           }
 
-          await adminClient
-            .from("profiles")
-            .update({ account_tier: "secondaire", updated_at: nowIso })
-            .eq("structure_id", targetStructureId)
-            .eq("role", "association")
-            .eq("account_tier", "principal");
-
+          // Ne pas rétrograder le Principal actif tant que le futur Principal pré-autorisé n'a pas activé son compte (complete_signup_with_otp gère le transfert)
           await adminClient
             .from("association_preauthorizations")
             .update({ target_tier: "secondaire", updated_at: nowIso })
@@ -1435,7 +1530,7 @@ Deno.serve(async (req) => {
                 Vous avez été désigné(e) comme <b>futur Compte Principal</b> de l'association <b>${escapeHtml(struct.nom_officiel)}</b>.
               </p>
               <p style="font-size:13px;color:#334155;line-height:1.6;">
-                Créez dès maintenant votre compte sur <a href="${escapeHtml(portalUrl)}">${escapeHtml(portalUrl)}</a> avec le SIREN <code>${escapeHtml(siren)}</code> et cette adresse e-mail <code>${escapeHtml(targetPa.email)}</code> : vos droits de Compte Principal seront activés automatiquement.
+                Créez dès maintenant votre compte sur <a href="${escapeHtml(portalUrl)}">${escapeHtml(portalUrl)}</a> avec le SIREN <code>${escapeHtml(siren)}</code> et cette adresse e-mail <code>${escapeHtml(targetPa.email)}</code> : vos droits de Compte Principal seront activés automatiquement lors de votre inscription.
               </p>
             `,
           });
@@ -1444,28 +1539,9 @@ Deno.serve(async (req) => {
             senderEmail,
             to: String(targetPa.email),
             recipientName: String(targetPa.nom_complet || targetPa.email),
-            subject: `[CCMVR] Désignation Compte Principal — ${struct.nom_officiel}`,
+            subject: `[CCMVR] Désignation futur Compte Principal — ${struct.nom_officiel}`,
             htmlContent: paHtml,
           }).catch(() => {});
-
-          for (const op of (oldPrincipals || [])) {
-            if (EMAIL_REGEX.test(String(op.email || ""))) {
-              const oldPrinHtml = buildServerEmailHtml({
-                badgeText: "Changement de Compte Principal",
-                title: "Passage de votre compte en Secondaire",
-                subtitle: `${struct.nom_officiel} (SIREN ${siren})`,
-                contentHtml: `<p style="font-size:14px;color:#334155;">La gestion principale de l'association <b>${escapeHtml(struct.nom_officiel)}</b> a été réattribuée à <code>${escapeHtml(targetPa.email)}</code>. Votre compte passe désormais au statut de <b>Compte Secondaire</b>.</p>`,
-              });
-              await sendViaBrevo({
-                brevoApiKey,
-                senderEmail,
-                to: String(op.email),
-                recipientName: String(op.nom_complet || op.email),
-                subject: `[CCMVR] Changement de compte principal — ${struct.nom_officiel}`,
-                htmlContent: oldPrinHtml,
-              }).catch(() => {});
-            }
-          }
         } else {
           return jsonRes(corsHeaders, 400, { success: false, error: "Cible de promotion requise." });
         }
@@ -1503,14 +1579,8 @@ Deno.serve(async (req) => {
           });
         }
 
+        // Ne pas rétrograder le Principal actuel avant que le futur Principal n'active son compte via complete_signup_with_otp
         if (targetTier === "principal") {
-          await adminClient
-            .from("profiles")
-            .update({ account_tier: "secondaire", updated_at: nowIso })
-            .eq("structure_id", targetStructureId)
-            .eq("role", "association")
-            .eq("account_tier", "principal");
-
           await adminClient
             .from("association_preauthorizations")
             .update({ target_tier: "secondaire", updated_at: nowIso })

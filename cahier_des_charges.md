@@ -5,8 +5,8 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.0.3 — Unification Enfance-Jeunesse 2027, Durcissement Sécurité Production, Arborescence SQL & Modulaire Allégée  
-**Date de révision :** 8 décembre 2026  
+**Version du document :** 6.2.0 — Consolidation Post-Audit, Conformité Légale & RGPD, Multi-Comptes & Anti-Régression Python + V8  
+**Date de révision :** 10 décembre 2026  
 
 ---
 
@@ -33,7 +33,8 @@ L'application repose sur un contrôle d'accès par rôles (Role-Based Access Con
 
 | Rôle | Compte Authentifié Type | Périmètre d'action | Droits spécifiques |
 | :--- | :--- | :--- | :--- |
-| **Association (Externe)** | `contact@usmfoot.fr` *(ou tout compte créé)* | Espace structure isolé | Inscription par **SIRET unique** (données légales INSEE/RNA verrouillées en lecture seule 🔒), gestion multi-signataires habilités avec persistance, sauvegarde en brouillon et transmission définitive, engagement CER, budget simplifié unifié ou PCG avec solde dynamique, dispense budget nature, signature OTP eIDAS, déblocage minibus post-signature. |
+| **Association — Compte Principal** | `contact@usmfoot.fr` *(1er compte validé du SIREN)* | Espace structure isolé & gestion d'accès | Inscription par **SIRET unique** (données légales INSEE/RNA verrouillées en lecture seule 🔒), gestion des **comptes secondaires & pré-autorisations** (`app-asso-parametres.js`, impossible de se désactiver sans successeur actif), gestion multi-signataires habilités, brouillons/dépôt, CER (Décret 2021-1947), budget simplifié / PCG / dispense nature, signature électronique simple (SES — Art. 1367 C. civ. + OTP), accès minibus post-signature 2/2. |
+| **Association — Compte Secondaire** | `tresorier@usmfoot.fr` *(habilité par le Principal)* | Espace structure isolé selon permissions | Accès aux mêmes dossiers/conventions du SIREN selon les permissions accordées par le Compte Principal (`peut_deposer_demande`, `peut_signer_convention`, `peut_gerer_minibus`, `peut_voir_finances`), sous contrôle des triggers SQL et RPC dédiés (`ccmvr_asso_update_dossier`). |
 | **Contrôleur de Gestion / DGS** | `controle@ccmvr.fr` | Vue 360° & Supervision globale | **Supervision Admin complète :** **1re validation obligatoire dès 23 000 € de cumul annuel** (`VISE_CDG`), contrôle des ratios financiers, droit de rectification exceptionnelle des fiches associations (`✏️ Modifier`), registre filtrable avec accès rapide Minibus, suivi des signatures (0/2, 1/2, 2/2), administration des habilitations express (Minibus, Tarifs, Visas), verrouillage des socles juridiques, purge administrative sécurisée. |
 | **Pôle Sport & Vie Associative** | `sport@ccmvr.fr` | Clubs et événements sportifs | Instruction technique (en 1re validation si cumul < 23 k€, ou en 2e validation après visa CdG si cumul ≥ 23 k€), barème par curseurs, Annexe 1 Sport, création de dispositifs, transmission manuelle de la convention signée à l'association, création d'avenants. |
 | **Pôle Culture & Patrimoine** | `culture@ccmvr.fr` | Musique, patrimoine, arts | Instruction des écoles de musique, harmonies et événements, Annexe 1 Culture, transmission convention et avenants. |
@@ -41,7 +42,10 @@ L'application repose sur un contrôle d'accès par rôles (Role-Based Access Con
 | **Pôle Enfance Jeunesse & Solidarités** | `enfance@ccmvr.fr` | Petite enfance, crèches, centres | Instruction des structures enfance et conventions de gestion (AJC, Familles Rurales), Annexe 1 Enfance. |
 | **Pôle Développement Économique** | `economie@ccmvr.fr` | Commerces, artisanat, tiers-lieux | Instruction des associations de commerçants et initiatives économiques, Annexe 1 Économie. |
 | **Service Accueil (Minibus)** | `accueil@ccmvr.fr` | Flotte des minibus communautaires | Validation du planning des minibus, états des lieux contradictoires (départ/retour 100% textuels) et calcul automatique de l'avantage en nature. |
-| **Pôle Bâtiments & Logistique** | `batiments@ccmvr.fr` | Salles, gymnases & agents techniques | Pointage des créneaux d'occupation de locaux et des heures d'agents techniques (base 32 €/h). |
+| **Pôle Bâtiments & Logistique** | `batiments@ccmvr.fr` | Salles, gymnases & agents techniques | Pointage des créneaux d'occupation de locaux et des heures d'agents techniques (tarif horaire millésimé). |
+| **Chef des Services Techniques** | `technique@ccmvr.fr` | Équipe terrain & agenda partagé | Pilotage des interventions techniques, création/gestion des comptes Agents Techniques (`manage-tech-agent`), paramétrage sites et tarifs horaires millésimés. |
+| **Agent Technique Terrain** | `<identifiant>@tech.ccmvr.local` | PWA mobile & interventions | Saisie terrain sur smartphone (mode hors-ligne + synchronisation automatique), transformation des interventions prévisionnelles en réalisées. |
+| **Élus & Commission** | `elus@ccmvr.fr` | Consultation 100 % lecture seule | Consultation transversale multi-pôles (`v_dossiers_elu`, `v_structures_elu`) et synthèse Commission Enfance 2027 (`v_demandesub2027_*_elu`) sans aucun droit d'écriture ni d'accès aux notes internes. |
 
 ---
 
@@ -94,12 +98,13 @@ L'application repose sur un contrôle d'accès par rôles (Role-Based Access Con
 
 ---
 
-## 4. MOTEUR FINANCIER & SEUIL CUMULÉ ANNUEL DE 23 000 €
+## 4. MOTEUR FINANCIER & SEUILS LÉGAUX (23 000 € CPO / 153 000 € CAC)
 
-### 4.1 Appréciation Cumulative Annuelle du Seuil de 23 000 €
-Conformément au Décret n° 2001-495, le seuil de 23 000 € est calculé **en cumul annuel sur l'exercice civil** pour une même association, avec remise à zéro des compteurs l'année suivante :
+### 4.1 Appréciation Cumulative Annuelle du Seuil de 23 000 € et Seuil CAC de 153 000 €
+Conformément au Décret n° 2001-495 (Loi n° 2000-321), le seuil de **23 000 €** déclenchant l'obligation de Convention Pluriannuelle d'Objectifs (CPO) et le visa préalable du Contrôle de Gestion est calculé **en cumul annuel sur l'exercice civil** pour une même association, avec remise à zéro des compteurs l'année suivante :
 * Si une association demande 20 000 € en fonctionnement (cumul = 20 000 € < 23 000 €), le dossier suit le circuit allégé (validation directe par le Pôle Métier).
 * Si elle sollicite ensuite 5 000 € la même année pour un projet ou via un avenant, son cumul annuel atteint **25 000 € (≥ 23 000 €)** : la demande passe alors **en premier lieu par le Contrôle de Gestion (CdG)** avant l'instruction du Pôle Métier.
+* Conformément à l'**article L. 612-4 du Code de commerce**, dès que le total annuel des subventions publiques reçues atteint **153 000 €** (Palier 4), l'association est soumise à l'obligation de nommer un **Commissaire aux Comptes (CAC)** et de publier ses comptes annuels certifiés (et dès 75 000 € ou 50 % du budget, certification Président/Trésorier au titre de l'art. L. 2313-1-1 CGCT).
 
 ---
 
@@ -175,7 +180,26 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 
 ---
 
-## 9. DURCISSEMENT PRODUCTION PUBLIQUE (VERSION 5.0)
+## 9. ÉVOLUTIONS VERSION 4.0 : SERVICES TECHNIQUES MOBILE (PWA), AGENDA PARTAGÉ & DOSSIER AUTOMATIQUE
+
+### 9.1 Module Services Techniques Mobile & PWA Installable
+* **Installation smartphone (Android / iOS) :** Manifeste `manifest.webmanifest` + Service Worker `sw.js` + bouton d'installation guidé depuis l'écran de connexion et l'en-tête.
+* **Connexion terrain sans e-mail obligatoire :** Comptes agents techniques créés par le Chef des Services Techniques ou le CDG (`Prénom`, `Nom`, `identifiant` court, `code_acces`) avec session persistante (*« Rester connecté »*).
+* **Fiche d'intervention ergonomique :** Structure/Équipement & Commune (14 communes CCMVR préchargées + équipements communautaires ajoutables par Pôles/CDG), Date, Horaire d'arrivée, Horaire de départ, Détail, Achat matériel (€ + détail), Agent déclarant + multi-sélection des collègues présents (`1 seule déclaration pour toute l'équipe`).
+* **Calcul automatique & Attestation L. 2313-1 / L. 5211-36 CGCT :** Valorisation `durée × nb_agents × tarif_horaire + achat_materiel`, automatiquement intégrée aux attestations annuelles lorsqu'une intervention concerne une association.
+* **Mode hors-ligne :** Mise en file d'attente locale des saisies en zone blanche et synchronisation automatique dès le retour réseau.
+
+### 9.2 Agenda Partagé Bidirectionnel
+* Tous les Pôles Métiers, le Contrôle de Gestion, les Bâtiments et les Services Techniques partagent le même planning (*Prévisionnel* planifié par Pôles/Chef vs *Réalisé* validé par l'agent en 1 clic).
+
+### 9.3 Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`)
+* Synchronisation descendante vers un dossier local ou lecteur réseau partagé, paramétrable en 1 clic (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association`).
+* Protection anti-conflits par verrou atomique `.ccmvr-sync.lock`, empreintes SHA-256 et manifeste `.ccmvr-sync-manifest.json` préservant les fichiers ajoutés manuellement.
+* Application Windows autonome (`desktop/ccmvr_desktop.py` + `desktop/build_exe.ps1`) et mode secours Chrome/Edge (`File System Access API` dans `js/app-sync.js`).
+
+---
+
+## 10. DURCISSEMENT PRODUCTION PUBLIQUE (VERSION 5.0)
 
 * **Authentification & Suppression des artefacts de test :** Suppression intégrale des fichiers statiques de démonstration (`api-entreprise-cache.js`, `official-sample-pdf.js`), du module provisoire de pré-validation et des boutons de remplissage/purge de test. Double compte Admin (`controle@ccmvr.fr` et `admin@ccmvr.fr`) exclusivement via Supabase Auth, réinitialisation officielle via `resetPasswordForEmail()`.
 * **Gestion sécurisée des Agents Techniques :** Edge Function `manage-tech-agent` créant/gérant des comptes Supabase Auth dédiés (`<identifiant>@tech.ccmvr.local`) avec codes ≥ 6 caractères sans stockage en clair en base de données.
@@ -184,26 +208,7 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 
 ---
 
-## 10. ÉVOLUTIONS VERSION 4.0 : SERVICES TECHNIQUES MOBILE (PWA), AGENDA PARTAGÉ & DOSSIER AUTOMATIQUE
-
-### 10.1 Module Services Techniques Mobile & PWA Installable
-* **Installation smartphone (Android / iOS) :** Manifeste `manifest.webmanifest` + Service Worker `sw.js` + bouton d'installation guidé depuis l'écran de connexion et l'en-tête.
-* **Connexion terrain sans e-mail obligatoire :** Comptes agents techniques créés par le Chef des Services Techniques ou le CDG (`Prénom`, `Nom`, `identifiant` court, `code_acces`) avec session persistante (*« Rester connecté »*).
-* **Fiche d'intervention ergonomique :** Structure/Équipement & Commune (14 communes CCMVR préchargées + équipements communautaires ajoutables par Pôles/CDG), Date, Horaire d'arrivée, Horaire de départ, Détail, Achat matériel (€ + détail), Agent déclarant + multi-sélection des collègues présents (`1 seule déclaration pour toute l'équipe`).
-* **Calcul automatique & Attestation L. 2313-1 :** Valorisation `durée × nb_agents × tarif_horaire + achat_materiel`, automatiquement intégrée aux attestations annuelles lorsqu'une intervention concerne une association.
-* **Mode hors-ligne :** Mise en file d'attente locale des saisies en zone blanche et synchronisation automatique dès le retour réseau.
-
-### 10.2 Agenda Partagé Bidirectionnel
-* Tous les Pôles Métiers, le Contrôle de Gestion, les Bâtiments et les Services Techniques partagent le même planning (*Prévisionnel* planifié par Pôles/Chef vs *Réalisé* validé par l'agent en 1 clic).
-
-### 10.3 Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`)
-* Synchronisation descendante vers un dossier local ou lecteur réseau partagé, paramétrable en 1 clic (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association`).
-* Protection anti-conflits par verrou atomique `.ccmvr-sync.lock`, empreintes SHA-256 et manifeste `.ccmvr-sync-manifest.json` préservant les fichiers ajoutés manuellement.
-* Application Windows autonome (`desktop/ccmvr_desktop.py` + `desktop/build_exe.ps1`) et mode secours Chrome/Edge (`File System Access API` dans `js/app-sync.js`).
-
----
-
-## 11. UNIFICATION ENFANCE-JEUNESSE & SOLIDARITÉS 2027, RÔLE ÉLUS & PRÉ-CRÉATION DES COMPTES (VERSION 6.0)
+## 11. UNIFICATION ENFANCE-JEUNESSE & SOLIDARITÉS 2027, RÔLE ÉLUS & MULTI-COMPTES (VERSIONS 6.0 / 6.1)
 
 ### 11.1 Guichet Unique Unifié dès Janvier 2027
 * Afin d'éviter une double bascule d'outil entre 2027 et 2028, le formulaire analytique Enfance-Jeunesse & Solidarités 2027 (`modules/enfance/`) est directement embarqué au sein du Portail Général sous l'onglet **`Demande Enfance-Jeunesse 2027`** (`asso_enfance_2027`).
@@ -215,10 +220,18 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 * **Synchronisation automatique vers le circuit aval :** lors de la validation finale, `demandesub2027_submit_my_dossier_auth()` déclenche `demandesub2027_sync_to_portail_dossier()`, créant ou mettant à jour le dossier dans `dossiers_subventions` (Pôle `ENFANCE`) et `budgets_exercices` pour permettre l'instruction CdG (≥ 23 000 €), le vote du Conseil Communautaire, la génération des conventions 2027 et les signatures 2/2.
 * **Passerelle Back-Office :** depuis toute fiche d'instruction `ENFANCE`, le Contrôle de Gestion et le Pôle Enfance-Jeunesse accèdent directement au Simulateur Référentiel 2027 (Crèches PSU/PAJE, ALSH, régulation trésorerie > 150 j, 55 % PS + 100 % CTG) et peuvent reporter en 1 clic le montant arbitré sur `montant_propose_pole`.
 
-### 11.3 Rôle Élus & Commission (`elus@ccmvr.fr`, 100 % Lecture Seule)
-* Création du rôle `elu` doté exclusivement de politiques RLS `SELECT` et d'une interface dédiée en deux vues :
-  1. **Commission Enfance 2027 :** KPI globaux, graphique comparatif SVG (Demandé 2027 vs Simulé Référentiel 2027 vs Versé 2026), filtres par commune/service/alerte trésorerie et consultation des fiches détaillées sans aucun bouton de modification ou suppression.
-  2. **Synthèse Subventions (Tous Pôles) :** tableau consolidé des demandes, propositions des Pôles, votes du Conseil et valorisation des aides en nature.
+### 11.3 Rôle Élus & Commission (`elus@ccmvr.fr`, 100 % Lecture Seule) & Multi-Comptes
+* Création du rôle `elu` doté exclusivement de politiques RLS `SELECT` et d'une interface dédiée en deux vues (`Commission Enfance 2027` + `Synthèse Subventions Tous Pôles`) sans aucun droit de modification ou d'accès aux notes internes.
+* Déploiement du système multi-comptes Principal / Secondaire sur un même SIREN (`sql/06_multi_comptes_et_recettes_caf.sql` et `js/app-asso-parametres.js`).
 
 ### 11.4 Import Historique 2026 & Pré-création des Comptes Associations
 * Le script `scripts/import_unifie_enfance_2027.py --apply --provision-accounts` importe les dossiers 2026 nettoyés dans `structures` + `demandesub2027_*`, pré-crée les comptes Supabase Auth des associations (avec mot de passe temporaire aléatoire et `structure_id` pré-lié) ainsi que le compte `elus@ccmvr.fr`, et produit le fichier local de publipostage `scripts/publipostage_portail_2027.csv` (exclu de Git).
+
+---
+
+## 12. CONSOLIDATION AUDIT, CONFORMITÉ JURIDIQUE/RGPD & ANTI-RÉGRESSION (VERSION 6.2.0)
+
+* **Qualité & Stabilité Front/Back-Office :** élimination de toutes les erreurs de syntaxe/collisions (`const esc`, `validateIBAN`, `saveConventionCustomMeta` async), protection anti-perte (`_demandeDirty` / `_modalDirty`), workflow complet de retour `RETOUR_CDG_POLE`, exclusion stricte de tacite reconduction sur toutes les annexes en nature et limitation stricte à 3 avenants.
+* **Conformité Juridique & RGPD Renforcée :** mention honnête de Signature Électronique Simple (`SES — Art. 1367 C. civ.`) accompagnée d'un double sceau SHA-256 (`document_hash` + `seal_hash` + IP/User-Agent serveur), seuil CAC **153 000 €** (`Art. L. 612-4 C. com.`), références `L. 2313-1 & L. 5211-36 CGCT`, compte M57 `65748` et fiche RGPD complète (responsable de traitement, DPO, transferts GitHub Pages/CCT & Supabase UE, durées légales de conservation, CNIL).
+* **Durcissement SQL & Edge Functions (`sql/07_audit_hardening_v6_2_0.sql`) :** isolation des vues Élus (`v_dossiers_elu`, `v_structures_elu`), colonne `metadata JSONB` dédiée, RPC `ccmvr_asso_update_dossier`, verrouillage en écriture des conventions `VALIDE`, anti-IDOR `proxy-api-entreprise` et anti-TOCTOU/takeover OTP dans `send-email`.
+* **Suite Anti-Régression Automatisée (`scripts/verify_unification.py --browser`) :** vérification statique exhaustive (lexer JS, redéclarations, `Object.assign`, sync `index.html <-> sw.js`, SQL `00→07`, cohérence `.md`) couplée à 22 tests unitaires et d'intégration exécutés dans le moteur V8 réel (`tests/smoke_and_unit_tests.html`).

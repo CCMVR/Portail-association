@@ -82,8 +82,21 @@ window.CCMVR.Store = {
         conventions_custom_meta: {}
     },
 
-    // Purge intégrale du cache local (utile lors des réinitialisations de test)
-    clearLocalCache() {
+    _resetSensitiveState() {
+        this.state.structures = [];
+        this.state.dossiers_subventions = [];
+        this.state.conventions = [];
+        this.state.budgets_exercices = [];
+        this.state.valeurs_criteres = [];
+        this.state.justificatifs_dossiers = [];
+        this.state.prestations_nature_consommees = [];
+        this.state.interventions_techniques = [];
+        this.state.profiles = [];
+        this.state.conventions_custom_meta = {};
+    },
+
+    // Purge intégrale du cache local (utile lors des réinitialisations de test ou déconnexions)
+    clearLocalCache(preserveTechQueue = false) {
         const keysToRemove = [
             'ccmvr_saved_structures',
             'ccmvr_custom_dossiers',
@@ -92,7 +105,15 @@ window.CCMVR.Store = {
             'ccmvr_custom_valeurs_criteres',
             'ccmvr_custom_asso_accounts',
             'ccmvr_custom_conventions_meta',
+            'ccmvr_conventions_custom_meta',
             'ccmvr_custom_grilles_poles',
+            'ccmvr_justificatifs_subventions',
+            'ccmvr_socles_communs',
+            'ccmvr_tronc_commun',
+            'ccmvr_formules_poles',
+            'ccmvr_annexes_poles',
+            'ccmvr_custom_profiles',
+            'ccmvr_no_persist',
             'ccmvr_active_persona',
             'ccmvr_auth_active',
             'ccmvr_is_super_admin',
@@ -102,20 +123,34 @@ window.CCMVR.Store = {
             'ccmvr_prestations_nature_consommees',
             'ccmvr_agents_techniques',
             'ccmvr_equipements_sites',
-            'ccmvr_interventions_techniques',
-            'ccmvr_offline_tech_queue'
+            'ccmvr_interventions_techniques'
         ];
+        if (!preserveTechQueue) {
+            keysToRemove.push('ccmvr_offline_tech_queue');
+        }
         keysToRemove.forEach(k => {
-            localStorage.removeItem(k);
-            sessionStorage.removeItem(k);
+            try {
+                localStorage.removeItem(k);
+                sessionStorage.removeItem(k);
+            } catch (_) {}
         });
         try {
             Object.keys(localStorage).forEach(k => {
-                if (k.startsWith('ccmvr_governance_') || k.startsWith('ccmvr_scan_') || k.startsWith('ccmvr_custom_meta_')) {
+                if (
+                    k.startsWith('ccmvr_governance_') ||
+                    k.startsWith('ccmvr_scan_') ||
+                    k.startsWith('ccmvr_custom_meta_') ||
+                    k.startsWith('ccmvr_djepva_') ||
+                    k.startsWith('ccmvr_api_ent_')
+                ) {
                     localStorage.removeItem(k);
                 }
             });
+            Object.keys(sessionStorage).forEach(k => {
+                if (k.startsWith('ccmvr_')) sessionStorage.removeItem(k);
+            });
         } catch (_) {}
+        this._resetSensitiveState();
         console.log('✅ Cache local CCMVR purgé avec succès.');
     },
 
@@ -154,10 +189,26 @@ window.CCMVR.Store = {
                     if (event === 'PASSWORD_RECOVERY' && window.CCMVR?.App?.openSetNewPasswordModal) {
                         setTimeout(() => window.CCMVR.App.openSetNewPasswordModal(), 80);
                     }
+                    const enfFrame = document.getElementById('enfance-module-iframe');
                     if (session?.access_token) {
                         this._syncDesktopBridgeAuth();
+                        if (event === 'TOKEN_REFRESHED' && enfFrame?.contentWindow && window.location.origin !== 'null') {
+                            try {
+                                enfFrame.contentWindow.postMessage({
+                                    type: 'CCMVR_TOKEN_REFRESHED',
+                                    access_token: session.access_token
+                                }, window.location.origin);
+                            } catch (_) {}
+                        }
                     } else if (event === 'SIGNED_OUT') {
                         this._clearDesktopBridgeAuth();
+                        if (enfFrame?.contentWindow && window.location.origin !== 'null') {
+                            try {
+                                enfFrame.contentWindow.postMessage({ type: 'CCMVR_SIGNED_OUT' }, window.location.origin);
+                            } catch (_) {}
+                        }
+                        const hasPendingTechQueue = (this.state.offline_tech_queue || []).length > 0;
+                        this.clearLocalCache(hasPendingTechQueue);
                     }
                 });
 
@@ -168,7 +219,8 @@ window.CCMVR.Store = {
                     const sessionOnlyAlive = sessionStorage.getItem('ccmvr_session_only') === '1';
                     if (noPersistFlag && !sessionOnlyAlive) {
                         await this.supabase.auth.signOut().catch(() => {});
-                        localStorage.removeItem('ccmvr_no_persist');
+                        const hasPendingTechQueue = (this.state.offline_tech_queue || []).length > 0;
+                        this.clearLocalCache(hasPendingTechQueue);
                         this.isConnected = true;
                     } else {
                         this.accessToken = session.access_token;
@@ -555,18 +607,8 @@ window.CCMVR.Store = {
         this.activeStructureId = null;
         this.currentProfile = null;
         this._clearDesktopBridgeAuth();
-        try {
-            const hasPendingTechQueue = (this.state.offline_tech_queue || []).length > 0;
-            Object.keys(localStorage).forEach(k => {
-                if (k.startsWith('ccmvr_')) {
-                    if (hasPendingTechQueue && k === 'ccmvr_offline_tech_queue') return;
-                    localStorage.removeItem(k);
-                }
-            });
-            Object.keys(sessionStorage).forEach(k => {
-                if (k.startsWith('ccmvr_')) sessionStorage.removeItem(k);
-            });
-        } catch (_) {}
+        const hasPendingTechQueue = (this.state.offline_tech_queue || []).length > 0;
+        this.clearLocalCache(hasPendingTechQueue);
     },
 
     initFallbackSeedData() {
@@ -603,10 +645,15 @@ window.CCMVR.Store = {
             return;
         }
 
-        const dossiersSource = this.currentUser?.role === 'association' ? 'v_dossiers_association' : 'dossiers_subventions';
-        const structuresSource = this.currentUser?.role === 'agent_technique' ? 'v_structures_directory' : 'structures';
+        const role = this.currentUser?.role;
+        const dossiersSource = role === 'association'
+            ? 'v_dossiers_association'
+            : (role === 'elu' ? 'v_dossiers_elu' : 'dossiers_subventions');
+        const structuresSource = role === 'agent_technique'
+            ? 'v_structures_directory'
+            : (role === 'elu' ? 'v_structures_elu' : 'structures');
 
-        const [
+        let [
             resPoles,
             resStructures,
             resCriteres,
@@ -631,6 +678,12 @@ window.CCMVR.Store = {
             this.supabase.from('conventions').select('*').order('created_at', { ascending: false }),
             this.supabase.from('justificatifs_dossiers').select('*').order('created_at', { ascending: false })
         ]);
+        if (role === 'elu' && resStructures?.error) {
+            resStructures = await this.supabase.from('structures').select('*').order('nom_officiel');
+        }
+        if (role === 'elu' && resDossiers?.error) {
+            resDossiers = await this.supabase.from('dossiers_subventions').select('*').order('created_at', { ascending: false });
+        }
 
         if (resPoles.data && resPoles.data.length > 0) {
             this.state.poles = resPoles.data;
@@ -687,49 +740,42 @@ window.CCMVR.Store = {
         if (resCriteres && resCriteres.data) this.state.criteres_metiers = resCriteres.data;
 
         if (resDossiers && !resDossiers.error) {
+            const isRestrictedRole = this.currentUser?.role === 'association' || this.currentUser?.role === 'elu';
             const mappedSupabaseDossiers = (resDossiers.data || []).map(d => {
-                let natureDemande = 'MONETAIRE';
-                let natureCats = [];
-                let natureDetails = '';
-                let statutNature = 'SANS_OBJET';
-                let montantValNature = 0;
-                let cleanNotes = d.notes_internes_pole || '';
-                let categorieId = null;
-                let categorieNom = null;
-                let criteresReponses = [];
+                const dbMeta = (d.metadata && typeof d.metadata === 'object') ? d.metadata : null;
+                let legacyMeta = null;
+                let cleanNotes = isRestrictedRole ? '' : (d.notes_internes_pole || '');
                 if (d.notes_internes_pole) {
                     try {
-                        const meta = JSON.parse(d.notes_internes_pole);
-                        if (meta && typeof meta === 'object') {
-                            if (meta.nature_demande) natureDemande = meta.nature_demande;
-                            natureCats = meta.nature_categories || [];
-                            natureDetails = meta.nature_details || '';
-                            statutNature = meta.statut_nature || 'SANS_OBJET';
-                            montantValNature = meta.montant_valorise_nature || 0;
-                            categorieId = meta.categorie_id || null;
-                            categorieNom = meta.categorie_nom || null;
-                            criteresReponses = meta.criteres_reponses || [];
-                            cleanNotes = ''; // Supprime la sérialisation JSON disgracieuse des notes
+                        const parsed = JSON.parse(d.notes_internes_pole);
+                        if (parsed && typeof parsed === 'object') {
+                            legacyMeta = parsed;
+                            cleanNotes = isRestrictedRole ? '' : (parsed.notes || '');
                         }
                     } catch (_) {}
                 }
+                const meta = { ...(legacyMeta || {}), ...(dbMeta || {}) };
                 return {
                     ...d,
-                    notes_internes_pole: cleanNotes,
-                    nature_demande: d.nature_demande || natureDemande,
-                    nature_categories: d.nature_categories || natureCats,
-                    nature_details: d.nature_details || natureDetails,
-                    statut_nature: d.statut_nature || statutNature,
-                    montant_valorise_nature: d.montant_valorise_nature || montantValNature,
-                    categorie_id: d.categorie_id || categorieId,
-                    categorie_nom: d.categorie_nom || categorieNom,
-                    criteres_reponses: criteresReponses
+                    metadata: meta,
+                    notes_internes_pole: isRestrictedRole ? '' : cleanNotes,
+                    notes_internes_cdg: isRestrictedRole ? '' : (d.notes_internes_cdg || ''),
+                    nature_demande: d.nature_demande || meta.nature_demande || 'MONETAIRE',
+                    nature_categories: (Array.isArray(d.nature_categories) && d.nature_categories.length > 0) ? d.nature_categories : (meta.nature_categories || []),
+                    nature_details: d.nature_details || meta.nature_details || '',
+                    description_projet: d.description_projet || meta.description_projet || '',
+                    motivation_demande: d.motivation_demande || meta.motivation_demande || '',
+                    commentaire_association: d.commentaire_association || meta.commentaire_association || '',
+                    statut_nature: d.statut_nature || meta.statut_nature || 'SANS_OBJET',
+                    montant_valorise_nature: d.montant_valorise_nature || meta.montant_valorise_nature || 0,
+                    categorie_id: d.categorie_id || meta.categorie_id || null,
+                    categorie_nom: d.categorie_nom || meta.categorie_nom || null,
+                    criteres_reponses: meta.criteres_reponses || []
                 };
             });
 
-            // Si Supabase est connecté, Supabase fait foi. On applique uniquement les enrichissements locaux aux dossiers existants dans Supabase
-            const isAssoSession = this.currentUser?.role === 'association';
-            const localDossiers = JSON.parse(localStorage.getItem('ccmvr_custom_dossiers')) || [];
+            // Si Supabase est connecté, Supabase fait foi. Jamais de réinjection de champs internes depuis localStorage pour Asso ou Elu.
+            const localDossiers = isRestrictedRole ? [] : (JSON.parse(localStorage.getItem('ccmvr_custom_dossiers')) || []);
             const mergedDossiers = mappedSupabaseDossiers.map(sd => {
                 const ld = localDossiers.find(x => x.id === sd.id || (x.code_hex && x.code_hex === sd.code_hex));
                 if (ld) {
@@ -737,26 +783,23 @@ window.CCMVR.Store = {
                         ...ld,
                         ...sd, // Supabase FAIT FOI pour tous les statuts et montants officiels
                         statut_workflow: sd.statut_workflow || ld.statut_workflow,
-                        montant_propose_pole: isAssoSession
-                            ? sd.montant_propose_pole
-                            : (sd.montant_propose_pole !== null && sd.montant_propose_pole !== undefined ? sd.montant_propose_pole : ld.montant_propose_pole),
-                        montant_vote: isAssoSession
-                            ? sd.montant_vote
-                            : (sd.montant_vote !== null && sd.montant_vote !== undefined ? sd.montant_vote : ld.montant_vote),
-                        notes_internes_pole: isAssoSession ? sd.notes_internes_pole : (sd.notes_internes_pole || ld.notes_internes_pole),
-                        // Préservation des champs métiers locaux si non encore en base
-                        nature_demande: sd.nature_demande || ld.nature_demande || 'NUMERAIRE',
-                        nature_categories: sd.nature_categories || ld.nature_categories || [],
+                        montant_propose_pole: (sd.montant_propose_pole !== null && sd.montant_propose_pole !== undefined) ? sd.montant_propose_pole : ld.montant_propose_pole,
+                        montant_vote: (sd.montant_vote !== null && sd.montant_vote !== undefined) ? sd.montant_vote : ld.montant_vote,
+                        notes_internes_pole: sd.notes_internes_pole || ld.notes_internes_pole,
+                        nature_demande: sd.nature_demande || ld.nature_demande || 'MONETAIRE',
+                        nature_categories: (sd.nature_categories && sd.nature_categories.length > 0) ? sd.nature_categories : (ld.nature_categories || []),
                         nature_details: sd.nature_details || ld.nature_details || '',
                         description_projet: sd.description_projet || ld.description_projet || '',
                         motivation_demande: sd.motivation_demande || ld.motivation_demande || '',
-                        historique_etapes: isAssoSession ? (sd.historique_etapes || []) : (sd.historique_etapes || ld.historique_etapes || [])
+                        historique_etapes: sd.historique_etapes || ld.historique_etapes || []
                     };
                 }
                 return sd;
             });
             this.state.dossiers_subventions = mergedDossiers;
-            localStorage.setItem('ccmvr_custom_dossiers', JSON.stringify(this.state.dossiers_subventions));
+            if (!isRestrictedRole) {
+                localStorage.setItem('ccmvr_custom_dossiers', JSON.stringify(this.state.dossiers_subventions));
+            }
         }
 
         if (resValeurs && !resValeurs.error) {
@@ -1097,19 +1140,23 @@ window.CCMVR.Store = {
         return dict[convOrId.id] || dict[convOrId.code_hex] || {};
     },
 
-    saveConventionCustomMeta(convId, codeHex, metaObj) {
+    async saveConventionCustomMeta(convId, codeHex, metaObj) {
         if (!this.state.conventions_custom_meta) this.state.conventions_custom_meta = {};
         if (convId) this.state.conventions_custom_meta[convId] = metaObj;
         if (codeHex) this.state.conventions_custom_meta[codeHex] = metaObj;
         localStorage.setItem('ccmvr_conventions_custom_meta', JSON.stringify(this.state.conventions_custom_meta));
         if (this.supabase && convId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(convId))) {
-            this.supabase
-                .from('conventions')
-                .update({ custom_meta: metaObj })
-                .eq('id', convId)
-                .then(() => {})
-                .catch(() => {});
+            try {
+                const { error } = await this.supabase
+                    .from('conventions')
+                    .update({ custom_meta: metaObj })
+                    .eq('id', convId);
+                if (error) console.warn('[Supabase] saveConventionCustomMeta:', error.message);
+            } catch (err) {
+                console.warn('[Supabase] saveConventionCustomMeta exception:', err);
+            }
         }
+        return metaObj;
     },
 
     getEnrichedConventions() {
@@ -1264,6 +1311,9 @@ window.CCMVR.Store = {
         if (!parentConv) throw new Error("Convention d'origine introuvable pour rattacher l'avenant.");
 
         const existingAvenants = this.getAvenantsForConvention(parentConv.id);
+        if (existingAvenants.length >= 3) {
+            throw new Error("Limite contractuelle atteinte (Art. 11 du Socle Commun) : 3 avenants maximum par convention.");
+        }
         const numeroAvenant = existingAvenants.length + 1;
         const annee = Number(payload.annee) || Number(parentConv.annee) || this.activeMillesime || 2027;
         const codeHex = `${parentConv.code_hex}-AV${numeroAvenant}`;
@@ -1335,16 +1385,19 @@ window.CCMVR.Store = {
                         console.warn('[Supabase] Insertion avenant avec colonnes étendues échouée, repli schéma standard :', error.message);
                         ({ data, error } = await this.supabase.from('conventions').insert(sbAvRowBase).select().single());
                     }
-                    if (!error && data) savedAv = data;
+                    if (error) throw new Error(error.message || 'Échec de création de l\'avenant dans Supabase.');
+                    if (data) savedAv = data;
                 }
-            } catch (_) {}
+            } catch (err) {
+                throw new Error(err?.message || 'Échec de création de l\'avenant dans Supabase.');
+            }
         }
         if (savedAv) {
             avenantRow.id = savedAv.id;
         }
 
         this.state.conventions.unshift(avenantRow);
-        this.saveConventionCustomMeta(avenantRow.id, avenantRow.code_hex, {
+        await this.saveConventionCustomMeta(avenantRow.id, avenantRow.code_hex, {
             type_code: 'AVENANT',
             is_avenant: true,
             parent_convention_id: parentConv.id,
@@ -1506,7 +1559,7 @@ window.CCMVR.Store = {
             iban: (structPayload.iban || '').replace(/\s+/g, ''),
             bic: structPayload.bic || '',
             signataire_cer_nom: structPayload.signataire_cer_nom || `${structPayload.representant_prenom || ''} ${structPayload.representant_nom || ''}`.trim(),
-            date_signature_cer: structPayload.date_signature_cer || new Date().toISOString()
+            date_signature_cer: structPayload.date_signature_cer || null
         };
 
         const extraGov = {
@@ -1544,9 +1597,10 @@ window.CCMVR.Store = {
                     return mergedData;
                 } else if (error) {
                     console.warn('Erreur Supabase saveStructure :', error);
+                    throw new Error(error.message || 'Échec de mise à jour de la fiche structure dans Supabase.');
                 }
             } catch (e) {
-                console.warn('Repli local saveStructure :', e);
+                throw new Error(e?.message || 'Échec de mise à jour de la fiche structure dans Supabase.');
             }
         }
 
@@ -1578,6 +1632,8 @@ window.CCMVR.Store = {
             nature_details: dossierPayload.nature_details || '',
             description_projet: dossierPayload.description_projet || '',
             motivation_demande: dossierPayload.motivation_demande || '',
+            commentaire_association: dossierPayload.commentaire_association || '',
+            budget_type_choice: dossierPayload.budget_type_choice || budgetPayload?.budget_type_choice || null,
             categorie_id: dossierPayload.categorie_id || null,
             categorie_nom: dossierPayload.categorie_nom || null,
             criteres_reponses: criteresValues || [],
@@ -1585,10 +1641,7 @@ window.CCMVR.Store = {
             montant_valorise_nature: Number(dossierPayload.montant_valorise_nature) || 0
         };
 
-        // Sérialisation propre pour transmission multi-postes fiable
-        const serializedNotes = JSON.stringify(natureMeta);
-
-        // Colonnes réelles pour la table Supabase dossiers_subventions
+        // Colonnes réelles pour la table Supabase dossiers_subventions (metadata JSONB dédiée)
         const supabaseDossierRow = {
             code_hex: codeHex,
             structure_id: dossierPayload.structure_id,
@@ -1604,7 +1657,7 @@ window.CCMVR.Store = {
             nature_details: dossierPayload.nature_details || '',
             description_projet: dossierPayload.description_projet || '',
             motivation_demande: dossierPayload.motivation_demande || '',
-            notes_internes_pole: serializedNotes
+            metadata: natureMeta
         };
 
         let savedDossier = null;
@@ -1612,7 +1665,9 @@ window.CCMVR.Store = {
             try {
                 // S'assurer que la structure existe dans Supabase avant d'insérer le dossier
                 const structObj = this.state.structures.find(s => s.id === dossierPayload.structure_id || (s.siret && s.siret === dossierPayload.siret));
-                if (structObj) {
+                const isStructUuid = Boolean(structObj?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(structObj.id)));
+                const canPersistStruct = this.currentUser?.role !== 'association' || this.hasAssoPermission('edit_profil');
+                if (structObj && (!isStructUuid || (canPersistStruct && !structObj._persistedFromSupabase))) {
                     const ensuredStruct = await this.saveStructure(structObj);
                     if (ensuredStruct && ensuredStruct.id) {
                         supabaseDossierRow.structure_id = ensuredStruct.id;
@@ -1628,31 +1683,40 @@ window.CCMVR.Store = {
                                 intitule_projet: supabaseDossierRow.intitule_projet,
                                 montant_demande: supabaseDossierRow.montant_demande,
                                 statut_workflow: supabaseDossierRow.statut_workflow,
-                                notes_internes_pole: supabaseDossierRow.notes_internes_pole,
+                                metadata: natureMeta,
                                 commentaire_association: dossierPayload.commentaire_association || null,
                                 description_projet: dossierPayload.description_projet || null,
                                 motivation_demande: dossierPayload.motivation_demande || null,
                                 nature_demande: dossierPayload.nature_demande || null,
                                 nature_categories: dossierPayload.nature_categories || null,
-                                nature_details: dossierPayload.nature_details || null,
-                                historique_etapes: dossierPayload.historique_etapes || null
+                                nature_details: dossierPayload.nature_details || null
                             }
                         });
                         if (rpcErr) throw rpcErr;
                     } else {
-                        const { error: dErr } = await this.supabase
+                        let { error: dErr } = await this.supabase
                             .from('dossiers_subventions')
                             .update(supabaseDossierRow)
                             .eq('id', targetDossierId);
+                        if (dErr && /metadata/i.test(dErr.message || '')) {
+                            const legacyRow = { ...supabaseDossierRow, notes_internes_pole: JSON.stringify(natureMeta) };
+                            delete legacyRow.metadata;
+                            ({ error: dErr } = await this.supabase.from('dossiers_subventions').update(legacyRow).eq('id', targetDossierId));
+                        }
                         if (dErr) throw dErr;
                     }
                     const viewName = isAssoRole ? 'v_dossiers_association' : 'dossiers_subventions';
                     const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
                     savedDossier = data || { id: targetDossierId, ...supabaseDossierRow };
                 } else {
-                    const { error: dErr } = await this.supabase
+                    let { error: dErr } = await this.supabase
                         .from('dossiers_subventions')
                         .insert({ id: targetDossierId, ...supabaseDossierRow });
+                    if (dErr && /metadata/i.test(dErr.message || '')) {
+                        const legacyRow = { ...supabaseDossierRow, notes_internes_pole: JSON.stringify(natureMeta) };
+                        delete legacyRow.metadata;
+                        ({ error: dErr } = await this.supabase.from('dossiers_subventions').insert({ id: targetDossierId, ...legacyRow }));
+                    }
                     if (dErr) throw dErr;
                     const viewName = isAssoRole ? 'v_dossiers_association' : 'dossiers_subventions';
                     const { data } = await this.supabase.from(viewName).select('*').eq('id', targetDossierId).maybeSingle();
@@ -1799,47 +1863,74 @@ window.CCMVR.Store = {
     async updateDossierInstruction(dossierId, patch) {
         let updated = null;
         if (this.supabase) {
-            // Filtrer pour n'envoyer à Supabase que les colonnes réellement existantes dans PostgreSQL
-            const cleanPatch = {};
-            const allowedSupabaseCols = [
-                'statut_workflow', 'montant_propose_pole', 'montant_vote',
-                'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande',
-                'motif_incomplet', 'date_avis_pole', 'date_retour_cdg', 'date_visa_cdg', 'date_commission', 'date_vote_conseil',
-                'nature_demande', 'nature_categories', 'nature_details',
-                'description_projet', 'motivation_demande', 'historique_etapes', 'commentaire_association',
-                'document_complementaire_path', 'document_complementaire_nom'
-            ];
-            for (const k of Object.keys(patch)) {
-                if (allowedSupabaseCols.includes(k) && patch[k] !== undefined) cleanPatch[k] = patch[k];
-            }
-            cleanPatch.updated_at = new Date().toISOString();
-
-            const { data, error } = await this.supabase
-                .from('dossiers_subventions')
-                .update(cleanPatch)
-                .eq('id', dossierId)
-                .select()
-                .single();
-            if (!error && data) {
-                updated = data;
-            } else if (error) {
-                console.warn('[Supabase] update dossier tentative étendue échouée, repli sur colonnes de base:', error);
-                const baseCols = ['statut_workflow', 'montant_propose_pole', 'montant_vote', 'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande', 'motif_incomplet', 'date_visa_cdg', 'date_vote_conseil'];
-                const minimalPatch = {};
-                for (const k of baseCols) {
-                    if (cleanPatch[k] !== undefined) minimalPatch[k] = cleanPatch[k];
+            const isAssoRole = this.currentUser?.role === 'association';
+            if (isAssoRole) {
+                const rpcPatch = {};
+                const allowedAssoCols = [
+                    'statut_workflow', 'intitule_projet', 'montant_demande',
+                    'nature_demande', 'nature_categories', 'nature_details',
+                    'description_projet', 'motivation_demande', 'commentaire_association',
+                    'metadata', 'date_depot'
+                ];
+                for (const k of Object.keys(patch)) {
+                    if (allowedAssoCols.includes(k) && patch[k] !== undefined) rpcPatch[k] = patch[k];
                 }
-                minimalPatch.updated_at = cleanPatch.updated_at;
-                const { data: fbData, error: fbErr } = await this.supabase
+                const { error: rpcErr } = await this.supabase.rpc('ccmvr_asso_update_dossier', {
+                    p_dossier_id: dossierId,
+                    p_patch: rpcPatch
+                });
+                if (rpcErr) {
+                    throw new Error(rpcErr.message || 'Échec de mise à jour du dossier association.');
+                }
+                const { data: viewRow } = await this.supabase
+                    .from('v_dossiers_association')
+                    .select('*')
+                    .eq('id', dossierId)
+                    .maybeSingle();
+                updated = viewRow || { id: dossierId, ...rpcPatch };
+            } else {
+                // Filtrer pour n'envoyer à Supabase que les colonnes réellement existantes dans PostgreSQL
+                const cleanPatch = {};
+                const allowedSupabaseCols = [
+                    'statut_workflow', 'montant_propose_pole', 'montant_vote',
+                    'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande',
+                    'motif_incomplet', 'date_avis_pole', 'date_retour_cdg', 'date_visa_cdg', 'date_commission', 'date_vote_conseil',
+                    'nature_demande', 'nature_categories', 'nature_details',
+                    'description_projet', 'motivation_demande', 'historique_etapes', 'commentaire_association',
+                    'document_complementaire_path', 'document_complementaire_nom', 'metadata'
+                ];
+                for (const k of Object.keys(patch)) {
+                    if (allowedSupabaseCols.includes(k) && patch[k] !== undefined) cleanPatch[k] = patch[k];
+                }
+                cleanPatch.updated_at = new Date().toISOString();
+
+                const { data, error } = await this.supabase
                     .from('dossiers_subventions')
-                    .update(minimalPatch)
+                    .update(cleanPatch)
                     .eq('id', dossierId)
                     .select()
                     .single();
-                if (!fbErr && fbData) {
-                    updated = fbData;
-                } else {
-                    throw new Error(fbErr?.message || error.message || 'Échec de mise à jour du dossier dans Supabase.');
+                if (!error && data) {
+                    updated = data;
+                } else if (error) {
+                    console.warn('[Supabase] update dossier tentative étendue échouée, repli sur colonnes de base:', error);
+                    const baseCols = ['statut_workflow', 'montant_propose_pole', 'montant_vote', 'notes_internes_pole', 'notes_internes_cdg', 'intitule_projet', 'montant_demande', 'motif_incomplet', 'date_visa_cdg', 'date_vote_conseil'];
+                    const minimalPatch = {};
+                    for (const k of baseCols) {
+                        if (cleanPatch[k] !== undefined) minimalPatch[k] = cleanPatch[k];
+                    }
+                    minimalPatch.updated_at = cleanPatch.updated_at;
+                    const { data: fbData, error: fbErr } = await this.supabase
+                        .from('dossiers_subventions')
+                        .update(minimalPatch)
+                        .eq('id', dossierId)
+                        .select()
+                        .single();
+                    if (!fbErr && fbData) {
+                        updated = fbData;
+                    } else {
+                        throw new Error(fbErr?.message || error.message || 'Échec de mise à jour du dossier dans Supabase.');
+                    }
                 }
             }
         }
@@ -1934,7 +2025,7 @@ window.CCMVR.Store = {
 
         const fin = window.CCMVR.FinanceEngine;
         const montant = parseFloat(dossier.montant_vote || dossier.montant_propose_pole || dossier.montant_demande) || 0;
-        const isPluriannuelle = montant >= 23000;
+        const isPluriannuelle = this.isDossierSoumisCdg(dossier) || montant >= 23000;
         const annee = Number(dossier.annee) || 2027;
         const dureeAnnees = isPluriannuelle ? 3 : 1;
         const struct = this.state.structures.find(s => s.id === dossier.structure_id);
@@ -1961,14 +2052,15 @@ window.CCMVR.Store = {
 
         let saved = null;
         if (this.supabase) {
-            try {
-                const { data, error } = await this.supabase
-                    .from('conventions')
-                    .insert(convRow)
-                    .select()
-                    .single();
-                if (!error && data) saved = data;
-            } catch (_) {}
+            const { data, error } = await this.supabase
+                .from('conventions')
+                .insert(convRow)
+                .select()
+                .single();
+            if (error) {
+                throw new Error(error.message || 'Échec de génération de la convention dans Supabase.');
+            }
+            if (data) saved = data;
         }
         if (!saved) {
             saved = { id: 'conv-' + Date.now() + '-' + Math.floor(Math.random() * 1000), ...convRow };
@@ -2482,8 +2574,8 @@ window.CCMVR.Store = {
         d.categorie_id = categorieId;
         d.categorie_nom = categorieNom;
 
-        let meta = {};
-        if (d.notes_internes_pole) {
+        let meta = (d.metadata && typeof d.metadata === 'object') ? { ...d.metadata } : {};
+        if (Object.keys(meta).length === 0 && d.notes_internes_pole) {
             try {
                 const parsed = typeof d.notes_internes_pole === 'string' ? JSON.parse(d.notes_internes_pole) : d.notes_internes_pole;
                 if (parsed && typeof parsed === 'object') meta = { ...parsed };
@@ -2499,13 +2591,22 @@ window.CCMVR.Store = {
 
         meta.categorie_id = categorieId;
         meta.categorie_nom = categorieNom;
-        const serialized = JSON.stringify(meta);
+        d.metadata = meta;
 
         if (this.supabase) {
-            const { error } = await this.supabase
+            let { error } = await this.supabase
                 .from('dossiers_subventions')
-                .update({ notes_internes_pole: serialized })
+                .update({ metadata: meta })
                 .eq('id', d.id);
+            if (error && /metadata/i.test(error.message || '')) {
+                // Repli uniquement si sql/07 non encore appliqué et si notes_internes_pole ne contient pas de texte libre
+                const existingNotes = (d.notes_internes_pole || '').trim();
+                const safeMeta = existingNotes && !existingNotes.startsWith('{') ? { ...meta, notes: existingNotes } : meta;
+                ({ error } = await this.supabase
+                    .from('dossiers_subventions')
+                    .update({ notes_internes_pole: JSON.stringify(safeMeta) })
+                    .eq('id', d.id));
+            }
             if (error) {
                 console.warn('Erreur Supabase updateDossierCategory:', error);
                 throw new Error(error.message || 'Échec de mise à jour de la catégorie.');
@@ -2653,15 +2754,22 @@ window.CCMVR.Store = {
         }
     },
 
+    async getSignedStorageUrl(storagePath, expiresIn = 3600) {
+        if (!storagePath || !this.supabase || !this.supabase.storage) return null;
+        try {
+            const { data, error } = await this.supabase.storage
+                .from('justificatifs-subventions')
+                .createSignedUrl(storagePath, expiresIn);
+            if (!error && data?.signedUrl) return data.signedUrl;
+        } catch (_) {}
+        return null;
+    },
+
     async getJustificatifSignedUrl(justif) {
         if (!justif) return null;
-        if (justif.storage_path && this.supabase && this.supabase.storage) {
-            try {
-                const { data, error } = await this.supabase.storage
-                    .from('justificatifs-subventions')
-                    .createSignedUrl(justif.storage_path, 3600);
-                if (!error && data?.signedUrl) return data.signedUrl;
-            } catch (_) {}
+        if (justif.storage_path) {
+            const signed = await this.getSignedStorageUrl(justif.storage_path, 3600);
+            if (signed) return signed;
         }
         return justif.url || null;
     },
@@ -2758,33 +2866,29 @@ window.CCMVR.Store = {
 
         let updated = null;
         if (this.supabase) {
-            try {
-                const { data, error } = await this.supabase
+            let { data, error } = await this.supabase
+                .from('conventions')
+                .update(patch)
+                .eq('id', conventionId)
+                .select()
+                .single();
+            if (error) {
+                console.warn('[Supabase] signConvention tentative étendue:', error);
+                const minimalSignPatch = { statut_signature: patch.statut_signature };
+                if (patch.date_signature_asso) minimalSignPatch.date_signature_asso = patch.date_signature_asso;
+                if (patch.date_signature_ccmvr) minimalSignPatch.date_signature_ccmvr = patch.date_signature_ccmvr;
+                const { data: fbData, error: fbErr } = await this.supabase
                     .from('conventions')
-                    .update(patch)
+                    .update(minimalSignPatch)
                     .eq('id', conventionId)
                     .select()
                     .single();
-                if (!error && data) {
-                    updated = data;
-                } else if (error) {
-                    console.warn('[Supabase] signConvention tentative étendue:', error);
-                    // Si rejeté (ex: colonne audit absente), repli sur colonnes certaines
-                    const minimalSignPatch = {
-                        statut_signature: patch.statut_signature
-                    };
-                    if (patch.date_signature_asso) minimalSignPatch.date_signature_asso = patch.date_signature_asso;
-                    if (patch.date_signature_ccmvr) minimalSignPatch.date_signature_ccmvr = patch.date_signature_ccmvr;
-                    const { data: fbData } = await this.supabase
-                        .from('conventions')
-                        .update(minimalSignPatch)
-                        .eq('id', conventionId)
-                        .select()
-                        .single();
-                    if (fbData) updated = fbData;
+                if (fbErr || !fbData) {
+                    throw new Error(fbErr?.message || error.message || 'Échec de l\'enregistrement de la signature.');
                 }
-            } catch (err) {
-                console.warn('[Supabase] signConvention exception:', err);
+                updated = fbData;
+            } else if (data) {
+                updated = data;
             }
         }
         const idx = this.state.conventions.findIndex(c => c.id === conventionId);
@@ -2815,9 +2919,10 @@ window.CCMVR.Store = {
         };
 
         if (this.supabase) {
-            try {
-                await this.supabase.from('conventions').update({ statut_signature: newStatus }).eq('id', conventionId);
-            } catch (_) {}
+            const { error: trErr } = await this.supabase.from('conventions').update({ statut_signature: newStatus }).eq('id', conventionId);
+            if (trErr) {
+                throw new Error(trErr.message || 'Échec de la transmission de la convention.');
+            }
         }
 
         const idx = this.state.conventions.findIndex(c => c.id === conventionId);
@@ -2825,7 +2930,7 @@ window.CCMVR.Store = {
         if (idx >= 0) this.state.conventions[idx] = merged;
 
         const meta = this.getConventionCustomMeta(conv);
-        this.saveConventionCustomMeta(conv.id, conv.code_hex, {
+        await this.saveConventionCustomMeta(conv.id, conv.code_hex, {
             ...meta,
             transmis_asso: true,
             date_transmission_asso: nowIso
@@ -2920,45 +3025,47 @@ window.CCMVR.Store = {
         return defaultArticles;
     },
 
-    async updateProfileRole(email, newRole, permissions = null) {
+    async updateProfileRole(email, newRole, permissions = null, poleCode = undefined) {
         const cleanEmail = (email || '').trim().toLowerCase();
         if (!cleanEmail) throw new Error('Email requis');
 
         const patch = { role: newRole };
         if (permissions) patch.permissions = permissions;
+        if (poleCode !== undefined) patch.pole_code = poleCode || null;
 
         if (this.supabase) {
-            try {
-                const { error } = await this.supabase
-                    .from('profiles')
-                    .update(patch)
-                    .eq('email', cleanEmail);
-                if (error) {
-                    // Fallback si la colonne permissions n'existe pas encore en SQL
-                    await this.supabase.from('profiles').update({ role: newRole }).eq('email', cleanEmail);
-                }
-            } catch (_) {}
+            let { data, error } = await this.supabase
+                .from('profiles')
+                .update(patch)
+                .ilike('email', cleanEmail)
+                .select();
+            if (error && /permissions/i.test(error.message || '')) {
+                const fallbackPatch = { role: newRole };
+                if (poleCode !== undefined) fallbackPatch.pole_code = poleCode || null;
+                ({ data, error } = await this.supabase.from('profiles').update(fallbackPatch).ilike('email', cleanEmail).select());
+            }
+            if (error) {
+                throw new Error(error.message || 'Échec de mise à jour du profil.');
+            }
+            if (!data || data.length === 0) {
+                throw new Error(`Aucun profil trouvé dans la base Supabase pour ${cleanEmail}.`);
+            }
         }
 
         if (this.state.profiles) {
-            const p = this.state.profiles.find(x => x.email.toLowerCase() === cleanEmail);
+            const p = this.state.profiles.find(x => (x.email || '').toLowerCase() === cleanEmail);
             if (p) {
                 p.role = newRole;
                 if (permissions) p.permissions = permissions;
+                if (poleCode !== undefined) p.pole_code = poleCode || null;
             }
         }
 
         if (this.currentUser && this.currentUser.email && this.currentUser.email.toLowerCase() === cleanEmail) {
             this.currentUser.role = newRole;
             if (permissions) this.currentUser.permissions = permissions;
+            if (poleCode !== undefined) this.currentUser.pole_code = poleCode || null;
         }
-
-        // Sauvegarde locale de persistance
-        try {
-            const customProfiles = JSON.parse(localStorage.getItem('ccmvr_custom_profiles') || '{}');
-            customProfiles[cleanEmail] = { role: newRole, permissions };
-            localStorage.setItem('ccmvr_custom_profiles', JSON.stringify(customProfiles));
-        } catch (_) {}
 
         return true;
     },

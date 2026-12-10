@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 8 décembre 2026 (v6.0.3 — Audit & Durcissement Sécurité Complet, Architecture JS/SQL simplifiée, OTP serveur HMAC/SHA-256, RLS/Triggers stricts, Stockage privé `justificatifs-subventions`, Module Enfance 2027)*
+*Dernière mise à jour : 10 décembre 2026 (v6.2.0 — Consolidation Post-Audit : Stabilité JS, Conformité Légale & RGPD Complète, Multi-Comptes Principal/Secondaire, Durcissement SQL `07_audit_hardening_v6_2_0.sql`, Suite Anti-Régression Python + V8)*
 
 ---
 
@@ -19,7 +19,8 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
    * **Concours en Nature Exclusif & Dispense Budgétaire** : sélection d'une seule catégorie en nature à la fois (Minibus 9 places, Gymnase/Salle, Matériel événementiel, Personnel Régie), dispense totale de saisie financière pour l'association et valorisation effectuée en coût complet par la Régie CCMVR.
    * **Réservation Minibus Conditionnée & Invisibilité Stricte** : l'onglet de réservation de minibus est **strictement invisible** dans le menu latéral tant que l'association ne dispose pas d'une convention de concours en nature signée des deux parties (2/2) et exécutoire.
    * **Scission du Suivi des Conventions** : séparation nette entre *Mes Conventions Actives & Signées (2/2 Exécutoires)* en tête de page et *Demandes en Cours d'Instruction & Signatures en Attente*.
-   * Validation d'inscription et signature électronique simple (SES eIDAS) par code OTP e-mail avec réinitialisation de mot de passe sécurisée.
+   * **Gestion Multi-Comptes Associatifs (`js/app-asso-parametres.js`)** : distinction Compte Principal et Comptes Secondaires à permissions granulaires sur un même SIREN, pré-autorisations et demandes d'accès validées par le Principal (impossible pour le dernier Principal actif de se désactiver sans successeur actif).
+   * Validation d'inscription et signature électronique simple (SES — Art. 1367 C. civ. & Règlement eIDAS, avec empreinte `document_hash` + `seal_hash` SHA-256) par code OTP e-mail, avec réinitialisation de mot de passe sécurisée et respect du seuil CAC de **153 000 €** (`Art. L. 612-4 C. com.`).
 
 2. **Contrôle de Gestion / Direction Générale (Supervision Admin 360°) :**
    * **1re validation obligatoire dès 23 000 € de cumul annuel** sur l'exercice civil (`VISE_CDG`), avant la 2e validation par le Pôle Métier (les compteurs annuels étant remis à zéro l'année suivante).
@@ -99,17 +100,19 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
 ├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.0.3)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.0.3)
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.2.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.2.0)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 05)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 07)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
-│   ├── 02_production_hardening.sql # Durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
+│   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
 │   ├── 03_unification_enfance_2027.sql # Unification v6.0 (tables demandesub2027_*, rôle elu, pont atomique)
 │   ├── 04_correctifs_v6_0_1.sql    # Correctifs v6.0.1 (vues associatives/réferentiels & index)
-│   └── 05_hardening_v6_0_2.sql     # Durcissement v6.0.2 (OTPs serveur, justificatifs DB, vues Elu sans token, triggers RLS, Storage privé)
+│   ├── 05_hardening_v6_0_2.sql     # Durcissement v6.0.2 (OTPs serveur, justificatifs DB, vues Elu sans token, triggers RLS, Storage privé)
+│   ├── 06_multi_comptes_et_recettes_caf.sql # v6.1 : multi-comptes associatifs, pré-autorisations & recettes CAF détaillées
+│   └── 07_audit_hardening_v6_2_0.sql        # v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrouillage conventions VALIDE, RLS Élus & Storage durcis
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -118,10 +121,14 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   └── modele_convention_cadre_ccmvr.md     # Tronc commun institutionnel verrouillé (12 articles juridiques)
 ├── modules/
 │   └── enfance/                    # Module Enfance-Jeunesse & Solidarités 2027 embarqué (ES6, Simulateur 2027, Commission SVG)
+├── tests/
+│   └── smoke_and_unit_tests.html            # Suite anti-régression V8 (22 tests JS + modules ES6 Enfance + anti-XSS)
 ├── scripts/
-│   ├── Archivage_Subventions_Serveur.ps1    # Script PowerShell d'archivage local des conventions
-│   ├── verify_unification.py                # Audit statique CI (assets, sw.js, splits JS, SQL $$, sécurité Git)
+│   ├── Archivage_Subventions_Serveur.ps1    # Script PowerShell d'archivage local des conventions (vérification HTTP + SHA-256)
+│   ├── verify_unification.py                # Audit statique CI + option --browser (V8 Edge/Chrome headless)
+│   ├── run_browser_checks.py                # Lanceur Python local exécutant tests/smoke_and_unit_tests.html dans V8 headless
 │   ├── .env.example                         # Modèle configuration locale pour l'import unifié
+│   ├── import_2026_legacy.py                # Helpers d'extraction 2026 indépendants (sans écriture dans ANNEXES/)
 │   └── import_unifie_enfance_2027.py        # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
 ├── desktop/                        # Logiciel Desktop Windows & moteur de synchro anti-conflits
 │   ├── sync_engine.py              # Moteur Python (verrou .lock, manifeste SHA-256, ANNEE_POLE/POLE_ANNEE)
@@ -152,10 +159,11 @@ Portail-association/ (Racine du dépôt & de l'application web)
     ├── app-asso.js                 # Extranet association : identité juridique, multi-signataires & validation visuelle
     ├── app-asso-demande.js         # Extranet association : formulaire de demande, budgets (<23k/PCG/nature) & brouillons
     ├── app-asso-suivi.js           # Suivi association : minibus, état des lieux, conventions actives & compléments
+    ├── app-asso-parametres.js      # Paramètres compte asso, mot de passe, délégation multi-comptes Principal/Secondaire & retour CdG
     ├── app-enfance-bridge.js       # Pont postMessage & iframe vers modules/enfance/
     ├── app-elu.js                  # Vue Élus & Commission multi-pôles en lecture seule
     ├── modals-dossier.js           # Modales d'instruction 360°, passerelle Enfance 2027, transitions workflow & lecture seule Élu
-    ├── modals-convention.js        # Modales de conventions, avenants, scan Présidente & signature OTP eIDAS
+    ├── modals-convention.js        # Modales de conventions, avenants (max 3), scan Présidente & signature OTP SES (Art. 1367 C. civ.)
     ├── modals-annuaire.js          # Modales API Entreprise, visionneuse PDF (URLs signées), checklist, édition CdG & CER
     └── app.js                      # Orchestrateur modulaire unifiant window.CCMVR.App
 ```
@@ -183,25 +191,28 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ---
 
-## 🚀 Mise en Production v6.0.3 (Checklist Complète)
+## 🚀 Mise en Production v6.2.0 (Checklist Complète)
 
 1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** exécuter successivement dans le SQL Editor Supabase (scripts dans `sql/`, idempotents) :
-   - `sql/01_services_techniques.sql` (si non déjà appliqué)
-   - `sql/02_production_hardening.sql` (si non déjà appliqué)
-   - `sql/03_unification_enfance_2027.sql` (si non déjà appliqué)
-   - `sql/04_correctifs_v6_0_1.sql` (si non déjà appliqué)
-   - `sql/05_hardening_v6_0_2.sql` (**obligatoire v6.0.2+** : table `ccmvr_otps`, `justificatifs_dossiers`, triggers RBAC/anti-falsification, vues `v_demandesub2027_*_elu`, règles Storage privées)
+   - `sql/01_services_techniques.sql` à `sql/05_hardening_v6_0_2.sql` (si non déjà appliqués)
+   - `sql/06_multi_comptes_et_recettes_caf.sql` (multi-comptes associatifs & recettes CAF)
+   - `sql/07_audit_hardening_v6_2_0.sql` (**obligatoire v6.2.0** : colonne `metadata JSONB`, vues `v_dossiers_elu`/`v_structures_elu`, RPC `ccmvr_asso_update_dossier`, verrouillage des conventions `VALIDE` et durcissement Storage)
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :**
    ```powershell
    supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_ORIGINS=https://ccmvr.github.io,http://127.0.0.1
    supabase functions deploy proxy-api-entreprise send-email manage-tech-agent
    ```
-3. **Import 2026 & Pré-création des comptes :** copier `scripts/.env.example` en `scripts/.env`, renseigner `SUPABASE_SERVICE_ROLE_KEY` et `PORTAL_BASE_URL`, puis lancer :
+3. **Suite Anti-Régression Locale (avant tout push / patch) :**
+   ```powershell
+   python scripts/verify_unification.py --browser
+   ```
+   *(Exécute l'audit statique complet + les 22 tests unitaires/smoke JS & ES6 dans V8 headless Edge/Chrome).*
+4. **Import 2026 & Pré-création des comptes :** copier `scripts/.env.example` en `scripts/.env`, renseigner `SUPABASE_SERVICE_ROLE_KEY` et `PORTAL_BASE_URL`, puis lancer :
    ```powershell
    python scripts/import_unifie_enfance_2027.py --apply --provision-accounts
    ```
    *(Génère `scripts/publipostage_portail_2027.csv` localement, ignoré par Git).*
-4. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-0-2` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
+5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-2-0` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
 
 ---
 

@@ -34,25 +34,20 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
 
         let saved = null;
         if (this.supabase) {
-            try {
-                // Suppression de montant_total_valorise car GENERATED ALWAYS AS dans PostgreSQL
-                const supabasePayload = { ...row };
-                delete supabasePayload.montant_total_valorise;
-                if (!supabasePayload.dossier_id) delete supabasePayload.dossier_id;
+            // Suppression de montant_total_valorise car GENERATED ALWAYS AS dans PostgreSQL
+            const supabasePayload = { ...row };
+            delete supabasePayload.montant_total_valorise;
+            if (!supabasePayload.dossier_id) delete supabasePayload.dossier_id;
 
-                const { data, error } = await this.supabase
-                    .from('prestations_nature_consommees')
-                    .insert(supabasePayload)
-                    .select()
-                    .single();
-                if (!error && data) {
-                    saved = data;
-                } else if (error) {
-                    console.warn('[Supabase] addPrestationNature erreur:', error);
-                }
-            } catch (err) {
-                console.warn('[Supabase] addPrestationNature exception:', err);
+            const { data, error } = await this.supabase
+                .from('prestations_nature_consommees')
+                .insert(supabasePayload)
+                .select()
+                .single();
+            if (error) {
+                throw new Error(error.message || 'Échec d\'enregistrement de la prestation en nature.');
             }
+            saved = data;
         }
 
         const finalItem = { ...row, ...(saved || {}) };
@@ -66,17 +61,18 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
     async updatePrestationNature(id, patch) {
         let updated = null;
         if (this.supabase) {
-            try {
-                const supabasePatch = { ...patch };
-                delete supabasePatch.montant_total_valorise;
-                const { data, error } = await this.supabase
-                    .from('prestations_nature_consommees')
-                    .update(supabasePatch)
-                    .eq('id', id)
-                    .select()
-                    .single();
-                if (!error && data) updated = data;
-            } catch (_) {}
+            const supabasePatch = { ...patch };
+            delete supabasePatch.montant_total_valorise;
+            const { data, error } = await this.supabase
+                .from('prestations_nature_consommees')
+                .update(supabasePatch)
+                .eq('id', id)
+                .select()
+                .single();
+            if (error) {
+                throw new Error(error.message || 'Échec de mise à jour de la prestation en nature.');
+            }
+            updated = data;
         }
         const idx = this.state.prestations_nature_consommees.findIndex(p => p.id === id);
         if (idx >= 0) {
@@ -173,10 +169,20 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
 
         const existingVal = Number(d.montant_valorise_nature) || 0;
         const newVal = existingVal + totalVal;
+        const nextDetails = d.nature_details
+            ? `${d.nature_details}\n[Valorisation ${new Date().toLocaleDateString('fr-FR')}] : ${qte} ${t.unite_mesure} de ${t.libelle} = ${totalVal.toFixed(2)} €`
+            : `[Valorisation] : ${qte} ${t.unite_mesure} de ${t.libelle} = ${totalVal.toFixed(2)} €`;
+        const nextMeta = {
+            ...(d.metadata && typeof d.metadata === 'object' ? d.metadata : {}),
+            montant_valorise_nature: newVal,
+            statut_nature: 'VALORISE',
+            nature_details: nextDetails
+        };
         await this.updateDossierInstruction(dossierId, {
             montant_valorise_nature: newVal,
             statut_nature: 'VALORISE',
-            nature_details: d.nature_details ? `${d.nature_details}\n[Valorisation ${new Date().toLocaleDateString('fr-FR')}] : ${qte} ${t.unite_mesure} de ${t.libelle} = ${totalVal.toFixed(2)} €` : `[Valorisation] : ${qte} ${t.unite_mesure} de ${t.libelle} = ${totalVal.toFixed(2)} €`
+            nature_details: nextDetails,
+            metadata: nextMeta
         });
 
         return { prestation: pres, nouveau_total_valorise: newVal };
@@ -206,18 +212,17 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
     async upsertTarifMillesime(typePrestationId, annee, tarifUnitaire) {
         let saved = null;
         if (this.supabase && typePrestationId && /^[0-9a-f]{8}-/i.test(String(typePrestationId))) {
-            try {
-                const { data, error } = await this.supabase
-                    .from('tarifs_millesimes')
-                    .upsert({
-                        type_prestation_id: typePrestationId,
-                        annee_millesime: Number(annee),
-                        tarif_unitaire_ht: Number(tarifUnitaire)
-                    }, { onConflict: 'type_prestation_id,annee_millesime' })
-                    .select()
-                    .single();
-                if (!error && data) saved = data;
-            } catch (_) {}
+            const { data, error } = await this.supabase
+                .from('tarifs_millesimes')
+                .upsert({
+                    type_prestation_id: typePrestationId,
+                    annee_millesime: Number(annee),
+                    tarif_unitaire_ht: Number(tarifUnitaire)
+                }, { onConflict: 'type_prestation_id,annee_millesime' })
+                .select()
+                .single();
+            if (error) throw new Error(error.message || 'Échec de sauvegarde du tarif millésimé.');
+            saved = data;
         }
         const localRow = saved || {
             id: 'tarif-' + typePrestationId + '-' + annee,
@@ -378,14 +383,18 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
         return val;
     },
 
-    computeDurationHours(heureArrivee, heureDepart) {
+    computeDurationHours(heureArrivee, heureDepart, allowOvernight = false) {
         if (!heureArrivee || !heureDepart) return 0;
         const [h1, m1] = String(heureArrivee).split(':').map(Number);
         const [h2, m2] = String(heureDepart).split(':').map(Number);
         if (isNaN(h1) || isNaN(m1) || isNaN(h2) || isNaN(m2)) return 0;
         const startMin = h1 * 60 + m1;
         let endMin = h2 * 60 + m2;
-        if (endMin < startMin) endMin += 24 * 60;
+        if (endMin === startMin) return 0;
+        if (endMin < startMin) {
+            if (!allowOvernight) return -1;
+            endMin += 24 * 60;
+        }
         return Math.round(((endMin - startMin) / 60) * 100) / 100;
     },
 
@@ -561,10 +570,11 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
 
     async deleteEquipementSite(equipementId) {
         if (this.supabase && navigator.onLine !== false) {
-            try {
-                const { error } = await this.supabase.from('equipements_sites').delete().eq('id', equipementId);
-                if (!error) this.state.tech_tables_ready = true;
-            } catch (_) {}
+            const { error } = await this.supabase.from('equipements_sites').delete().eq('id', equipementId);
+            if (error) {
+                throw new Error(error.message || 'Échec de suppression de l\'équipement.');
+            }
+            this.state.tech_tables_ready = true;
         }
         this.state.equipements_sites = (this.state.equipements_sites || []).filter(e => e.id !== equipementId);
         localStorage.setItem('ccmvr_equipements_sites', JSON.stringify(this.state.equipements_sites));

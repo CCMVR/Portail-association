@@ -130,8 +130,9 @@ window.CCMVR.DocGenerator = {
             </div>
         `).join('');
 
+        const cumulAnnuelCpo = store.getCumulAnnuelStructure ? store.getCumulAnnuelStructure(structure?.id, annee) : montantRetenu;
         const typeBannerTitle = normType === 'COM_OBJECTIFS'
-            ? (montantRetenu >= 23000 ? "Convention Pluriannuelle d'Objectifs et de Moyens (CPO)" : "Convention d'Objectifs et de Moyens (COM)")
+            ? (Math.max(Number(montantRetenu) || 0, Number(cumulAnnuelCpo) || 0) >= 23000 ? "Convention Pluriannuelle d'Objectifs et de Moyens (CPO)" : "Convention d'Objectifs et de Moyens (COM)")
             : typeInfo.label;
 
         const horsCadreVisaBanner = isHorsCadre
@@ -150,8 +151,8 @@ window.CCMVR.DocGenerator = {
         const scanInfo = convention && (convention.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${convention.id}`));
         const scanData = convention && (convention.scan_signe_data || localStorage.getItem(`ccmvr_scan_data_${convention.id}`));
         const isScanImage = scanData && (scanData.startsWith('data:image/') || (scanInfo && (scanInfo.toLowerCase().endsWith('.png') || scanInfo.toLowerCase().endsWith('.jpg') || scanInfo.toLowerCase().endsWith('.jpeg'))));
-        const sealAssoHash = `eIDAS-CCMVR-${annee}-${codeHex}-ASSO-${(structure?.siret || '43').slice(-4)}`;
-        const sealCcmvrHash = `eIDAS-CCMVR-${annee}-${codeHex}-PRES-${delibRefCode(cfg.DELIBERATION_CADRE)}`;
+        const sealAssoHash = `SES-CCMVR-${annee}-${codeHex}-ASSO-${(structure?.siret || '43').slice(-4)}`;
+        const sealCcmvrHash = `SES-CCMVR-${annee}-${codeHex}-PRES-${delibRefCode(cfg.DELIBERATION_CADRE)}`;
 
         function delibRefCode(str) {
             return (str || '2026').replace(/[^A-Z0-9]/gi, '').slice(0, 12).toUpperCase();
@@ -161,11 +162,12 @@ window.CCMVR.DocGenerator = {
 
         const sigAssoStatus = isAssoSigned
             ? `<div style="margin-top:8px; padding:10px; background:#ecfdf5; border:1px solid #10b981; border-radius:6px; font-size:8.5pt; color:#065f46; break-inside:avoid; page-break-inside:avoid;">
-                 <strong>✓ SIGNÉ ÉLECTRONIQUEMENT PAR L'ASSOCIATION (SES)</strong><br/>
-                 Signataire : ${esc(convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`)} (${esc(structure?.representant_fonction || 'Président(e)')})<br/>
-                 Date & Horodatage : ${fin.formatDate(convention.date_signature_asso || new Date())}<br/>
+                 <strong>✓ SIGNÉ ÉLECTRONIQUEMENT PAR L'ASSOCIATION (SES — Art. 1367 C. civ.)</strong><br/>
+                 Signataire : ${esc(convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`)} (${esc(convention.audit_signature_asso?.signataire_fonction || structure?.representant_fonction || 'Président(e)')})<br/>
+                 Date & Horodatage serveur : ${fin.formatDate(convention.date_signature_asso || convention.created_at || `${annee}-01-01`)}<br/>
                  ${convention.audit_signature_asso?.email ? `Courriel de validation : ${esc(convention.audit_signature_asso.email)}<br/>` : ''}
-                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte certifiée : ${esc(convention.audit_signature_asso?.hash || sealAssoHash)}</span>
+                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte scellée (SES) : ${esc(convention.audit_signature_asso?.seal_hash || convention.audit_signature_asso?.hash || sealAssoHash)}</span>
+                 ${convention.audit_signature_asso?.document_hash ? `<br/><span style="font-family:monospace; font-size:7pt; color:#065f46;">Empreinte acte : ${esc(convention.audit_signature_asso.document_hash)}</span>` : ''}
                </div>`
             : `<div style="margin-top:10px; min-height:85px; border:1px dashed #94a3b8; border-radius:6px; padding:8px; font-size:8pt; color:#475569; break-inside:avoid; page-break-inside:avoid;">
                  Signature manuscrite et cachet de l'Association :<br/>
@@ -195,19 +197,19 @@ window.CCMVR.DocGenerator = {
                          <iframe src="${scanData}#toolbar=0" style="width:100%; height:320px; border:none;"></iframe>
                      </div>
                  ` : `
-                     <div style="margin-top:4px; font-size:7.5pt; color:#2563eb; font-family:monospace;">Acte scanné archivé : ${scanInfo}</div>
+                     <div style="margin-top:4px; font-size:7.5pt; color:#2563eb; font-family:monospace;">Acte scanné archivé : ${esc(scanInfo)}</div>
                  `}
                  <div style="margin-top:4px; font-size:7.5pt; color:#3b82f6; border-top:1px solid #bfdbfe; padding-top:3px;">
-                     Délibération-cadre : ${cfg.DELIBERATION_CADRE} • Le ${fin.formatDate(convention.date_signature_ccmvr || new Date())}
+                     Délibération-cadre : ${esc(cfg.DELIBERATION_CADRE)} • Le ${fin.formatDate(convention.date_signature_ccmvr || convention.created_at || `${annee}-01-01`)}
                  </div>
                </div>`
             : isPresSigned
             ? `<div style="margin-top:8px; padding:10px; background:#eff6ff; border:1px solid #3b82f6; border-radius:6px; font-size:8.5pt; color:#1e40af; break-inside:avoid; page-break-inside:avoid;">
-                 <strong>✓ SIGNÉ NUMÉRIQUEMENT PAR LA COLLECTIVITÉ</strong><br/>
-                 Signataire : ${cfg.COLLECTIVITE_PRESIDENTE}, Présidente de la CCMVR<br/>
-                 Habilitation : Délibération ${cfg.DELIBERATION_CADRE}<br/>
-                 Date & Horodatage : ${fin.formatDate(convention.date_signature_ccmvr || new Date())}<br/>
-                 <span style="font-family:monospace; font-size:7.5pt; color:#1d4ed8;">Empreinte : ${sealCcmvrHash}</span>
+                 <strong>✓ VALIDÉ NUMÉRIQUEMENT PAR LA COLLECTIVITÉ</strong><br/>
+                 Signataire : ${esc(cfg.COLLECTIVITE_PRESIDENTE)}, Présidente de la CCMVR<br/>
+                 Habilitation : Délibération ${esc(cfg.DELIBERATION_CADRE)}<br/>
+                 Date & Horodatage : ${fin.formatDate(convention.date_signature_ccmvr || convention.created_at || `${annee}-01-01`)}<br/>
+                 <span style="font-family:monospace; font-size:7.5pt; color:#1d4ed8;">Empreinte (SES) : ${esc(sealCcmvrHash)}</span>
                </div>`
             : `<div style="margin-top:10px; height:85px; border:1px dashed #94a3b8; border-radius:6px; padding:8px; font-size:8pt; color:#475569; break-inside:avoid; page-break-inside:avoid;">
                  Signature manuscrite de la Présidente de la CCMVR et cachet :
@@ -279,7 +281,7 @@ window.CCMVR.DocGenerator = {
                         ${isHorsCadre ? 'Titre I — Dispositions Contractuelles Spécifiques (Convention Ponctuelle Hors Socle Commun)' : 'Titre I — Socle Commun Intercommunal (Dispositions Générales)'}
                     </span>
                     <span style="font-size: 8pt; color: #64748b; font-weight: 600;">
-                        ${isHorsCadre ? 'Rédaction spécifique Pôle + Visa CdG' : 'Socle Commun CCMVR (12 articles)'}
+                        ${isHorsCadre ? 'Rédaction spécifique Pôle + Visa CdG' : `Socle Commun CCMVR (${articles.length} articles)`}
                     </span>
                 </div>
                 ${articlesHtml}
@@ -335,7 +337,9 @@ window.CCMVR.DocGenerator = {
                 </p>
                 ${cerHtml}
                 <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #e2e8f0; font-size: 8.5pt; font-weight: 600; color: #059669;">
-                    ✓ Contrat d'Engagement Républicain souscrit par ${structure?.signataire_cer_nom || structure?.representant_nom || 'le représentant habilité'} le ${fin.formatDate(structure?.date_signature_cer || new Date())}.
+                    ${structure?.date_signature_cer
+                        ? `✓ Contrat d'Engagement Républicain souscrit par ${esc(structure?.signataire_cer_nom || structure?.representant_nom || 'le représentant habilité')} le ${fin.formatDate(structure.date_signature_cer)}.`
+                        : `⚠️ Contrat d'Engagement Républicain à souscrire expressément lors du dépôt par ${esc(structure?.signataire_cer_nom || structure?.representant_nom || 'le représentant habilité')} (Non horodaté).`}
                 </div>
             </div>
 
@@ -346,11 +350,11 @@ window.CCMVR.DocGenerator = {
                 </div>
                 <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px;">
                     <tr style="background: #f8fafc;">
-                        <td style="border: 1px solid #cbd5e1; padding: 8px 12px; font-size: 9.5pt;"><strong>Subvention financière directe attribuée (Exercice ${annee})</strong></td>
+                        <td style="border: 1px solid #cbd5e1; padding: 8px 12px; font-size: 9.5pt;"><strong>Subvention financière directe attribuée (Exercice ${annee} — Imputation M57 compte 65748)</strong>${dossier?.date_vote_conseil ? `<br/><span style="font-size:8pt; color:#475569;">Vote du Conseil Communautaire du ${fin.formatDate(dossier.date_vote_conseil)}</span>` : ''}</td>
                         <td style="border: 1px solid #cbd5e1; padding: 8px 12px; font-size: 11pt; font-weight: 800; text-align: right; color: #0f172a;">${fin.formatCurrency(montantRetenu)}</td>
                     </tr>
                     <tr>
-                        <td style="border: 1px solid #cbd5e1; padding: 8px 12px; font-size: 9.5pt;"><strong>Valorisation cumulée des concours en nature (Art. L. 2313-1 CGCT)</strong></td>
+                        <td style="border: 1px solid #cbd5e1; padding: 8px 12px; font-size: 9.5pt;"><strong>Valorisation cumulée des concours en nature (Art. L. 2313-1 &amp; L. 5211-36 CGCT)</strong></td>
                         <td style="border: 1px solid #cbd5e1; padding: 8px 12px; font-size: 10.5pt; font-weight: 700; text-align: right; color: #059669;">${fin.formatCurrency(totalNature)}</td>
                     </tr>
                     <tr style="background: #eff6ff;">
@@ -392,7 +396,7 @@ window.CCMVR.DocGenerator = {
                     </div>
                 </div>
                 <p style="font-size: 9.5pt; margin-bottom: 14px;">
-                    Fait à Monistrol-sur-Loire, le ${fin.formatDate(new Date())}
+                    Fait à Monistrol-sur-Loire, le ${fin.formatDate(convention?.date_signature_asso || convention?.date_signature_ccmvr || convention?.created_at || dateDebut)}
                 </p>
                 <table style="width: 100%; border-collapse: collapse;">
                     <tr>
@@ -464,7 +468,7 @@ window.CCMVR.DocGenerator = {
                     Attestation Annuelle Valorisée de Concours en Nature
                 </h1>
                 <div style="font-size: 9.5pt; color: #475569;">
-                    Article L. 2313-1 du Code Général des Collectivités Territoriales — Exercice civil ${annee}
+                    Articles L. 2313-1 et L. 5211-36 du Code Général des Collectivités Territoriales — Exercice civil ${annee}
                 </div>
             </div>
 
@@ -727,7 +731,7 @@ window.CCMVR.DocGenerator = {
             ? (isViseCdg
                 ? `<div style="background:#f0fdf4; border:1px solid #16a34a; color:#166534; padding:10px 14px; border-radius:6px; font-size:8.5pt; margin-bottom:16px;">
                      <strong>✓ AVENANT SOUMIS AU CONTRÔLE DE GESTION (SEUIL 23 000 €) — VISÉ LE ${fin.formatDate(convention.date_visa_cdg || new Date())}</strong><br/>
-                     Conformité juridique et financière validée par le Contrôle de Gestion de la CCMVR (${convention.vise_par || 'Visa accordé'}).
+                     Conformité juridique et financière validée par le Contrôle de Gestion de la CCMVR (${esc(convention.vise_par || 'Visa accordé')}).
                    </div>`
                 : `<div style="background:#fff1f2; border:1px solid #e11d48; color:#9f1239; padding:10px 14px; border-radius:6px; font-size:8.5pt; margin-bottom:16px;">
                      <strong>⚠️ AVENANT SOUMIS AU CONTRÔLE DE GESTION (SEUIL 23 000 €) — EN ATTENTE DU VISA CDG</strong><br/>
@@ -752,11 +756,12 @@ window.CCMVR.DocGenerator = {
 
         const sigAssoStatus = isAssoSigned
             ? `<div style="margin-top:8px; padding:10px; background:#ecfdf5; border:1px solid #10b981; border-radius:6px; font-size:8.5pt; color:#065f46; break-inside:avoid; page-break-inside:avoid;">
-                 <strong>✓ SIGNÉ ÉLECTRONIQUEMENT PAR L'ASSOCIATION (SES)</strong><br/>
-                 Signataire : ${esc(convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`)} (${esc(structure?.representant_fonction || 'Président(e)')})<br/>
-                 Date & Horodatage : ${fin.formatDate(convention.date_signature_asso || new Date())}<br/>
+                 <strong>✓ SIGNÉ ÉLECTRONIQUEMENT PAR L'ASSOCIATION (SES — Art. 1367 C. civ.)</strong><br/>
+                 Signataire : ${esc(convention.audit_signature_asso?.signataire_nom || `${structure?.representant_prenom || ''} ${structure?.representant_nom || ''}`)} (${esc(convention.audit_signature_asso?.signataire_fonction || structure?.representant_fonction || 'Président(e)')})<br/>
+                 Date & Horodatage serveur : ${fin.formatDate(convention.date_signature_asso || convention.created_at || `${annee}-01-01`)}<br/>
                  ${convention.audit_signature_asso?.email ? `Courriel de validation : ${esc(convention.audit_signature_asso.email)}<br/>` : ''}
-                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte certifiée : ${esc(convention.audit_signature_asso?.hash || `eIDAS-CCMVR-${annee}-${codeHex}-ASSO`)}</span>
+                 <span style="font-family:monospace; font-size:7.5pt; color:#047857;">Empreinte scellée (SES) : ${esc(convention.audit_signature_asso?.seal_hash || convention.audit_signature_asso?.hash || `SES-CCMVR-${annee}-${codeHex}-ASSO`)}</span>
+                 ${convention.audit_signature_asso?.document_hash ? `<br/><span style="font-family:monospace; font-size:7pt; color:#065f46;">Empreinte acte : ${esc(convention.audit_signature_asso.document_hash)}</span>` : ''}
                </div>`
             : `<div style="margin-top:10px; min-height:85px; border:1px dashed #94a3b8; border-radius:6px; padding:8px; font-size:8pt; color:#475569; break-inside:avoid; page-break-inside:avoid;">
                  Signature manuscrite et cachet de l'Association :<br/>
@@ -784,19 +789,19 @@ window.CCMVR.DocGenerator = {
                          <iframe src="${scanData}#toolbar=0" style="width:100%; height:320px; border:none;"></iframe>
                      </div>
                  ` : `
-                     <div style="margin-top:4px; font-size:7.5pt; color:#2563eb; font-family:monospace;">Acte scanné archivé : ${scanInfo}</div>
+                     <div style="margin-top:4px; font-size:7.5pt; color:#2563eb; font-family:monospace;">Acte scanné archivé : ${esc(scanInfo)}</div>
                  `}
                  <div style="margin-top:4px; font-size:7.5pt; color:#3b82f6; border-top:1px solid #bfdbfe; padding-top:3px;">
-                     Délibération-cadre : ${cfg.DELIBERATION_CADRE} • Le ${fin.formatDate(convention.date_signature_ccmvr || new Date())}
+                     Délibération-cadre : ${esc(cfg.DELIBERATION_CADRE)} • Le ${fin.formatDate(convention.date_signature_ccmvr || convention.created_at || `${annee}-01-01`)}
                  </div>
                </div>`
             : isPresSigned
             ? `<div style="margin-top:8px; padding:10px; background:#eff6ff; border:1px solid #3b82f6; border-radius:6px; font-size:8.5pt; color:#1e40af; break-inside:avoid; page-break-inside:avoid;">
-                 <strong>✓ SIGNÉ NUMÉRIQUEMENT PAR LA COLLECTIVITÉ</strong><br/>
-                 Signataire : ${cfg.COLLECTIVITE_PRESIDENTE}, Présidente de la CCMVR<br/>
-                 Habilitation : Délibération ${cfg.DELIBERATION_CADRE}<br/>
-                 Date & Horodatage : ${fin.formatDate(convention.date_signature_ccmvr || new Date())}<br/>
-                 <span style="font-family:monospace; font-size:7.5pt; color:#1d4ed8;">Empreinte : eIDAS-CCMVR-${annee}-${codeHex}-PRES</span>
+                 <strong>✓ VALIDÉ NUMÉRIQUEMENT PAR LA COLLECTIVITÉ</strong><br/>
+                 Signataire : ${esc(cfg.COLLECTIVITE_PRESIDENTE)}, Présidente de la CCMVR<br/>
+                 Habilitation : Délibération ${esc(cfg.DELIBERATION_CADRE)}<br/>
+                 Date & Horodatage : ${fin.formatDate(convention.date_signature_ccmvr || convention.created_at || `${annee}-01-01`)}<br/>
+                 <span style="font-family:monospace; font-size:7.5pt; color:#1d4ed8;">Empreinte (SES) : SES-CCMVR-${annee}-${codeHex}-PRES</span>
                </div>`
             : `<div style="margin-top:10px; height:85px; border:1px dashed #94a3b8; border-radius:6px; padding:8px; font-size:8pt; color:#475569; break-inside:avoid; page-break-inside:avoid;">
                  Signature manuscrite de la Présidente de la CCMVR et cachet :
@@ -923,7 +928,7 @@ window.CCMVR.DocGenerator = {
                     </div>
                 </div>
                 <p style="font-size: 9.5pt; margin-bottom: 14px;">
-                    Fait à Monistrol-sur-Loire, en deux exemplaires originaux, le ${fin.formatDate(new Date())}
+                    Fait à Monistrol-sur-Loire, en deux exemplaires originaux, le ${fin.formatDate(convention?.date_signature_asso || convention?.date_signature_ccmvr || convention?.created_at || `${annee}-01-01`)}
                 </p>
                 <table style="width: 100%; border-collapse: collapse;">
                     <tr>

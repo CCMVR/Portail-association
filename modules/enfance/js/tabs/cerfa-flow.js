@@ -81,11 +81,11 @@ export function renderCerfaFlow(container) {
                 <button type="button" class="btn btn-primary btn-sm" id="c-btn-up-cerfa">Envoyer CERFA</button>
               </div>
             </div>
-            <div class="form-group">
+            <div class="form-group" id="c-rib-upload-group">
               <label>RIB de l'association *</label>
               <div class="flex-gap">
-                <input type="file" id="c-file-rib" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
-                <button type="button" class="btn btn-primary btn-sm" id="c-btn-up-rib">Envoyer RIB</button>
+                <input type="file" id="c-file-rib" accept=".pdf,.jpg,.jpeg,.png" ${decl.rib_par_mail ? 'disabled' : ''} class="form-control form-control-neutral">
+                <button type="button" class="btn btn-primary btn-sm" id="c-btn-up-rib" ${decl.rib_par_mail ? 'disabled' : ''}>Envoyer RIB</button>
               </div>
             </div>
             <div class="form-group">
@@ -185,7 +185,11 @@ export function renderCerfaFlow(container) {
       dos.declaration = dos.declaration || {};
       dos.declaration.rib_par_mail = e.target.checked;
       scheduleAutoSave();
-      renderCerfaFlow(container);
+      const ribFile = document.getElementById('c-file-rib');
+      const ribBtn = document.getElementById('c-btn-up-rib');
+      if (ribFile) ribFile.disabled = e.target.checked;
+      if (ribBtn) ribBtn.disabled = e.target.checked;
+      updateCerfaValidationUi();
     });
 
     const uploadFn = async (inpId, dtype, uploadOptions = {}) => {

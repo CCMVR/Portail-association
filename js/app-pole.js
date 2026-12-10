@@ -10,43 +10,36 @@ window.CCMVR.Modules.Pole = {
 
     presentationIndex: 0,
     commissionIndex: 0,
+    selectedAdminAnnexePole: 'SPORT',
 
-    async quickValidatePoleAvis(dossierId, montantPropose) {
-        this.showLoader(true);
-        try {
-            const patch = {
-                statut_workflow: 'AVIS_POLE_FAVORABLE',
-                montant_propose_pole: montantPropose,
-                date_avis_pole: new Date().toISOString()
-            };
-            await window.CCMVR.Store.updateDossierInstruction(dossierId, patch);
-            const isHigh = parseFloat(montantPropose) >= 23000;
-            this.toast(isHigh
-                ? `✓ Avis Pôle validé (${window.CCMVR.FinanceEngine.formatCurrency(montantPropose)}). Dossier transmis au Contrôleur de Gestion pour Visa obligatoire (≥ 23 000 €).`
-                : `✓ Avis Pôle validé (${window.CCMVR.FinanceEngine.formatCurrency(montantPropose)}). Circuit allégé prêt pour la Commission.`,
-                'success');
-            this.renderHeader();
-            this.renderNavigation();
-            this.renderMainView();
-        } catch (err) {
-            this.toast('Erreur validation pôle : ' + err.message, 'error');
-        } finally {
-            this.showLoader(false);
+    _getTargetAnnexePoleCode() {
+        const store = window.CCMVR.Store;
+        if (store.currentUser?.role === 'admin' || store.currentUser?.pole_code === 'CDG') {
+            return this.selectedAdminAnnexePole || 'SPORT';
         }
+        return store.currentUser?.pole_code || 'SPORT';
+    },
+
+    switchAdminAnnexePole(poleCode) {
+        this.selectedAdminAnnexePole = poleCode || 'SPORT';
+        this.renderMainView();
     },
 
     renderPoleInstruction(container) {
         const store = window.CCMVR.Store;
         const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
+        const isAdmin = store.currentUser?.role === 'admin';
         const poleCode = store.currentUser.pole_code || 'SPORT';
         const poleObj = store.state.poles.find(p => p.code === poleCode) || { code: poleCode, libelle: `Pôle ${poleCode}` };
         const annee = store.activeMillesime;
         const dossiers = store.getEnrichedDossiers(poleCode, annee);
         const formulaObj = store.getPoleFormula(poleCode);
         const criteresPole = store.state.criteres_metiers.filter(c => c.pole_id === poleObj.id);
+        const categoriesPole = typeof store.getPoleCategories === 'function' ? store.getPoleCategories(poleCode) : [];
 
         const rowsHtml = dossiers.map(d => {
-            // Calcul de l'aide indicative selon la formule du pôle
+            // Calcul de l'aide indicative selon la grille/formule du pôle (evaluatePoleDossier)
             const varsDict = {};
             criteresPole.forEach(c => {
                 const v = d.valeurs.find(x => x.critere_id === c.id);
@@ -56,14 +49,28 @@ window.CCMVR.Modules.Pole = {
                     varsDict[c.code_variable] = c.type_donnee === 'boolean' ? false : 0;
                 }
             });
-            const montantFormule = fin.evaluatePoleFormula(formulaObj.expression, varsDict);
+            if (Array.isArray(d.valeurs)) {
+                d.valeurs.forEach(v => {
+                    const code = v.critere_code || v.code_variable;
+                    if (code && varsDict[code] === undefined) {
+                        varsDict[code] = v.valeur_booleenne !== undefined ? Boolean(v.valeur_booleenne) : (v.valeur_numerique !== undefined ? parseFloat(v.valeur_numerique) || 0 : v.valeur_texte);
+                    }
+                });
+            }
+            const catGrid = categoriesPole.find(c => c.id === d.categorie_id) || null;
+            const scoringEval = typeof fin.evaluatePoleDossier === 'function'
+                ? fin.evaluatePoleDossier(poleCode, varsDict, catGrid)
+                : null;
+            const montantFormule = (scoringEval && Number.isFinite(scoringEval.montant))
+                ? scoringEval.montant
+                : fin.evaluatePoleFormula(formulaObj.expression, varsDict);
             const isHigh = store.isDossierSoumisCdg(d);
             const isRetourCdg = d.statut_workflow === 'RETOUR_CDG_POLE';
             const needsPoleAction = (
                 (!isHigh && ['DEPOSE', 'EN_INSTRUCTION', 'RETOUR_INCOMPLET_SOUMIS'].includes(d.statut_workflow)) ||
                 (isHigh && d.statut_workflow === 'VISE_CDG') ||
                 isRetourCdg ||
-                d.statut_workflow === 'VALIDE_COMMISSION'
+                (isAdmin && d.statut_workflow === 'VALIDE_COMMISSION')
             );
 
             let rowClass = 'hover:bg-slate-50 transition border-b border-slate-100';
@@ -91,7 +98,7 @@ window.CCMVR.Modules.Pole = {
                     <td class="py-3.5 px-4 text-right font-mono-code text-xs font-bold text-slate-900">${fin.formatCurrency(d.montant_demande)}</td>
                     <td class="py-3.5 px-4 text-right font-mono-code text-xs font-semibold text-blue-600 bg-blue-50/40">${fin.formatCurrency(montantFormule)}</td>
                     <td class="py-3.5 px-4 text-right font-mono-code text-xs font-bold text-emerald-700">${fin.formatCurrency(d.montant_propose_pole || montantFormule)}</td>
-                    <td class="py-3.5 px-4 text-center">${this.getWorkflowBadge(d.statut_workflow, d.montant_demande)}</td>
+                    <td class="py-3.5 px-4 text-center">${this.getWorkflowBadge(d.statut_workflow, d)}</td>
                     <td class="py-3.5 px-4 text-right">
                         <div class="inline-flex items-center gap-1.5 justify-end">
                             ${(d.statut_workflow === 'DEPOSE' || d.statut_workflow === 'EN_INSTRUCTION' || d.statut_workflow === 'RETOUR_INCOMPLET_SOUMIS') ? `
@@ -129,18 +136,26 @@ window.CCMVR.Modules.Pole = {
                             ` : ''}
 
                             ${d.statut_workflow === 'AVIS_POLE_FAVORABLE' ? `
-                                <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VALIDE_COMMISSION')" class="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-md text-xs font-bold transition shadow-xs flex items-center gap-1" title="Valider en commission thématique">
-                                    🏛️ Commission
-                                </button>
+                                ${isAdmin ? `
+                                    <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VALIDE_COMMISSION')" class="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-md text-xs font-bold transition shadow-xs flex items-center gap-1" title="Valider en commission thématique">
+                                        🏛️ Commission
+                                    </button>
+                                ` : `
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200">Attente Commission / CdG</span>
+                                `}
                                 <button onclick="CCMVR.App.openDossierModal('${d.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-medium transition">
                                     Consulter
                                 </button>
                             ` : ''}
 
                             ${d.statut_workflow === 'VALIDE_COMMISSION' ? `
-                                <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VOTE_CONSEIL')" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-bold transition shadow-xs flex items-center gap-1" title="Acter le vote du Conseil Communautaire">
-                                    ★ Acter Vote Conseil
-                                </button>
+                                ${isAdmin ? `
+                                    <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VOTE_CONSEIL')" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-bold transition shadow-xs flex items-center gap-1" title="Acter le vote du Conseil Communautaire">
+                                        ★ Acter Vote Conseil
+                                    </button>
+                                ` : `
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">Attente Vote Conseil (CdG)</span>
+                                `}
                                 <button onclick="CCMVR.App.openDossierModal('${d.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-medium transition">
                                     Consulter
                                 </button>
@@ -220,6 +235,8 @@ window.CCMVR.Modules.Pole = {
     renderPoleCommissionMode(container) {
         const store = window.CCMVR.Store;
         const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
+        const isAdmin = store.currentUser?.role === 'admin';
         const poleCode = store.currentUser.pole_code === 'CDG' ? null : store.currentUser.pole_code;
         const dossiers = store.getEnrichedDossiers(poleCode, store.activeMillesime);
 
@@ -232,6 +249,10 @@ window.CCMVR.Modules.Pole = {
         const d = dossiers[this.presentationIndex];
         const b = d.budget || {};
         const ratios = fin.calculateFinancialRatios({ ...b, subvention_ccmvr_demandee: d.montant_demande });
+        const hasCerSigned = Boolean(d.structure?.cer_signe || d.structure?.date_signature_cer);
+        const notesPoleText = (d.notes_internes_pole && !String(d.notes_internes_pole).trim().startsWith('{'))
+            ? d.notes_internes_pole
+            : (d.meta?.notes || '');
 
         container.innerHTML = `
             <div class="presentation-mode-overlay text-white rounded-2xl p-6 sm:p-8 shadow-2xl border border-slate-700 space-y-6">
@@ -302,11 +323,13 @@ window.CCMVR.Modules.Pole = {
                                 </div>
                                 <div>
                                     <span class="text-slate-400 block">Contrat Républicain</span>
-                                    <strong class="text-emerald-400">✓ Signé et conforme</strong>
+                                    ${hasCerSigned
+                                        ? `<strong class="text-emerald-400">✓ Signé et conforme</strong>`
+                                        : `<strong class="text-amber-300">⏳ En attente de signature</strong>`}
                                 </div>
                             </div>
                             <div class="pt-2 border-t border-slate-700/80 text-xs text-slate-300">
-                                <strong>Avis du service :</strong> ${d.notes_internes_pole || 'Dossier complet et conforme aux critères d\'intérêt communautaire.'}
+                                <strong>Avis du service :</strong> ${esc(notesPoleText || 'Dossier complet et conforme aux critères d\'intérêt communautaire.')}
                             </div>
                         </div>
                     </div>
@@ -318,20 +341,26 @@ window.CCMVR.Modules.Pole = {
                             <h3 class="text-base font-bold text-slate-900">Enregistrer l'arbitrage en séance</h3>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Montant retenu et voté (€)</label>
-                                <input type="number" id="comm-montant-vote" step="50" value="${d.montant_vote || d.montant_propose_pole || d.montant_demande}" class="input-clean font-mono-code text-base font-bold"/>
+                                <input type="number" id="comm-montant-vote" step="50" ${isAdmin ? '' : 'disabled'} value="${d.montant_vote || d.montant_propose_pole || d.montant_demande}" class="input-clean font-mono-code text-base font-bold"/>
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Observation de la Commission</label>
-                                <textarea id="comm-notes" rows="3" class="input-clean text-xs" placeholder="Mentionner l'avis de la commission...">${d.notes_internes_pole || ''}</textarea>
+                                <textarea id="comm-notes" rows="3" ${isAdmin ? '' : 'disabled'} class="input-clean text-xs" placeholder="Mentionner l'avis de la commission...">${esc(notesPoleText)}</textarea>
                             </div>
                         </div>
                         <div class="space-y-2 pt-2">
-                            <button onclick="CCMVR.App.handleCommissionVote('${d.id}', 'VALIDE_COMMISSION')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition">
-                                ✓ Valider l'avis favorable en Commission
-                            </button>
-                            <button onclick="CCMVR.App.handleCommissionVote('${d.id}', 'VOTE_CONSEIL')" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition">
-                                ★ Acter le Vote Conseil & Générer la Convention
-                            </button>
+                            ${isAdmin ? `
+                                <button onclick="CCMVR.App.handleCommissionVote('${d.id}', 'VALIDE_COMMISSION')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition">
+                                    ✓ Valider l'avis favorable en Commission
+                                </button>
+                                <button onclick="CCMVR.App.handleCommissionVote('${d.id}', 'VOTE_CONSEIL')" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition">
+                                    ★ Acter le Vote Conseil & Générer la Convention
+                                </button>
+                            ` : `
+                                <div class="p-3 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-600 font-semibold text-center">
+                                    🔒 L'enregistrement de la décision Commission / Vote du Conseil est réservé au Contrôle de Gestion / Admin.
+                                </div>
+                            `}
                         </div>
                     </div>
                 </div>
@@ -349,10 +378,15 @@ window.CCMVR.Modules.Pole = {
     },
 
     async handleCommissionVote(dossierId, newStatut) {
+        const store = window.CCMVR.Store;
+        if (store.currentUser?.role !== 'admin') {
+            this.toast('Seul le Contrôle de Gestion / Admin peut enregistrer une validation Commission ou un Vote du Conseil.', 'error');
+            return;
+        }
         const montantVote = parseFloat(document.getElementById('comm-montant-vote').value) || 0;
         const notes = document.getElementById('comm-notes').value;
         try {
-            await window.CCMVR.Store.updateDossierInstruction(dossierId, {
+            await store.updateDossierInstruction(dossierId, {
                 montant_vote: montantVote,
                 montant_propose_pole: montantVote,
                 statut_workflow: newStatut,
@@ -380,8 +414,17 @@ window.CCMVR.Modules.Pole = {
     renderPoleAnnexeEditor(container) {
         const store = window.CCMVR.Store;
         const cfg = window.CCMVR.CONFIG;
-        const poleCode = store.currentUser.pole_code === 'CDG' ? 'SPORT' : (store.currentUser.pole_code || 'SPORT');
+        const isAdmin = store.currentUser?.role === 'admin' || store.currentUser?.pole_code === 'CDG';
+        const poleCode = this._getTargetAnnexePoleCode();
         const pole = store.state.poles.find(p => p.code === poleCode) || { code: poleCode, libelle: `Service ${poleCode}` };
+        const adminPoleSelectorHtml = isAdmin ? `
+            <div class="flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-xl border border-white/20">
+                <span class="text-[11px] font-bold text-blue-200">Pôle édité :</span>
+                <select onchange="CCMVR.App.switchAdminAnnexePole(this.value)" class="text-xs font-extrabold bg-slate-900 text-white border border-slate-600 rounded-lg px-2 py-1">
+                    ${(store.state.poles || []).map(p => `<option value="${p.code}" ${p.code === poleCode ? 'selected' : ''}>${p.code} — ${p.libelle || p.code}</option>`).join('')}
+                </select>
+            </div>
+        ` : '';
         const activeType = this.activePoleAnnexeType || 'COM_OBJECTIFS';
         const typesMap = cfg.TYPES_CONVENTIONS || {};
         const typeInfo = typesMap[activeType] || { code: activeType, label: activeType, hasTroncCommun: true };
@@ -533,6 +576,7 @@ window.CCMVR.Modules.Pole = {
                         </p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        ${adminPoleSelectorHtml}
                         <button onclick="CCMVR.App.openCreateOrEditConventionModal(null, null, null, '${activeType}')" class="px-4 py-2.5 bg-white text-slate-900 hover:bg-blue-50 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
                             + Créer une « ${typeInfo.shortLabel} » pour une Association
                         </button>
@@ -598,7 +642,7 @@ window.CCMVR.Modules.Pole = {
 
     handleAddPoleHorsCadreBodyArticle() {
         const store = window.CCMVR.Store;
-        const poleCode = store.currentUser.pole_code === 'CDG' ? 'SPORT' : (store.currentUser.pole_code || 'SPORT');
+        const poleCode = this._getTargetAnnexePoleCode();
         const activeType = this.activePoleAnnexeType || 'HORS_CADRE';
         const tpl = store.getPoleAnnexeTemplate(poleCode, activeType);
         this.syncPoleAnnexeInputsToTemplate(tpl);
@@ -615,7 +659,7 @@ window.CCMVR.Modules.Pole = {
 
     handleRemovePoleHorsCadreBodyArticle(idx) {
         const store = window.CCMVR.Store;
-        const poleCode = store.currentUser.pole_code === 'CDG' ? 'SPORT' : (store.currentUser.pole_code || 'SPORT');
+        const poleCode = this._getTargetAnnexePoleCode();
         const activeType = this.activePoleAnnexeType || 'HORS_CADRE';
         const tpl = store.getPoleAnnexeTemplate(poleCode, activeType);
         this.syncPoleAnnexeInputsToTemplate(tpl);
@@ -629,7 +673,7 @@ window.CCMVR.Modules.Pole = {
 
     handleAddPoleAnnexeClause() {
         const store = window.CCMVR.Store;
-        const poleCode = store.currentUser.pole_code === 'CDG' ? 'SPORT' : (store.currentUser.pole_code || 'SPORT');
+        const poleCode = this._getTargetAnnexePoleCode();
         const activeType = this.activePoleAnnexeType || 'COM_OBJECTIFS';
         const tpl = store.getPoleAnnexeTemplate(poleCode, activeType);
         this.syncPoleAnnexeInputsToTemplate(tpl);
@@ -644,7 +688,7 @@ window.CCMVR.Modules.Pole = {
 
     handleRemovePoleAnnexeClause(idx) {
         const store = window.CCMVR.Store;
-        const poleCode = store.currentUser.pole_code === 'CDG' ? 'SPORT' : (store.currentUser.pole_code || 'SPORT');
+        const poleCode = this._getTargetAnnexePoleCode();
         const activeType = this.activePoleAnnexeType || 'COM_OBJECTIFS';
         const tpl = store.getPoleAnnexeTemplate(poleCode, activeType);
         this.syncPoleAnnexeInputsToTemplate(tpl);
@@ -681,7 +725,7 @@ window.CCMVR.Modules.Pole = {
 
     handleSavePoleAnnexeTemplate() {
         const store = window.CCMVR.Store;
-        const poleCode = store.currentUser.pole_code === 'CDG' ? 'SPORT' : (store.currentUser.pole_code || 'SPORT');
+        const poleCode = this._getTargetAnnexePoleCode();
         const activeType = this.activePoleAnnexeType || 'COM_OBJECTIFS';
         const tpl = store.getPoleAnnexeTemplate(poleCode, activeType);
         this.syncPoleAnnexeInputsToTemplate(tpl);
@@ -1051,11 +1095,6 @@ window.CCMVR.Modules.Pole = {
             if (btnSchema) btnSchema.className = 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white shadow-xs transition';
             if (btnFaq) btnFaq.className = 'px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition';
         }
-    },
-
-    // ==========================================================================
-    // 6quater. REGISTRE TABLEUR DES ASSOCIATIONS (API ENTREPRISE DJEPVA + EXTRANET)
-    // ==========================================================================
-    assoRegistrySearch: '',
+    }
 
 };

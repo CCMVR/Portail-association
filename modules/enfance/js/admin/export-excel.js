@@ -234,6 +234,7 @@ export async function exportAssociationExcel(bundle, territorialHandicap) {
   wsRec.columns = recHeaders.map((_, i) => ({ width: i === 1 ? 42 : 16 }));
   styleRow(wsRec.addRow(recHeaders), FILLS.blueLight, true);
   const findRec = (sk, y) => (bundle.recettes || []).find((r) => (r.service_id || null) === sk && Number(r.annee) === y) || {};
+  const recNumCols = Array.from({ length: recHeaders.length - 2 }, (_, i) => i + 3);
   const buildRecRow = (code, label, getter, fill, bold = false) => {
     const vals = [
       code,
@@ -249,17 +250,19 @@ export async function exportAssociationExcel(bundle, territorialHandicap) {
         getter(findRec(s.id, 2026), findChg(s.id, 2026), true)
       );
     });
-    styleRow(wsRec.addRow(vals), fill, bold, chgNumCols);
+    styleRow(wsRec.addRow(vals), fill, bold, recNumCols);
   };
-  buildRecRow('70-73', 'Produits des services — TOTAL', (r) => parseNum(r.total_70_73), FILLS.blueDark, true);
+  buildRecRow('70-73', 'Produits des services — TOTAL', (r, c, isS) => computeRecettesSummary(r, c.heures_benevolat, isS).total70_73, FILLS.blueDark, true);
   buildRecRow('70', 'Participation des familles', (r) => parseNum(r.r70_familles), FILLS.green);
   buildRecRow('70/73', 'PS CAF (Prestation de service CAF)', (r) => parseNum(r.r70_73_ps_caf), FILLS.green);
   buildRecRow('70/73', 'Bonus CTG CAF', (r) => parseNum(r.r70_73_ctg_caf), FILLS.green);
   buildRecRow('70/73', 'Autres recettes CAF', (r) => parseNum(r.r70_73_autres_caf), FILLS.green);
   buildRecRow('70/75', 'Cotisations, Adhésions', (r) => parseNum(r.r70_75_cotisations), FILLS.green);
-  buildRecRow('74', "Subventions d'exploitation — TOTAL", (r) => parseNum(r.total_74), FILLS.blueDark, true);
+  buildRecRow('—', 'Autres produits 70-73', (r, c, isS) => computeRecettesSummary(r, c.heures_benevolat, isS).autres70_73, FILLS.gray);
+  buildRecRow('74', "Subventions d'exploitation — TOTAL", (r, c, isS) => computeRecettesSummary(r, c.heures_benevolat, isS).total74, FILLS.blueDark, true);
   buildRecRow('74', 'Subvention CCMVR', (r) => parseNum(r.r74_ccmvr), FILLS.green);
   buildRecRow('74', 'Subvention AJC', (r) => parseNum(r.r74_ajc), FILLS.green);
+  buildRecRow('—', 'Autres subventions 74', (r, c, isS) => computeRecettesSummary(r, c.heures_benevolat, isS).autres74, FILLS.gray);
   buildRecRow('76-79', 'Produits financiers / excep. / reprises / autres', (r, _c, isS) => {
     if (isS) return parseNum(r.autres_recettes_service);
     const vals = [r.r76_financiers, r.r77_exceptionnels, r.r78_reprises, r.r79_transferts, r.r75_autres].map(parseNum);

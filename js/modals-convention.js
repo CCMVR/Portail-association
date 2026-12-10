@@ -15,6 +15,10 @@ window.CCMVR.Modules.ModalsConvention = {
         const store = window.CCMVR.Store;
         const cfg = window.CCMVR.CONFIG;
         const existingConv = convId ? store.getEnrichedConventions().find(c => c.id === convId) : null;
+        if (existingConv && existingConv.statut_signature === 'VALIDE') {
+            this.toast('Convention déjà signée des 2 parties (2/2 Exécutoire) : toute modification contractuelle est verrouillée. Utilisez « ➕ Créer un Avenant ».', 'warning');
+            return;
+        }
 
         const normType = existingConv
             ? existingConv.normType
@@ -81,6 +85,7 @@ window.CCMVR.Modules.ModalsConvention = {
         const isHorsCadre = state.normType === 'HORS_CADRE';
         const dossiersForStruct = (store.state.dossiers_subventions || []).filter(d => d.structure_id === state.selectedStructId);
 
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full overflow-hidden my-8';
         content.innerHTML = `
             <div class="p-6 space-y-5 max-h-[88vh] overflow-y-auto">
                 <div class="flex items-start justify-between border-b border-slate-200 pb-4">
@@ -88,7 +93,7 @@ window.CCMVR.Modules.ModalsConvention = {
                         <span class="px-2.5 py-0.5 rounded text-[10px] font-extrabold uppercase ${typeInfo.badgeClass || 'bg-blue-100 text-blue-800'}">
                             ${state.convId ? 'Édition de Convention' : 'Nouvelle Convention Associative'} • ${typeInfo.shortLabel}
                         </span>
-                        <h2 class="text-lg font-extrabold text-slate-900 mt-1">${typeInfo.label}</h2>
+                        <h2 id="universal-modal-title" class="text-lg font-extrabold text-slate-900 mt-1">${esc(typeInfo.label)}</h2>
                         <p class="text-xs text-slate-500">
                             ${isHorsCadre
                                 ? '⚡ Convention Ponctuelle Hors Socle Commun : vous avez la main complète sur le corps des articles et l\'annexe. Soumise au visa du Contrôle de Gestion.'
@@ -146,7 +151,7 @@ window.CCMVR.Modules.ModalsConvention = {
                         <select id="conv-modal-dossier" class="input-clean">
                             <option value="">— Convention autonome (sans dossier de subvention financière) —</option>
                             ${dossiersForStruct.map(d => `
-                                <option value="${d.id}" ${d.id === state.selectedDossierId ? 'selected' : ''}>Dossier #${d.code_hex} — ${d.intitule_projet} (${window.CCMVR.FinanceEngine.formatCurrency(d.montant_demande)})</option>
+                                <option value="${esc(d.id)}" ${d.id === state.selectedDossierId ? 'selected' : ''}>Dossier #${esc(d.code_hex)} — ${esc(d.intitule_projet)} (${window.CCMVR.FinanceEngine.formatCurrency(d.montant_demande)})</option>
                             `).join('')}
                         </select>
                     </div>
@@ -196,7 +201,7 @@ window.CCMVR.Modules.ModalsConvention = {
                                         <input type="text" data-modal-clause-titre="${idx}" value="${(cl.titre || '').replace(/"/g, '&quot;')}" class="input-clean font-bold py-1 text-xs flex-1"/>
                                         <button type="button" onclick="CCMVR.App.removeClauseInConvModal('ANNEXE', ${idx})" class="text-rose-600 hover:text-rose-800 font-bold px-2">✕</button>
                                     </div>
-                                    <textarea data-modal-clause-texte="${idx}" rows="2" class="input-clean text-xs">${cl.texte || ''}</textarea>
+                                    <textarea data-modal-clause-texte="${idx}" rows="2" class="input-clean text-xs">${esc(cl.texte || '')}</textarea>
                                 </div>
                             `).join('')}
                         </div>
@@ -330,6 +335,16 @@ window.CCMVR.Modules.ModalsConvention = {
         const date_fin = document.getElementById('conv-modal-fin')?.value;
         const prescriptions_specifiques = document.getElementById('conv-modal-prescriptions')?.value?.trim() || '';
 
+        if (!date_debut || !date_fin || date_fin <= date_debut) {
+            this.toast('La date de fin ferme doit être postérieure à la date de début.', 'error');
+            return;
+        }
+        const diffDays = (new Date(date_fin) - new Date(date_debut)) / (1000 * 60 * 60 * 24);
+        if (diffDays > 1466) {
+            this.toast('Durée maximale dépassée : une convention ne peut excéder 4 exercices (48 mois, Circulaire 5811/SG).', 'error');
+            return;
+        }
+
         this.showLoader(true);
         try {
             const savedConv = await window.CCMVR.Store.createOrUpdateCustomConvention({
@@ -373,14 +388,17 @@ window.CCMVR.Modules.ModalsConvention = {
         }
 
         const existingAvenants = store.getAvenantsForConvention(parentConv.id);
+        if (existingAvenants.length >= 3) {
+            this.toast('Limite contractuelle atteinte (Art. 11 du Socle Commun) : 3 avenants maximum par convention.', 'error');
+            return;
+        }
         const nextNum = existingAvenants.length + 1;
         const structure = parentConv.structure || store.state.structures.find(s => s.id === parentConv.structure_id) || {};
         const annee = parentConv.annee || store.activeMillesime || 2027;
         const customMeta = parentConv.customMeta || store.getConventionCustomMeta(parentConv);
         const dossier = parentConv.dossier || store.state.dossiers_subventions.find(d => d.id === parentConv.dossier_id);
-        const montantInitial = parseFloat(
+        const baseParentMontant = parseFloat(
             parentConv.montant ||
-            parentConv.montant_nouveau ||
             parentConv.montant_vote ||
             customMeta.montant_specifique ||
             dossier?.montant_vote ||
@@ -388,6 +406,10 @@ window.CCMVR.Modules.ModalsConvention = {
             dossier?.montant_demande ||
             0
         ) || 0;
+        const cumulDeltasPrecedents = existingAvenants
+            .filter(av => av.statut_signature !== 'REJETE')
+            .reduce((sum, av) => sum + (parseFloat(av.montant_delta) || 0), 0);
+        const montantInitial = baseParentMontant + cumulDeltasPrecedents;
 
         window._currentAvenantDelta = 0;
         // Pré-remplissage avec le modèle type d'articles par défaut
@@ -653,7 +675,7 @@ window.CCMVR.Modules.ModalsConvention = {
         }
     },
 
-    openConventionPreviewModal(dossierId, conventionId = null) {
+    async openConventionPreviewModal(dossierId, conventionId = null) {
         const store = window.CCMVR.Store;
         const d = store.getEnrichedDossiers().find(x => x.id === dossierId) || (conventionId ? null : store.getEnrichedDossiers()[0]);
 
@@ -685,6 +707,11 @@ window.CCMVR.Modules.ModalsConvention = {
             else if (conv.scan_storage_path && !conv.scan_signe_nom) {
                 conv.scan_signe_nom = conv.nom_fichier_pdf || 'Convention_Signee_Presidente.pdf';
             }
+            const scanPath = conv.scan_storage_path || store.getConventionCustomMeta(conv)?.scan_storage_path;
+            if (scanPath && !conv.scan_signe_data && !localStorage.getItem(`ccmvr_scan_data_${conv.id}`)) {
+                const signedScanUrl = await store.getSignedStorageUrl(scanPath, 3600);
+                if (signedScanUrl) conv.scan_signe_data = signedScanUrl;
+            }
         }
 
         const structure = (d && d.structure) || (conv && store.state.structures.find(s => s.id === conv.structure_id)) || store.state.structures[0];
@@ -695,8 +722,9 @@ window.CCMVR.Modules.ModalsConvention = {
         const customMeta = conv ? store.getConventionCustomMeta(conv) : null;
         const typeCode = store.normalizeConventionTypeCode((customMeta && customMeta.type_code) || (conv && conv.type_convention) || 'COM_OBJECTIFS');
         const annexePoleModele = store.getPoleAnnexeTemplate(pole?.code || 'SPORT', typeCode);
-        const isAdmin = store.currentUser.role === 'admin';
-        const isStaff = store.currentUser.role !== 'association';
+        const isAdmin = store.currentUser?.role === 'admin';
+        const isElu = store.currentUser?.role === 'elu';
+        const isStaff = !['association', 'elu'].includes(store.currentUser?.role);
 
         const isTransmis = Boolean(conv?.isTransmisAsso);
         const isSignePres = Boolean(conv?.isSignePresidente);
@@ -720,11 +748,12 @@ window.CCMVR.Modules.ModalsConvention = {
         const content = document.getElementById('universal-modal-content');
         if (!modal || !content) return;
 
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full overflow-hidden my-8';
         content.innerHTML = `
             <div class="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10 rounded-t-2xl no-print">
                 <div>
                     <div class="text-xs font-mono-code text-blue-400">${filenameBase}.pdf</div>
-                    <div class="text-sm font-bold flex items-center gap-2">
+                    <div id="universal-modal-title" class="text-sm font-bold flex items-center gap-2">
                         <span>Convention Officielle CCMVR (${typeCode === 'HORS_CADRE' ? 'Hors Cadre dérogatoire + Visa CdG' : 'Socle Commun 12 Articles + Annexe Service'})</span>
                         ${!isTransmis ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-400/30">⏳ Convention en cours d'édition</span>` : ''}
                         ${isTransmis && !isSigneAsso ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-500/20 text-blue-300 border border-blue-400/30">Prête pour signature</span>` : ''}
@@ -859,7 +888,7 @@ window.CCMVR.Modules.ModalsConvention = {
                         </div>
                     </div>
                 ` : ''}
-                ${!isStaff && !isTransmis ? `
+                ${!isStaff && !isElu && !isTransmis ? `
                     <div class="mb-4 p-4 rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex items-start gap-3 shadow-xs">
                         <div class="w-8 h-8 rounded-lg bg-amber-200 text-amber-900 flex items-center justify-center font-bold shrink-0 mt-0.5">
                             <i data-lucide="lock" class="w-4 h-4"></i>
@@ -875,7 +904,7 @@ window.CCMVR.Modules.ModalsConvention = {
                         </div>
                     </div>
                 ` : ''}
-                ${!isStaff && isTransmis && !isSigneAsso ? `
+                ${!isStaff && !isElu && isTransmis && !isSigneAsso ? `
                     <div class="mb-4 p-4 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
                         <div class="flex items-start gap-3">
                             <div class="w-8 h-8 rounded-lg bg-emerald-200 text-emerald-900 flex items-center justify-center font-bold shrink-0 mt-0.5">
@@ -944,11 +973,12 @@ window.CCMVR.Modules.ModalsConvention = {
         const content = document.getElementById('universal-modal-content');
         if (!modal || !content) return;
 
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full overflow-hidden my-8';
         content.innerHTML = `
             <div class="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10 rounded-t-2xl no-print">
                 <div>
                     <div class="text-xs font-mono-code text-emerald-400">${filenameBase}.pdf</div>
-                    <div class="text-sm font-bold">Attestation Annuelle Officielle de Concours en Nature (Art. L. 2313-1 CGCT)</div>
+                    <div id="universal-modal-title" class="text-sm font-bold">Attestation Annuelle Officielle de Concours en Nature (Art. L. 2313-1 &amp; L. 5211-36 CGCT)</div>
                 </div>
                 <div class="flex items-center gap-2">
                     ${isAdmin ? `
@@ -1004,19 +1034,27 @@ window.CCMVR.Modules.ModalsConvention = {
                 const totalPages = srcDoc.getPageCount();
 
                 if (totalPages > 1) {
+                    const chosenInput = window.prompt(
+                        `Ce PDF scanné contient ${totalPages} pages.\n` +
+                        `Quelle page contient la feuille de signature de Madame la Présidente ?\n` +
+                        `(Par défaut : la dernière page ${totalPages} — saisissez ${totalPages - 1} si votre scanner recto-verso a ajouté une page blanche finale)`,
+                        String(totalPages)
+                    );
+                    if (chosenInput === null) return;
+                    const chosenNum = Math.max(1, Math.min(totalPages, parseInt(chosenInput, 10) || totalPages));
                     const singleDoc = await window.PDFLib.PDFDocument.create();
-                    const [lastPage] = await singleDoc.copyPages(srcDoc, [totalPages - 1]);
-                    singleDoc.addPage(lastPage);
+                    const [pickedPage] = await singleDoc.copyPages(srcDoc, [chosenNum - 1]);
+                    singleDoc.addPage(pickedPage);
 
                     const pdfBytes = await singleDoc.save();
-                    finalFileName = `${file.name.replace(/\.pdf$/i, '')}_page_${totalPages}_sur_${totalPages}_signee.pdf`;
+                    finalFileName = `${file.name.replace(/\.pdf$/i, '')}_page_${chosenNum}_sur_${totalPages}_signee.pdf`;
                     uploadFile = new File([pdfBytes], finalFileName, { type: 'application/pdf' });
-                    stamp = `${finalFileName} (feuille signature p.${totalPages}/${totalPages} extraite le ${new Date().toLocaleDateString('fr-FR')})`;
+                    stamp = `${finalFileName} (feuille signature p.${chosenNum}/${totalPages} extraite le ${new Date().toLocaleDateString('fr-FR')})`;
 
                     const origKb = Math.round(file.size / 1024);
                     const finalKb = Math.round(pdfBytes.byteLength / 1024);
                     const pctSaved = Math.max(0, Math.round((1 - (pdfBytes.byteLength / file.size)) * 100));
-                    this.toast(`✓ Scan multipage analysé (${totalPages} pages) : seule la feuille de signature (${totalPages}/${totalPages}) a été extraite et archivée (${finalKb} Ko au lieu de ${origKb} Ko, économie de ${pctSaved}% d'espace) !`, 'success');
+                    this.toast(`✓ Scan multipage analysé (${totalPages} pages) : la feuille de signature (p.${chosenNum}/${totalPages}) a été extraite (${finalKb} Ko au lieu de ${origKb} Ko, -${pctSaved}%) !`, 'success');
                 } else {
                     stamp = `${file.name} (déposé le ${new Date().toLocaleDateString('fr-FR')})`;
                     this.toast(`✓ Feuille de signature scannée archivée (${Math.round(file.size / 1024)} Ko) !`, 'success');
@@ -1101,7 +1139,9 @@ window.CCMVR.Modules.ModalsConvention = {
             conv.scan_storage_path = null;
             conv.isSignePresidente = false;
             conv.date_signature_ccmvr = null;
-            conv.statut_signature = conv.transmis_asso ? 'TRANSMIS_ASSO' : 'ATTENTE_TRANSMISSION';
+            conv.statut_signature = conv.date_signature_asso
+                ? 'SIGNE_ASSO'
+                : (conv.transmis_asso ? 'TRANSMIS_ASSO' : 'ATTENTE_TRANSMISSION');
         }
         const customMeta = window.CCMVR.Store.getConventionCustomMeta(conv || { id: convId });
         delete customMeta.scan_signe_nom;
@@ -1199,6 +1239,10 @@ window.CCMVR.Modules.ModalsConvention = {
         const conv = store.getEnrichedConventions().find(c => c.id === convId) || store.state.conventions.find(c => c.id === convId);
         if (!conv) {
             this.toast('Convention introuvable.', 'error');
+            return;
+        }
+        if (conv.visaCdgAvenantPending || conv.visaCdgHorsCadrePending) {
+            this.toast('Transmission bloquée : le Visa préalable du Contrôle de Gestion est obligatoire avant envoi à l\'association.', 'error');
             return;
         }
 
@@ -1486,6 +1530,10 @@ window.CCMVR.Modules.ModalsConvention = {
         const conv = store.getEnrichedConventions().find(c => c.id === convId) || store.state.conventions.find(c => c.id === convId);
         if (!conv) {
             this.toast('Convention introuvable.', 'error');
+            return;
+        }
+        if (conv.visaCdgAvenantPending || conv.visaCdgHorsCadrePending) {
+            this.toast('Transmission bloquée : le Visa préalable du Contrôle de Gestion est obligatoire avant envoi à l\'association.', 'error');
             return;
         }
 

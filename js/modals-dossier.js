@@ -63,16 +63,16 @@ window.CCMVR.Modules.ModalsDossier = {
                 <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs ${doc.status === 'RED' ? 'bg-rose-50/30' : doc.status === 'YELLOW' ? 'bg-amber-50/30' : ''}">
                     <td class="py-1.5 px-3 font-semibold text-slate-900">
                         <div class="flex items-center gap-1.5">
-                            <span>${doc.nom}</span>
+                            <span>${esc(doc.nom)}</span>
                             ${doc.isMandatoryAnnual ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-blue-100 text-blue-800">Annuel</span>' : ''}
                         </div>
                     </td>
-                    <td class="py-1.5 px-3 text-slate-500 text-[11px]">${doc.source || 'RNA'}</td>
-                    <td class="py-1.5 px-3 text-slate-600 text-[11px]">${doc.dateCharge || '—'}</td>
+                    <td class="py-1.5 px-3 text-slate-500 text-[11px]">${esc(doc.source || 'RNA')}</td>
+                    <td class="py-1.5 px-3 text-slate-600 text-[11px]">${esc(doc.dateCharge || '—')}</td>
                     <td class="py-1.5 px-3">${statusPill}</td>
                     <td class="py-1.5 px-3 text-right">
                         ${doc.url ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${doc.url}', date: '${doc.dateCharge}', type: '${safeDocType}', source: 'Le Compte Asso', docId: '${doc.id}', structKey: '${s.id}' })" class="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-semibold inline-flex items-center gap-1 shadow-2xs">
+                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${esc(safeNom)}', url: '${esc(doc.url)}', date: '${esc(doc.dateCharge || '')}', type: '${esc(safeDocType)}', source: 'Le Compte Asso', docId: '${esc(doc.id)}', structKey: '${esc(s.id)}' })" class="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-semibold inline-flex items-center gap-1 shadow-2xs">
                                 <i data-lucide="eye" class="w-3 h-3 text-blue-600"></i> Voir
                             </button>
                         ` : '<span class="text-slate-400 text-[11px]">—</span>'}
@@ -91,19 +91,19 @@ window.CCMVR.Modules.ModalsDossier = {
                     <td class="py-2 px-3 font-semibold text-slate-900">
                         <div class="flex items-center gap-1.5">
                             <i data-lucide="file-text" class="w-3.5 h-3.5 text-indigo-600"></i>
-                            <span>${doc.libelle || 'Pièce statutaire'}</span>
+                            <span>${esc(doc.libelle || 'Pièce statutaire')}</span>
                         </div>
                     </td>
-                    <td class="py-2 px-3 text-slate-500 text-[11px] font-mono-code">${doc.date || doc.annee || '—'}</td>
+                    <td class="py-2 px-3 text-slate-500 text-[11px] font-mono-code">${esc(doc.date || doc.annee || '—')}</td>
                     <td class="py-2 px-3">
                         <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">Flux RNA Officiel</span>
                     </td>
                     <td class="py-2 px-3 text-right space-x-1.5">
                         ${doc.url ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeTitle}', url: '${doc.url}', date: '${doc.date || doc.annee || ''}', type: 'RNA', structKey: '${s.id}' })" class="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 rounded text-[11px] font-semibold inline-flex items-center gap-1 shadow-2xs">
+                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${esc(safeTitle)}', url: '${esc(doc.url)}', date: '${esc(doc.date || doc.annee || '')}', type: 'RNA', structKey: '${esc(s.id)}' })" class="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 rounded text-[11px] font-semibold inline-flex items-center gap-1 shadow-2xs">
                                 <i data-lucide="eye" class="w-3 h-3 text-indigo-600"></i> Visualiser
                             </button>
-                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeTitle}', url: '${doc.url}', date: '${doc.date || doc.annee || ''}', type: 'RNA', structKey: '${s.id}' })" class="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded text-[11px] font-semibold inline-flex items-center gap-1">
+                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${esc(safeTitle)}', url: '${esc(doc.url)}', date: '${esc(doc.date || doc.annee || '')}', type: 'RNA', structKey: '${esc(s.id)}' })" class="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded text-[11px] font-semibold inline-flex items-center gap-1">
                                 <i data-lucide="download" class="w-3 h-3"></i> Télécharger
                             </button>
                         ` : '<span class="text-slate-400 text-[11px]">—</span>'}
@@ -317,7 +317,7 @@ window.CCMVR.Modules.ModalsDossier = {
                                 </button>
                             ` : ''}
                         </div>
-                        <h2 class="text-lg font-extrabold text-slate-900 mt-1">${s.nom_officiel || 'Association'} — ${d.intitule_projet}</h2>
+                        <h2 id="universal-modal-title" class="text-lg font-extrabold text-slate-900 mt-1">${esc(s.nom_officiel || 'Association')} — ${esc(d.intitule_projet)}</h2>
                         <div class="text-xs text-slate-500">Demande : <strong class="text-slate-900">${fin.formatCurrency(d.montant_demande)}</strong> • Déposé le : ${new Date(d.date_depot || d.created_at || Date.now()).toLocaleDateString('fr-FR')}</div>
                     </div>
                     <button onclick="CCMVR.App.closeModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">✕</button>
@@ -376,27 +376,27 @@ window.CCMVR.Modules.ModalsDossier = {
                     <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
                         <div>
                             <span class="text-slate-400 uppercase text-[10px] font-bold block">Association & Siège</span>
-                            <div class="font-bold text-slate-900">${s.nom_officiel || 'Association'}</div>
-                            <div class="text-[11px] text-slate-600">${s.adresse_siege || ''} ${s.code_postal || ''} ${s.ville || ''}</div>
+                            <div class="font-bold text-slate-900">${esc(s.nom_officiel || 'Association')}</div>
+                            <div class="text-[11px] text-slate-600">${esc(s.adresse_siege || '')} ${esc(s.code_postal || '')} ${esc(s.ville || '')}</div>
                         </div>
                         <div>
                             <span class="text-slate-400 uppercase text-[10px] font-bold block">Immatriculation</span>
-                            <div class="font-mono-code text-slate-900 font-semibold">SIRET : ${s.siret || '—'}</div>
-                            <div class="font-mono-code text-slate-600 text-[11px]">RNA : ${s.rna || '—'}</div>
+                            <div class="font-mono-code text-slate-900 font-semibold">SIRET : ${esc(s.siret || '—')}</div>
+                            <div class="font-mono-code text-slate-600 text-[11px]">RNA : ${esc(s.rna || '—')}</div>
                         </div>
                         <div>
                             <span class="text-slate-400 uppercase text-[10px] font-bold block">Dirigeant Mandaté</span>
-                            <div class="font-bold text-slate-900">${s.representant_fonction || 'Président(e)'}</div>
-                            <div class="text-slate-700 font-medium">${s.representant_prenom || ''} ${s.representant_nom || '—'}</div>
-                            <div class="text-slate-500 text-[11px]">${s.email_contact || ''} ${s.telephone ? '• ' + s.telephone : ''}</div>
+                            <div class="font-bold text-slate-900">${esc(s.representant_fonction || 'Président(e)')}</div>
+                            <div class="text-slate-700 font-medium">${esc(s.representant_prenom || '')} ${esc(s.representant_nom || '—')}</div>
+                            <div class="text-slate-500 text-[11px]">${esc(s.email_contact || '')} ${s.telephone ? '• ' + esc(s.telephone) : ''}</div>
                         </div>
                         <div>
                             <span class="text-slate-400 uppercase text-[10px] font-bold block">Règlement & Engagement</span>
                             <div class="text-[11px] mt-0.5">
-                                ${s.iban ? `<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono-code font-bold inline-block">IBAN ✓ (${s.iban.slice(0, 8)}...)</span>` : `<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold inline-block">⚠️ IBAN non saisi</span>`}
+                                ${s.iban ? `<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono-code font-bold inline-block">IBAN ✓ (${esc(s.iban.slice(0, 8))}...)</span>` : `<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold inline-block">⚠️ IBAN non saisi</span>`}
                             </div>
                             <div class="text-[11px] mt-1">
-                                ${s.date_signature_cer ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-block">✓ CER souscrit (${s.signataire_cer_nom || 'Président'})</span>` : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold inline-block">🔴 CER non souscrit</span>`}
+                                ${s.date_signature_cer ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold inline-block">✓ CER souscrit (${esc(s.signataire_cer_nom || 'Président')})</span>` : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold inline-block">🔴 CER non souscrit</span>`}
                             </div>
                         </div>
                     </div>
@@ -414,12 +414,12 @@ window.CCMVR.Modules.ModalsDossier = {
                         </span>
                     </div>
                     <div class="text-slate-800 text-xs leading-relaxed whitespace-pre-wrap bg-white p-3 rounded-lg border border-blue-100 font-normal">
-                        ${d.description_projet || d.motivation_demande || '<span class="text-slate-400 italic">Aucune explication libre renseignée lors du dépôt initial.</span>'}
+                        ${(d.description_projet || d.motivation_demande) ? esc(d.description_projet || d.motivation_demande) : '<span class="text-slate-400 italic">Aucune explication libre renseignée lors du dépôt initial.</span>'}
                     </div>
                     ${d.nature_details ? `
                         <div class="pt-1.5 border-t border-blue-200/60 text-[11px] flex items-start gap-1.5">
                             <strong class="text-indigo-900 shrink-0">🚐 Besoins spécifiques en concours en nature :</strong>
-                            <span class="text-slate-700 italic">${d.nature_details}</span>
+                            <span class="text-slate-700 italic">${esc(d.nature_details)}</span>
                         </div>
                     ` : ''}
                 </div>
@@ -587,7 +587,7 @@ window.CCMVR.Modules.ModalsDossier = {
                         ${d.nature_details ? `
                             <div class="sm:col-span-3 pt-1 border-t border-slate-100">
                                 <span class="text-[10px] uppercase font-bold text-slate-400 block">Besoins exprimés par l'association :</span>
-                                <p class="text-slate-700 italic text-[11px] whitespace-pre-line mt-0.5">${d.nature_details}</p>
+                                <p class="text-slate-700 italic text-[11px] whitespace-pre-line mt-0.5">${esc(d.nature_details)}</p>
                             </div>
                         ` : ''}
                     </div>
@@ -612,7 +612,7 @@ window.CCMVR.Modules.ModalsDossier = {
                                             <td class="py-2 px-3 font-mono-code">${p.quantite} ${p.type_unite || ''}</td>
                                             <td class="py-2 px-3 text-right font-mono-code">${fin.formatCurrency(p.tarif_unitaire_applique)}</td>
                                             <td class="py-2 px-3 text-right font-mono-code font-bold text-indigo-900">${fin.formatCurrency(p.montant_total_valorise)}</td>
-                                            <td class="py-2 px-3 text-span text-slate-500">${p.observations || p.saisi_par_agent || '—'}</td>
+                                            <td class="py-2 px-3 text-span text-slate-500">${esc(p.observations || p.saisi_par_agent || '—')}</td>
                                         </tr>
                                     `).join('')}
                                 </tbody>
@@ -630,7 +630,7 @@ window.CCMVR.Modules.ModalsDossier = {
                 </div>
 
                 <!-- ALERTE RÉSERVES ET DEMANDE DE RÉGULARISATION DU CONTRÔLE DE GESTION -->
-                ${(!isAsso && (d.notes_internes_cdg || d.statut_workflow === 'RETOUR_CDG_POLE')) ? `
+                ${(!isAsso && !isElu && (d.notes_internes_cdg || d.statut_workflow === 'RETOUR_CDG_POLE')) ? `
                     <div class="p-4 bg-amber-50 rounded-xl border-2 border-amber-300 space-y-2 text-xs">
                         <div class="flex items-center justify-between">
                             <div class="flex items-center gap-2 text-amber-900 font-black text-sm">
@@ -737,6 +737,9 @@ window.CCMVR.Modules.ModalsDossier = {
                                     ✕ Rejeter
                                 </button>
                                 ${isAdminRole ? `
+                                    <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'RETOUR_CDG_POLE')" class="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition shadow-2xs" title="Renvoyer le dossier au Pôle Métier avec des réserves CdG">
+                                        ↩️ Retour Pôle (Réserves CdG)
+                                    </button>
                                     <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VISE_CDG')" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5" title="Apposer le visa réglementaire Contrôle de Gestion (1ère étape)">
                                         ✓ Apposer Visa Contrôle de Gestion (Étape 1)
                                     </button>
@@ -778,6 +781,9 @@ window.CCMVR.Modules.ModalsDossier = {
                                 ✓ Avis Pôle Favorable (Prêt pour Commission)
                             </span>
                             ${isAdminRole ? `
+                                <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'RETOUR_CDG_POLE')" class="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition shadow-2xs" title="Renvoyer le dossier au Pôle Métier avec des réserves CdG">
+                                    ↩️ Retour Pôle (Réserves CdG)
+                                </button>
                                 <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VALIDE_COMMISSION')" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
                                     🏛️ Valider en Commission d'Arbitrage
                                 </button>
@@ -797,8 +803,8 @@ window.CCMVR.Modules.ModalsDossier = {
                                     ✓ Lever Réserves & Viser CDG
                                 </button>
                             ` : `
-                                <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'FAVORABLE')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5" title="Corriger la proposition du pôle et soumettre à nouveau au Visa CDG">
-                                    ✓ Corriger & Re-soumettre (Avis Pôle)
+                                <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', '${(isHigh && !d.date_visa_cdg) ? 'DEPOSE' : 'FAVORABLE'}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5" title="${(isHigh && !d.date_visa_cdg) ? 'Corriger la proposition et soumettre à nouveau au Visa CDG (Étape 1)' : 'Corriger la proposition du pôle et réémettre l\'avis favorable'}">
+                                    ✓ Corriger & Re-soumettre ${(isHigh && !d.date_visa_cdg) ? '(Visa CDG requis)' : '(Avis Pôle)'}
                                 </button>
                             `}
                         ` : ''}
@@ -866,7 +872,7 @@ window.CCMVR.Modules.ModalsDossier = {
             this.toast('Action réservée au Contrôle de Gestion (CDG).', 'error');
             return;
         }
-        if (['AVIS_POLE_FAVORABLE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
+        if (['AVIS_POLE_FAVORABLE', 'DEPOSE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
             this.toast('Action réservée aux instructeurs de la collectivité.', 'error');
             return;
         }
@@ -896,7 +902,9 @@ window.CCMVR.Modules.ModalsDossier = {
             patch.commentaire_association = commentAsso;
         }
 
-        if (realStatut === 'AVIS_POLE_FAVORABLE') {
+        if (realStatut === 'DEPOSE') {
+            patch.montant_propose_pole = montant;
+        } else if (realStatut === 'AVIS_POLE_FAVORABLE') {
             patch.date_avis_pole = new Date().toISOString();
             patch.montant_propose_pole = montant;
         } else if (realStatut === 'RETOUR_CDG_POLE') {
@@ -931,6 +939,8 @@ window.CCMVR.Modules.ModalsDossier = {
                     console.warn('[CDG Return] Notification warning:', notifErr);
                 }
                 this.toast('⚠️ Réserves enregistrées. Dossier renvoyé au Pôle Métier avec notification par e-mail.', 'warning');
+            } else if (realStatut === 'DEPOSE') {
+                this.toast(`✓ Régularisation pôle enregistrée (${fin.formatCurrency(montant)}). Dossier re-soumis au Contrôle de Gestion pour Visa.`, 'success');
             } else if (realStatut === 'AVIS_POLE_FAVORABLE') {
                 this.toast(`✓ Avis favorable du Pôle émis (${fin.formatCurrency(montant)}) ! Dossier transmis pour la commission.`, 'success');
             } else if (realStatut === 'VISE_CDG') {
@@ -1054,7 +1064,6 @@ window.CCMVR.Modules.ModalsDossier = {
         const modal = document.getElementById('universal-modal');
         const content = document.getElementById('universal-modal-content');
         if (!modal || !content) return;
-        const esc = window.CCMVR.escapeHtml || ((s) => String(s ?? ''));
 
         content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-6';
         content.innerHTML = `
@@ -1065,7 +1074,7 @@ window.CCMVR.Modules.ModalsDossier = {
                             <i data-lucide="${icon}" class="w-5 h-5"></i>
                         </div>
                         <div>
-                            <h3 class="font-extrabold text-slate-900 text-base">${title}</h3>
+                            <h3 id="universal-modal-title" class="font-extrabold text-slate-900 text-base">${title}</h3>
                             <p class="text-xs text-slate-500">${subtitle}</p>
                         </div>
                     </div>
@@ -1171,7 +1180,7 @@ window.CCMVR.Modules.ModalsDossier = {
             this.toast('Action réservée au Contrôle de Gestion (CDG).', 'error');
             return;
         }
-        if (['AVIS_POLE_FAVORABLE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
+        if (['AVIS_POLE_FAVORABLE', 'DEPOSE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
             this.toast('Action réservée aux instructeurs de la collectivité.', 'error');
             return;
         }
@@ -1244,8 +1253,9 @@ window.CCMVR.Modules.ModalsDossier = {
                 this.toast('✓ Visa réglementaire Contrôle de Gestion apposé !', 'success');
             } else if (realStatut === 'AVIS_POLE_FAVORABLE') {
                 const finalAmt = montant !== null ? montant : (d.montant_propose_pole || d.montant_demande);
-                this.toast(finalAmt >= 23000
-                    ? `✓ Avis Pôle Favorable (${fin.formatCurrency(finalAmt)}). Transmis au Contrôle de Gestion pour Visa.`
+                const needsCdg = store.isDossierSoumisCdg({ ...d, montant_demande: Math.max(Number(d.montant_demande) || 0, Number(finalAmt) || 0) }) && !d.date_visa_cdg;
+                this.toast(needsCdg
+                    ? `✓ Avis Pôle Favorable (${fin.formatCurrency(finalAmt)}). À soumettre au Visa Contrôle de Gestion (seuil ≥ 23 000 €).`
                     : `✓ Avis Pôle Favorable (${fin.formatCurrency(finalAmt)}). Prêt pour arbitrage en Commission.`,
                     'success');
             } else if (realStatut === 'INCOMPLET') {

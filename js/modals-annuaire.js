@@ -1012,10 +1012,10 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                         <span class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-lg">⚖️</span>
                         <div>
                             <div class="flex items-center gap-2">
-                                <h2 class="text-base font-extrabold text-slate-900">Contrat d'Engagement Républicain (CER)</h2>
+                                <h2 id="universal-modal-title" class="text-base font-extrabold text-slate-900">Contrat d'Engagement Républicain (CER)</h2>
                                 <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">Décret 2021-1947</span>
                             </div>
-                            <p class="text-xs text-slate-500 mt-0.5">Souscrit de plein droit par toute association sollicitant une subvention ou un concours en nature.</p>
+                            <p class="text-xs text-slate-500 mt-0.5">Souscription expresse obligatoire lors du dépôt de chaque demande de subvention ou concours en nature.</p>
                         </div>
                     </div>
                     <button onclick="CCMVR.App.closeModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">✕</button>
@@ -1066,6 +1066,7 @@ window.CCMVR.Modules.ModalsAnnuaire = {
         if (!modal || !content) return;
 
         const safeStr = (v) => (v || '').replace(/"/g, '&quot;');
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full overflow-hidden my-6 p-6 max-h-[90vh] overflow-y-auto';
 
         content.innerHTML = `
             <div class="space-y-6">
@@ -1078,7 +1079,7 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                             </span>
                             <span class="text-xs font-mono-code text-slate-500">ID : ${s.id}</span>
                         </div>
-                        <h2 class="text-lg font-black text-slate-900">✏️ Rectification de la Fiche Association</h2>
+                        <h2 id="universal-modal-title" class="text-lg font-black text-slate-900">✏️ Rectification de la Fiche Association</h2>
                         <p class="text-xs text-slate-500">Structure : <strong class="text-slate-800">${safeStr(s.nom_officiel)}</strong></p>
                     </div>
                     <button type="button" onclick="CCMVR.App.closeModal()" class="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 text-base font-bold">✕</button>
@@ -1245,7 +1246,13 @@ window.CCMVR.Modules.ModalsAnnuaire = {
         }
     },
 
-    closeModal() {
+    closeModal(force = false) {
+        if (!force && this._modalDirty) {
+            if (!window.confirm('Des modifications non enregistrées dans cette fenêtre seront perdues. Fermer quand même ?')) {
+                return false;
+            }
+        }
+        this._modalDirty = false;
         const modal = document.getElementById('universal-modal');
         if (modal) {
             if (!modal.classList.contains('hidden')) {
@@ -1258,6 +1265,7 @@ window.CCMVR.Modules.ModalsAnnuaire = {
         if (content) {
             content.innerHTML = '';
         }
+        return true;
     },
 
     getWorkflowBadge(statut, montantOrDossier = 0) {

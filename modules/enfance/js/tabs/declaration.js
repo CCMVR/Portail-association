@@ -205,6 +205,11 @@ export function renderDeclarationTab(container) {
               </ul>
             </div>
           ` : ''}
+          ${!canSubmitFinal() ? `
+            <div class="banner banner-yellow mt-1">
+              <strong>Compte secondaire (droits restreints) :</strong> vous pouvez préparer le brouillon, mais seul le compte principal (ou un compte habilité) peut transmettre définitivement la demande.
+            </div>
+          ` : ''}
         `;
       }
       const btnSub = document.getElementById('btn-submit-final');

@@ -28,7 +28,7 @@ window.CCMVR.Modules.Cdg = {
         const totalDemande = dossiers.reduce((s, d) => s + (parseFloat(d.montant_demande) || 0), 0);
         const totalPropose = dossiers.reduce((s, d) => s + (parseFloat(d.montant_propose_pole || d.montant_demande) || 0), 0);
         const totalNature = prestations.reduce((s, p) => s + (parseFloat(p.montant_total_valorise) || 0), 0);
-        const dossiersSeuilCpo = dossiers.filter(d => parseFloat(d.montant_demande) >= 23000);
+        const dossiersSeuilCpo = dossiers.filter(d => store.isDossierSoumisCdg(d));
         const alertesConventions = conventions.filter(c => c.progress.daysLeft <= 90).length;
         const horsCadrePending = conventions.filter(c => c.visaCdgHorsCadrePending);
         const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
@@ -125,7 +125,7 @@ window.CCMVR.Modules.Cdg = {
                 rowClass = 'opacity-65 bg-slate-50/70 hover:opacity-100 hover:bg-slate-100/80 border-b border-slate-200 transition text-xs text-slate-500';
             }
 
-            const statusBadge = this.getWorkflowBadge(d.statut_workflow, d.montant_demande);
+            const statusBadge = this.getWorkflowBadge(d.statut_workflow, d);
 
             return `
                 <tr class="${rowClass}">
@@ -306,11 +306,24 @@ window.CCMVR.Modules.Cdg = {
     // ==========================================================================,
 
     setRegistreFilter(type, value) {
-        if (type === 'search') this.registreSearchQuery = value.toLowerCase();
+        if (type === 'search') this.registreSearchQuery = (value || '').toLowerCase();
         if (type === 'pole') this.registrePoleFilter = value;
         if (type === 'statut') this.registreStatutFilter = value;
         if (type === 'convType') this.registreTypeFilter = value;
+        const active = document.activeElement;
+        const isSearchInput = active && active.id === 'registre-search-input';
+        const selStart = isSearchInput ? active.selectionStart : null;
+        const selEnd = isSearchInput ? active.selectionEnd : null;
         this.renderMainView();
+        if (type === 'search' || isSearchInput) {
+            const el = document.getElementById('registre-search-input');
+            if (el) {
+                el.focus();
+                if (typeof selStart === 'number' && typeof selEnd === 'number') {
+                    try { el.setSelectionRange(selStart, selEnd); } catch (e) {}
+                }
+            }
+        }
     },
 
     renderCdgRegistre(container, filterPoleCode = null) {
@@ -322,10 +335,16 @@ window.CCMVR.Modules.Cdg = {
             conventions = conventions.filter(c => c.pole.code === filterPoleCode);
         }
 
+        const isConvSigned = (c) => Boolean(
+            c.statut_signature === 'VALIDE' ||
+            (c.isSignePresidente && c.isSigneAsso) ||
+            c.scan_signe_nom ||
+            localStorage.getItem(`ccmvr_scan_conv_${c.id}`)
+        );
         const totalAll = conventions.length;
-        const signedAll = conventions.filter(c => c.statut_signature === 'VALIDE').length;
-        const pendingAll = conventions.filter(c => c.statut_signature !== 'VALIDE').length;
-        const alertAll = conventions.filter(c => c.progress.daysLeft <= 90).length;
+        const signedAll = conventions.filter(c => isConvSigned(c)).length;
+        const pendingAll = conventions.filter(c => !isConvSigned(c)).length;
+        const alertAll = conventions.filter(c => c.progress && c.progress.daysLeft <= 90).length;
 
         const q = (this.registreSearchQuery || '').trim();
         const filteredConventions = conventions.filter(c => {
@@ -342,8 +361,8 @@ window.CCMVR.Modules.Cdg = {
                     return false;
                 }
             }
-            if (this.registreStatutFilter === 'VALIDE' && c.statut_signature !== 'VALIDE') return false;
-            if (this.registreStatutFilter === 'ATTENTE' && c.statut_signature === 'VALIDE') return false;
+            if (this.registreStatutFilter === 'VALIDE' && !isConvSigned(c)) return false;
+            if (this.registreStatutFilter === 'ATTENTE' && isConvSigned(c)) return false;
             if (this.registreStatutFilter === 'ALERTE' && c.progress.daysLeft > 90) return false;
             if (q) {
                 const hay = `${c.code_hex} ${c.structure.nom_officiel || ''} ${c.structure.siret || ''} ${c.intitule_specifique || ''} ${c.intitule || ''} ${c.nom_fichier_pdf || ''} ${c.type_convention || ''}`.toLowerCase();
@@ -441,9 +460,11 @@ window.CCMVR.Modules.Cdg = {
                                 <i data-lucide="upload" class="w-3.5 h-3.5"></i>
                                 <input type="file" accept=".pdf,.jpg,.png" class="hidden" onchange="CCMVR.App.handleUploadSignedConventionScan(this, '${c.id}')"/>
                             </label>
-                            <button type="button" onclick="CCMVR.App.handleCdgDeleteConvention('${c.id}')" class="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition shadow-2xs" title="Supprimer définitivement cette convention (Purge des tests)">
-                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                            </button>
+                            ${isAdmin ? `
+                                <button type="button" onclick="CCMVR.App.handleCdgDeleteConvention('${c.id}')" class="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition shadow-2xs" title="Supprimer définitivement cette convention (Admin / Purge des tests)">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            ` : ''}
                         </div>
                     </td>
                 </tr>
@@ -543,7 +564,7 @@ window.CCMVR.Modules.Cdg = {
 
                 <div class="card-minimal p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 bg-white">
                     <div class="relative flex-1">
-                        <input type="text" value="${this.registreSearchQuery || ''}" oninput="CCMVR.App.setRegistreFilter('search', this.value)" placeholder="Rechercher par nom d'association, SIREN, code #HEX, intitulé..." class="input-clean pl-3 text-xs font-medium"/>
+                        <input id="registre-search-input" type="text" value="${esc(this.registreSearchQuery || '')}" oninput="CCMVR.App.setRegistreFilter('search', this.value)" placeholder="Rechercher par nom d'association, SIREN, code #HEX, intitulé..." class="input-clean pl-3 text-xs font-medium"/>
                     </div>
                     <select onchange="CCMVR.App.setRegistreFilter('convType', this.value)" class="input-clean sm:w-52 text-xs font-bold">
                         <option value="ALL" ${this.registreTypeFilter === 'ALL' ? 'selected' : ''}>Tous les types de conventions (5)</option>
@@ -829,7 +850,18 @@ window.CCMVR.Modules.Cdg = {
 
     setAssoRegistrySearch(val) {
         this.assoRegistrySearch = (val || '').toLowerCase();
+        const active = document.activeElement;
+        const isInput = active && active.id === 'asso-registry-search-input';
+        const selStart = isInput ? active.selectionStart : null;
+        const selEnd = isInput ? active.selectionEnd : null;
         this.renderMainView();
+        const el = document.getElementById('asso-registry-search-input');
+        if (el) {
+            el.focus();
+            if (typeof selStart === 'number' && typeof selEnd === 'number') {
+                try { el.setSelectionRange(selStart, selEnd); } catch (e) {}
+            }
+        }
     },
 
     renderAssociationsRegistrySpreadsheet(container) {
@@ -877,11 +909,14 @@ window.CCMVR.Modules.Cdg = {
                 gov = JSON.parse(localStorage.getItem('ccmvr_governance_' + s.id) || '{}');
             } catch (e) { gov = {}; }
 
-            const docsBadges = (apiInfo.documents_rna || []).slice(0, 3).map(doc => `
-                <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${(doc.libelle || 'Document').replace(/'/g, "\'")}', url: '${doc.url}', date: '${doc.date || doc.annee || ''}', type: 'RNA', structKey: '${s.id}' })" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition">
-                    <i data-lucide="file-text" class="w-3 h-3 text-indigo-600"></i> ${doc.libelle || 'Pièce'}
+            const docsBadges = (apiInfo.documents_rna || []).slice(0, 3).map(doc => {
+                const escJs = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/[\r\n]/g, ' ');
+                return `
+                <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${escJs(doc.libelle || 'Document')}', url: '${escJs(doc.url || '')}', date: '${escJs(doc.date || doc.annee || '')}', type: 'RNA', structKey: '${escJs(s.id)}' })" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition">
+                    <i data-lucide="file-text" class="w-3 h-3 text-indigo-600"></i> ${window.CCMVR.escapeHtml(doc.libelle || 'Pièce')}
                 </button>
-            `).join(' ');
+            `;
+            }).join(' ');
 
             return `
                 <tr class="border-b border-slate-100 hover:bg-slate-50 transition text-xs">
@@ -961,7 +996,7 @@ window.CCMVR.Modules.Cdg = {
                 <!-- Barre d'ajout / synchronisation directe d'une association par SIREN ou RNA via API Entreprise -->
                 <div class="card-minimal p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-white">
                     <div class="flex-1 flex items-center gap-2">
-                        <input type="text" value="${this.assoRegistrySearch || ''}" oninput="CCMVR.App.setAssoRegistrySearch(this.value)" placeholder="Filtrer les associations (Nom, SIREN, Commune, Président)..." class="input-clean text-xs"/>
+                        <input id="asso-registry-search-input" type="text" value="${window.CCMVR.escapeHtml(this.assoRegistrySearch || '')}" oninput="CCMVR.App.setAssoRegistrySearch(this.value)" placeholder="Filtrer les associations (Nom, SIREN, Commune, Président)..." class="input-clean text-xs"/>
                     </div>
                     <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                         <input type="text" id="quick-api-entreprise-query" placeholder="Ajouter via SIREN (ex: 484392402, 924601966)..." class="input-clean sm:w-80 font-mono-code text-xs"/>
@@ -1079,11 +1114,24 @@ window.CCMVR.Modules.Cdg = {
     openAdminAssoAccess(structId) {
         const store = window.CCMVR.Store;
         if (!store.isSuperAdmin) return;
+        this._adminReturnTab = this.currentTab || 'cdg_associations';
         store.setPersona('STRUCT_' + structId);
         this.currentTab = 'asso_parametres';
         this.renderHeader();
         this.renderNavigation();
         this.renderMainView();
+    },
+
+    returnToCdgFromAdminAssoAccess() {
+        const store = window.CCMVR.Store;
+        if (!store.isSuperAdmin) return;
+        const targetTab = this._adminReturnTab || 'cdg_associations';
+        store.setPersona('admin');
+        this.currentTab = targetTab;
+        this.renderHeader();
+        this.renderNavigation();
+        this.renderMainView();
+        this.toast('Retour sur le pilotage Contrôle de Gestion.', 'info');
     },
 
     async handleCdgDeleteStructure(structId) {
@@ -1212,7 +1260,11 @@ window.CCMVR.Modules.Cdg = {
                 api.statuts_pdf_url || '',
                 api.dirigeants_pdf_url || ''
             ];
-            return cols.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';');
+            return cols.map(v => {
+                let sVal = String(v ?? '');
+                if (/^[=+\-@]/.test(sVal)) sVal = "'" + sVal;
+                return `"${sVal.replace(/"/g, '""')}"`;
+            }).join(';');
         });
 
         const csvContent = '\ufeff' + headers.join(';') + '\n' + rows.join('\n');
@@ -1754,8 +1806,9 @@ foreach ($item in $items) {
 $csvPath = Join-Path $convBaseDir "00_REGISTRE_CONVENTIONS.csv"
 $csvLines = @("ID;TYPE;SIGNATAIRE;OBJET;STATUT;DATE DEBUT;DATE FIN;CHEMIN RELATIF;SERVICE;MONTANT;OBSERVATIONS")
 
+$csvEsc = { param($v) $s = [string]$v; if ($s -match '^[=+\-@]') { $s = "'" + $s }; '"' + ($s -replace '"', '""') + '"' }
 foreach ($r in $registreRows) {
-    $line = "$($r.ID);$($r.TYPE);$($r.SIGNATAIRE);$($r.OBJET);$($r.STATUT);$($r.DATE_DEBUT);$($r.DATE_FIN);$($r.CHEMIN_RELATIF);$($r.SERVICE);$($r.MONTANT);$($r.OBSERVATIONS)"
+    $line = (@($r.ID, $r.TYPE, $r.SIGNATAIRE, $r.OBJET, $r.STATUT, $r.DATE_DEBUT, $r.DATE_FIN, $r.CHEMIN_RELATIF, $r.SERVICE, $r.MONTANT, $r.OBSERVATIONS) | ForEach-Object { & $csvEsc $_ }) -join ';'
     $csvLines += $line
 }
 
@@ -1874,16 +1927,31 @@ Read-Host
                             </div>
                         </div>
                     </td>
-                    <td class="py-3 px-4">
+                    <td class="py-3 px-4 space-y-1.5">
                         <select id="role-select-${safeKey}" class="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800 focus:ring-2 focus:ring-blue-500">
                             <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>🛡️ Contrôle de Gestion / DGS</option>
                             <option value="pole_metier" ${u.role === 'pole_metier' ? 'selected' : ''}>📋 Pôle Métier Instructeur</option>
                             <option value="pole_accueil" ${u.role === 'pole_accueil' ? 'selected' : ''}>🚐 Service Accueil (Minibus)</option>
                             <option value="pole_batiments" ${u.role === 'pole_batiments' ? 'selected' : ''}>🏛️ Pôle Bâtiments & Régie</option>
                             <option value="service_technique" ${u.role === 'service_technique' ? 'selected' : ''}>🔧 Chef des Services Techniques</option>
+                            <option value="agent_technique" ${u.role === 'agent_technique' ? 'selected' : ''}>🛠️ Agent Technique (Mobile)</option>
                             <option value="elu" ${u.role === 'elu' ? 'selected' : ''}>🏛️ Élu / Commission (Lecture seule)</option>
                             <option value="association" ${u.role === 'association' ? 'selected' : ''}>🤝 Espace Association</option>
                         </select>
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-[10px] font-bold text-slate-500">Pôle :</span>
+                            <select id="pole-select-${safeKey}" class="text-[11px] font-semibold border border-slate-200 rounded-lg px-2 py-1 bg-slate-50 text-slate-700">
+                                <option value="" ${!u.pole_code ? 'selected' : ''}>— Aucun / Multi —</option>
+                                <option value="CDG" ${u.pole_code === 'CDG' ? 'selected' : ''}>CDG (Contrôle de Gestion)</option>
+                                <option value="SPORT" ${u.pole_code === 'SPORT' ? 'selected' : ''}>SPORT</option>
+                                <option value="ENFANCE" ${u.pole_code === 'ENFANCE' ? 'selected' : ''}>ENFANCE</option>
+                                <option value="CULTURE" ${u.pole_code === 'CULTURE' ? 'selected' : ''}>CULTURE</option>
+                                <option value="TOURISME" ${u.pole_code === 'TOURISME' ? 'selected' : ''}>TOURISME</option>
+                                <option value="ECONOMIE" ${u.pole_code === 'ECONOMIE' ? 'selected' : ''}>ECONOMIE</option>
+                                <option value="ACCUEIL" ${u.pole_code === 'ACCUEIL' ? 'selected' : ''}>ACCUEIL</option>
+                                <option value="BATIMENTS" ${u.pole_code === 'BATIMENTS' ? 'selected' : ''}>BATIMENTS</option>
+                            </select>
+                        </div>
                     </td>
                     <td class="py-3 px-4">
                         <div class="flex items-center gap-2">
@@ -1973,20 +2041,23 @@ Read-Host
         const roleSelect = document.getElementById(`role-select-${safeKey}`);
         if (!roleSelect) return;
         const newRole = roleSelect.value;
+        const poleSelect = document.getElementById(`pole-select-${safeKey}`);
+        const newPoleCode = poleSelect ? (poleSelect.value || null) : undefined;
         const permMinibus = !!document.getElementById(`perm-minibus-${safeKey}`)?.checked;
         const permTarifs = !!document.getElementById(`perm-tarifs-${safeKey}`)?.checked;
         const permVisa = !!document.getElementById(`perm-visa-${safeKey}`)?.checked;
         const permissions = { minibus: permMinibus, tarifs: permTarifs, visa: permVisa };
 
         try {
-            await window.CCMVR.Store.updateProfileRole(email, newRole, permissions);
-            this.toast(`Droits de ${email} mis à jour avec succès : rôle « ${newRole} » actif !`, 'success');
+            await window.CCMVR.Store.updateProfileRole(email, newRole, permissions, newPoleCode);
+            this.toast(`Droits de ${email} mis à jour avec succès : rôle « ${newRole} »${newPoleCode ? ` (Pôle ${newPoleCode})` : ''} actif !`, 'success');
             const cfg = window.CCMVR.CONFIG;
             if (cfg.PERSONAS) {
                 const personaKey = Object.keys(cfg.PERSONAS).find(k => (cfg.PERSONAS[k].email || '').toLowerCase() === email.toLowerCase());
                 if (personaKey) {
                     cfg.PERSONAS[personaKey].role = newRole;
                     cfg.PERSONAS[personaKey].permissions = permissions;
+                    if (newPoleCode !== undefined) cfg.PERSONAS[personaKey].pole_code = newPoleCode;
                 }
             }
         } catch (err) {

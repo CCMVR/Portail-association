@@ -15,7 +15,8 @@ window.CCMVR.Modules.Regie = {
         const tarifKm = minibusType ? store.getTarifUnitaire(minibusType.id, annee) : 0.48;
         const reservations = store.getEnrichedPrestations(null, annee).filter(p => p.type_code === 'MINIBUS_KM');
 
-        const structuresOptions = store.state.structures.map(s => `<option value="${s.id}">${s.nom_officiel}</option>`).join('');
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
+        const structuresOptions = store.state.structures.map(s => `<option value="${esc(s.id)}">${esc(s.nom_officiel)}</option>`).join('');
 
         const rowsHtml = reservations.map(r => {
             let edl = null;
@@ -35,20 +36,20 @@ window.CCMVR.Modules.Regie = {
             return `
                 <tr class="border-b border-slate-100 hover:bg-slate-50 transition">
                     <td class="py-3 px-4 text-xs font-semibold text-slate-900">${fin.formatDate(r.date_debut)}</td>
-                    <td class="py-3 px-4 text-xs font-bold text-slate-800">${r.structure_nom}</td>
+                    <td class="py-3 px-4 text-xs font-bold text-slate-800">${esc(r.structure_nom)}</td>
                     <td class="py-3 px-4 text-xs text-slate-700">
                         <div class="font-bold text-slate-900 flex items-center gap-1.5">
-                            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono-code text-[10px] font-bold">${immat}</span>
-                            <span>${condNom}</span>
+                            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono-code text-[10px] font-bold">${esc(immat)}</span>
+                            <span>${esc(condNom)}</span>
                         </div>
-                        <div class="text-[11px] text-slate-500">${condPermis} • Caution : ${edl?.caution_numero ? edl.caution_numero : '500 € OK'}</div>
+                        <div class="text-[11px] text-slate-500">${esc(condPermis)} • Caution : ${esc(edl?.caution_numero ? edl.caution_numero : '500 € OK')}</div>
                     </td>
                     <td class="py-3 px-4 text-center font-mono-code text-xs font-bold">${kmParcourus} km</td>
                     <td class="py-3 px-4 text-right font-mono-code text-xs text-slate-500">${fin.formatCurrency(r.tarif_unitaire_applique || tarifKm)} / km</td>
                     <td class="py-3 px-4 text-right font-mono-code text-xs font-extrabold text-emerald-700">${fin.formatCurrency(montantTotal)}</td>
                     <td class="py-3 px-4 text-center">
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isClos ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                            ${isClos ? '✓ État des Lieux Clos' : 'â³ En cours (Départ validé)'}
+                            ${isClos ? '✓ État des Lieux Clos' : '⏳ En cours (Départ validé)'}
                         </span>
                     </td>
                     <td class="py-3 px-4 text-right">
@@ -162,7 +163,7 @@ window.CCMVR.Modules.Regie = {
                             <!-- État des lieux de départ pré-rempli par l'accueil -->
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">État des lieux départ & Anomalies préexistantes</label>
-                                <textarea id="mb-dep-anomalies" rows="2" class="input-clean text-xs" placeholder="Noter ici les éventuels défauts préexistants sur le véhicule...">Véhicule propre. Rayure superficielle aile arrière droite (15 cm). Plein carburant effectué (4/4).</textarea>
+                                <textarea id="mb-dep-anomalies" rows="2" class="input-clean text-xs" placeholder="Noter ici les éventuels défauts préexistants constatés au départ (ou laisser vierge si RAS)..."></textarea>
                             </div>
 
                             <div>
@@ -233,6 +234,38 @@ window.CCMVR.Modules.Regie = {
         const cautionBanque = document.getElementById('mb-caution-banque')?.value.trim() || '';
         const depAnomalies = document.getElementById('mb-dep-anomalies')?.value.trim() || '';
         const obs = document.getElementById('mb-obs').value.trim();
+
+        if (!dateDebut || !dateFin) {
+            this.toast('Veuillez renseigner les dates de départ et de retour.', 'warning');
+            return;
+        }
+        if (dateFin < dateDebut) {
+            this.toast('La date de retour doit être postérieure ou égale à la date de départ.', 'error');
+            return;
+        }
+        const immatCode = immat.split(' ')[0];
+        const existingMinibus = (store.state.prestations_nature_consommees || []).filter(p => {
+            const t = (store.state.types_prestations_nature || []).find(x => x.id === p.type_prestation_id);
+            return t?.code === 'MINIBUS_KM';
+        });
+        const conflict = existingMinibus.find(r => {
+            let rImmat = 'GK-412-VR';
+            try {
+                if (r.observations && String(r.observations).startsWith('{')) {
+                    const parsed = JSON.parse(r.observations);
+                    if (parsed.immatriculation) rImmat = String(parsed.immatriculation).split(' ')[0];
+                }
+            } catch (_) {}
+            if (rImmat !== immatCode) return false;
+            const rDeb = (r.date_debut || '').slice(0, 10);
+            const rFin = (r.date_fin || r.date_debut || '').slice(0, 10);
+            if (!rDeb) return false;
+            return dateDebut <= rFin && dateFin >= rDeb;
+        });
+        if (conflict) {
+            this.toast(`Conflit de planning : le véhicule ${immatCode} est déjà réservé du ${conflict.date_debut} au ${conflict.date_fin || conflict.date_debut}.`, 'error');
+            return;
+        }
 
         const edlPayload = {
             immatriculation: immat,
@@ -306,7 +339,7 @@ window.CCMVR.Modules.Regie = {
         const depCarb = edl.depart_carburant || '4/4 (Plein)';
         const depPropInt = edl.depart_proprete_int || 'Très propre';
         const depPropExt = edl.depart_proprete_ext || 'Propre';
-        const depAnomalies = edl.depart_anomalies || 'Véhicule propre. Rayure superficielle aile arrière droite (15 cm).';
+        const depAnomalies = edl.depart_anomalies || '';
         const retKm = edl.retour_km !== undefined ? edl.retour_km : (depKm + (p.quantite || 250));
         const retKmDiff = Math.max(0, retKm - depKm);
         const retCarb = edl.retour_carburant || '4/4 (Plein)';
@@ -317,12 +350,14 @@ window.CCMVR.Modules.Regie = {
         const isClos = Boolean(edl.etat_des_lieux_clos);
         const tarifKm = parseFloat(p.tarif_unitaire_applique) || 0.48;
 
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
         const modal = document.getElementById('universal-modal');
         const content = document.getElementById('universal-modal-content');
         if (!modal || !content) return;
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full overflow-hidden my-8 animate-scale-in text-slate-800';
 
         content.innerHTML = `
-            <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full mx-auto overflow-hidden animate-scale-in text-slate-800">
+            <div class="w-full text-slate-800">
                 <!-- En-tête -->
                 <div class="p-5 bg-gradient-to-r from-cyan-900 via-blue-950 to-slate-900 text-white flex items-center justify-between">
                     <div>
@@ -331,7 +366,7 @@ window.CCMVR.Modules.Regie = {
                                 Document Officiel Dématérialisé (100% Textuel)
                             </span>
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-mono-code font-bold bg-white/10 text-white">
-                                ${immat}
+                                ${esc(immat)}
                             </span>
                         </div>
                         <h2 class="text-base font-extrabold text-white mt-1">État des Lieux Contradictoire — Minibus CCMVR</h2>
@@ -491,7 +526,7 @@ window.CCMVR.Modules.Regie = {
                                     <select id="edl-caution-statut" class="input-clean text-xs font-semibold">
                                         <option value="RESTITUEE" ${cautionStatut === 'RESTITUEE' ? 'selected' : ''}>✓ Caution Restituée</option>
                                         <option value="RETENUE" ${cautionStatut === 'RETENUE' ? 'selected' : ''}>⚠️ Caution Retenue (Dégâts)</option>
-                                        <option value="EN_ATTENTE" ${cautionStatut === 'EN_ATTENTE' ? 'selected' : ''}>â³ En attente de contrôle</option>
+                                        <option value="EN_ATTENTE" ${cautionStatut === 'EN_ATTENTE' ? 'selected' : ''}>⏳ En attente de contrôle</option>
                                     </select>
                                 </div>
                                 <div class="flex items-center pt-4">
@@ -554,7 +589,17 @@ window.CCMVR.Modules.Regie = {
         const isClos = Boolean(document.getElementById('edl-clos')?.checked);
         const kmParcourus = Math.max(0, retKm - depKm);
 
+        const store = window.CCMVR.Store;
+        const existingPresta = (store.state.prestations_nature_consommees || []).find(x => x.id === prestationId);
+        let existingObs = {};
+        try {
+            if (existingPresta?.observations && String(existingPresta.observations).trim().startsWith('{')) {
+                existingObs = JSON.parse(existingPresta.observations);
+            }
+        } catch (_) { existingObs = {}; }
+
         const edlPayload = {
+            ...existingObs,
             conducteur_nom: condNom,
             conducteur_permis: condPermis,
             caution_details: caution,
@@ -575,7 +620,7 @@ window.CCMVR.Modules.Regie = {
         };
 
         try {
-            await window.CCMVR.Store.saveEtatDesLieuxPrestation(prestationId, edlPayload);
+            await store.saveEtatDesLieuxPrestation(prestationId, edlPayload);
             this.closeModal();
             this.renderMainView();
             this.toast(`État des lieux enregistré avec succès (${kmParcourus} km validés) !`, 'success');
@@ -698,26 +743,45 @@ window.CCMVR.Modules.Regie = {
     renderNatPointageRegie(container) {
         const store = window.CCMVR.Store;
         const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
         const annee = store.activeMillesime;
+        const defaultDate = new Date().getFullYear() === Number(annee) ? new Date().toISOString().slice(0, 10) : `${annee}-01-15`;
         const prestations = store.getEnrichedPrestations(null, annee);
-        const structuresOptions = store.state.structures.map(s => `<option value="${s.id}">${s.nom_officiel}</option>`).join('');
+        const structuresOptions = store.state.structures.map(s => `<option value="${esc(s.id)}">${esc(s.nom_officiel)}</option>`).join('');
         const typesOptions = store.state.types_prestations_nature
             .filter(t => t.code !== 'MINIBUS_KM')
             .map(t => {
                 const tarif = store.getTarifUnitaire(t.id, annee);
-                return `<option value="${t.id}" data-tarif="${tarif}" data-unite="${t.unite_mesure}">[${t.pole_gestionnaire}] ${t.libelle} (${fin.formatCurrency(tarif)} / ${t.unite_mesure})</option>`;
+                return `<option value="${esc(t.id)}" data-tarif="${tarif}" data-unite="${esc(t.unite_mesure)}">[${esc(t.pole_gestionnaire)}] ${esc(t.libelle)} (${fin.formatCurrency(tarif)} / ${esc(t.unite_mesure)})</option>`;
             }).join('');
+
+        const formatPrestaObs = (raw) => {
+            if (!raw) return '—';
+            const str = String(raw).trim();
+            if (!str.startsWith('{')) return esc(str);
+            try {
+                const j = JSON.parse(str);
+                const parts = [];
+                if (j.immatriculation) parts.push(`Véhicule ${j.immatriculation}`);
+                if (j.motif) parts.push(j.motif);
+                if (j.conducteur_nom) parts.push(`Cond. : ${j.conducteur_nom}`);
+                if (j.etat_des_lieux_clos) parts.push('EDL clos');
+                return esc(parts.join(' • ') || 'Sortie / Prestation');
+            } catch (_) {
+                return esc(str);
+            }
+        };
 
         const rowsHtml = prestations.map(p => `
             <tr class="border-b border-slate-100 hover:bg-slate-50 transition">
                 <td class="py-3 px-4 text-xs text-slate-600">${fin.formatDate(p.date_debut)}</td>
-                <td class="py-3 px-4 text-xs font-bold text-slate-900">${p.structure_nom}</td>
+                <td class="py-3 px-4 text-xs font-bold text-slate-900">${esc(p.structure_nom)}</td>
                 <td class="py-3 px-4">
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">${p.pole_gestionnaire}</span>
-                    <span class="text-xs font-medium text-slate-800 ml-1">${p.type_libelle}</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">${esc(p.pole_gestionnaire)}</span>
+                    <span class="text-xs font-medium text-slate-800 ml-1">${esc(p.type_libelle)}</span>
                 </td>
-                <td class="py-3 px-4 text-xs text-slate-500">${p.observations || '—'}</td>
-                <td class="py-3 px-4 text-center font-mono-code text-xs font-semibold">${p.quantite} ${p.unite}</td>
+                <td class="py-3 px-4 text-xs text-slate-500">${formatPrestaObs(p.observations)}</td>
+                <td class="py-3 px-4 text-center font-mono-code text-xs font-semibold">${p.quantite} ${esc(p.unite)}</td>
                 <td class="py-3 px-4 text-right font-mono-code text-xs text-slate-500">${fin.formatCurrency(p.tarif_unitaire_applique)}</td>
                 <td class="py-3 px-4 text-right font-mono-code text-xs font-extrabold text-emerald-700">${fin.formatCurrency(p.montant_total_valorise)}</td>
             </tr>
@@ -768,7 +832,7 @@ window.CCMVR.Modules.Regie = {
                             <div class="grid grid-cols-2 gap-2">
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1">Date d'intervention</label>
-                                    <input type="date" id="regie-date" required value="${annee}-05-18" class="input-clean"/>
+                                    <input type="date" id="regie-date" required value="${defaultDate}" class="input-clean"/>
                                 </div>
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1">Quantité (heures, jours, unités)</label>
@@ -1036,12 +1100,8 @@ window.CCMVR.Modules.Regie = {
 
     // ==========================================================================
     // 6. PANEL COMPLET DES CONVENTIONS, JAUGE TEMPORELLE, ÉDITEUR ANNEXE 1 & FAQ
+    // (Propriétés d'état gérées dans CCMVR.Modules.Cdg sans collision)
     // ==========================================================================
-    registreSearchQuery: '',
-    registrePoleFilter: 'ALL',
-    registreStatutFilter: 'ALL',
-    registreTypeFilter: 'ALL',
-    activePoleAnnexeType: 'COM_OBJECTIFS'
 
 };
 

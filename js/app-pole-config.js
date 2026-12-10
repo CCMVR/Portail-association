@@ -769,23 +769,6 @@ window.CCMVR.Modules.PoleConfig = {
         this.renderPoleCriteresConfig();
     },
 
-    async handleResetSportGrid() {
-        if (!confirm('Réinitialiser la catégorie Sport aux paramètres officiels par défaut (7 volets, point à 5,25 €) ?')) return;
-        const store = window.CCMVR.Store;
-        const poleCode = store.currentUser?.pole_code || 'SPORT';
-        const defGrid = window.CCMVR.CONFIG.GRILLES_POLES?.SPORT?.categories?.[0];
-        if (defGrid) {
-            try {
-                await store.savePoleCategory(poleCode, JSON.parse(JSON.stringify(defGrid)));
-            } catch (err) {
-                this.toast('Erreur réinitialisation : ' + (err.message || err), 'error');
-                return;
-            }
-        }
-        this.toast('Dispositif réinitialisé aux normes officielles CCMVR.', 'info');
-        this.renderPoleCriteresConfig();
-    },
-
     openEditCritereModal(voletId, critereCode = null) {
         const store = window.CCMVR.Store;
         const poleCode = store.currentUser?.pole_code || 'SPORT';
@@ -1120,7 +1103,12 @@ window.CCMVR.Modules.PoleConfig = {
                 v.justificatif_label = justifLabel;
             }
         } else {
-            const newId = 'volet_' + (category.volets.length + 1);
+            const existingNums = category.volets.map(v => {
+                const m = String(v.id || '').match(/^volet_(\d+)$/);
+                return m ? parseInt(m[1], 10) : (Number(v.numero) || 0);
+            });
+            const maxNum = existingNums.length > 0 ? Math.max(...existingNums) : 0;
+            const newId = 'volet_' + (maxNum + 1);
             category.volets.push({
                 id: newId,
                 numero: category.volets.length + 1,
@@ -1132,10 +1120,14 @@ window.CCMVR.Modules.PoleConfig = {
             });
         }
 
-        store.savePoleCategory(poleCode, category);
-        this.closeModal();
-        this.toast(`Volet « ${titre} » enregistré avec succès !`, 'success');
-        this.renderPoleCriteresConfig();
+        try {
+            await store.savePoleCategory(poleCode, category);
+            this.closeModal(true);
+            this.toast(`Volet « ${titre} » enregistré avec succès !`, 'success');
+            this.renderPoleCriteresConfig();
+        } catch (err) {
+            this.toast('Erreur sauvegarde volet : ' + (err.message || err), 'error');
+        }
     },
 
     async handleDeleteVolet(voletId) {

@@ -176,9 +176,9 @@ window.CCMVR.CONFIG = {
         {
             id: 3,
             min: 23000,
-            max: 50000,
-            label: 'Palier 3 (23 000 € à 50 000 € — Seuil Loi 2000-321)',
-            shortDesc: 'Visa Contrôle de Gestion + CPO Pluriannuelle obligatoire',
+            max: 153000,
+            label: 'Palier 3 (23 000 € à 153 000 € — Seuil Loi 2000-321)',
+            shortDesc: 'Visa Contrôle de Gestion + CPO Pluriannuelle obligatoire (Certification Président/Trésorier dès 75 k€, Art. L. 2313-1-1 CGCT)',
             budgetType: 'ANALYTIQUE',
             visaCdgRequis: true,
             typeActe: 'Convention Pluriannuelle d\'Objectifs (CPO 3-4 ans)',
@@ -186,13 +186,13 @@ window.CCMVR.CONFIG = {
         },
         {
             id: 4,
-            min: 50000,
+            min: 153000,
             max: Infinity,
-            label: 'Palier 4 (> 50 000 € — Partenariat Stratégique)',
-            shortDesc: 'Audit financier approfondi + Visa CdG + CPO renforcée',
+            label: 'Palier 4 (≥ 153 000 € — Seuil Légal CAC Art. L. 612-4 C. com.)',
+            shortDesc: 'Audit financier approfondi + Visa CdG + CPO renforcée + Certification Commissaire aux Comptes & publication JOAFE',
             budgetType: 'ANALYTIQUE',
             visaCdgRequis: true,
-            typeActe: 'CPOM Pluriannuelle Renforcée (3-4 ans) + Contrôle CAC',
+            typeActe: 'CPOM Pluriannuelle Renforcée (3-4 ans) + Contrôle CAC (Art. L. 612-4 C. com.)',
             color: 'bg-purple-50 text-purple-900 border-purple-200'
         }
     ],
@@ -200,7 +200,7 @@ window.CCMVR.CONFIG = {
     // Guide réglementaire Le Compte Asso (lecompteasso.associations.gouv.fr) & Démarches DJEPVA
     LE_COMPTE_ASSO: {
         url_base: 'https://lecompteasso.associations.gouv.fr',
-        url_documents_template: 'https://lecompteasso.associations.gouv.fr/v2/associations/4050148/informations-administratives/documents',
+        url_documents_template: 'https://lecompteasso.associations.gouv.fr/',
         seuil_conventionnement_obligatoire: 23000,
         textes_reference: 'Loi n° 2000-321 du 12 avril 2000, Décret n° 2001-495 & Art. L. 1611-4 du CGCT',
         DOCUMENTS_OFFICIELS: [
@@ -536,8 +536,8 @@ window.CCMVR.CONFIG = {
         },
         {
             num: 8,
-            titre: 'Soutiens en nature et Attestation Annuelle (Art. L. 2313-1 CGCT)',
-            contenu: 'Les mises à disposition gracieuses de locaux, d’équipements sportifs ou culturels, de minibus communautaires, de prestations techniques ou de licences informatiques constituent des subventions indirectes en nature. Elles sont comptabilisées au fil de l’eau et font l’objet d’une « Attestation Annuelle de Concours en Nature » valorisée en coût complet et annexée au budget de la collectivité.'
+            titre: 'Soutiens en nature et Attestation Annuelle (Art. L. 2313-1 & L. 5211-36 CGCT)',
+            contenu: 'Les mises à disposition gracieuses de locaux, d’équipements sportifs ou culturels, de minibus communautaires, de prestations techniques ou de licences informatiques constituent des subventions indirectes en nature. Elles sont comptabilisées au fil de l’eau et font l’objet d’une « Attestation Annuelle de Concours en Nature » valorisée en coût complet et annexée au budget de la collectivité (articles L. 2313-1 et L. 5211-36 du CGCT).'
         },
         {
             num: 9,
@@ -601,8 +601,8 @@ window.CCMVR.CONFIG = {
             },
             {
                 num: 8,
-                titre: 'Soutiens en nature et Attestation Annuelle (Art. L. 2313-1 CGCT)',
-                contenu: 'Les mises à disposition gracieuses de locaux, d’équipements sportifs ou culturels, de minibus communautaires, de prestations techniques ou de licences informatiques constituent des subventions indirectes en nature. Elles sont comptabilisées au fil de l’eau et font l’objet d’une « Attestation Annuelle de Concours en Nature » valorisée en coût complet et annexée au budget de la collectivité.'
+                titre: 'Soutiens en nature et Attestation Annuelle (Art. L. 2313-1 & L. 5211-36 CGCT)',
+                contenu: 'Les mises à disposition gracieuses de locaux, d’équipements sportifs ou culturels, de minibus communautaires, de prestations techniques ou de licences informatiques constituent des subventions indirectes en nature. Elles sont comptabilisées au fil de l’eau et font l’objet d’une « Attestation Annuelle de Concours en Nature » valorisée en coût complet et annexée au budget de la collectivité (articles L. 2313-1 et L. 5211-36 du CGCT).'
             },
             {
                 num: 9,
@@ -653,8 +653,8 @@ window.CCMVR.CONFIG = {
             },
             {
                 num: 6,
-                titre: 'Valorisation des concours en nature (Art. L. 2313-1 CGCT)',
-                contenu: 'Le kilométrage parcouru est valorisé selon le barème kilométrique officiel en vigueur fixé par délibération du Conseil Communautaire. Le montant correspondant est intégré à l’Attestation Annuelle de Concours en Nature de l’Association.'
+                titre: 'Valorisation des concours en nature (Art. L. 2313-1 & L. 5211-36 CGCT)',
+                contenu: 'Le kilométrage parcouru est valorisé selon le barème kilométrique officiel en vigueur fixé par délibération du Conseil Communautaire. Le montant correspondant est intégré à l’Attestation Annuelle de Concours en Nature de l’Association (articles L. 2313-1 et L. 5211-36 du CGCT).'
             },
             {
                 num: 7,
@@ -663,8 +663,8 @@ window.CCMVR.CONFIG = {
             },
             {
                 num: 8,
-                titre: 'Sanctions, suspension et résiliation',
-                contenu: 'En cas de dégradations répétées, de retards injustifiés, de manquement aux consignes de sécurité ou d’infractions graves, la CCMVR peut suspendre ou résilier sans préavis la présente convention de mise à disposition.'
+                titre: 'Durée ferme, exclusion de tacite reconduction, sanctions et résiliation',
+                contenu: 'La présente convention est conclue pour une durée ferme déterminée ; elle ne peut en aucun cas faire l’objet d’une prorogation par tacite reconduction. En cas de dégradations répétées, de retards injustifiés, de manquement aux consignes de sécurité ou d’infractions graves, la CCMVR peut suspendre ou résilier sans préavis la présente convention de mise à disposition.'
             },
             {
                 num: 9,
@@ -700,8 +700,8 @@ window.CCMVR.CONFIG = {
             },
             {
                 num: 6,
-                titre: 'Gratuité, redevance domaniale et valorisation en nature (Art. L. 2313-1 CGCT)',
-                contenu: 'L’avantage résultant de la mise à disposition gracieuse ou à tarif préférentiel des locaux et des fluides associés (chauffage, électricité, eau) est valorisé au coût complet et consigné dans l’Attestation Annuelle de Concours en Nature de la collectivité.'
+                titre: 'Gratuité, redevance domaniale et valorisation en nature (Art. L. 2313-1 & L. 5211-36 CGCT)',
+                contenu: 'L’avantage résultant de la mise à disposition gracieuse ou à tarif préférentiel des locaux et des fluides associés (chauffage, électricité, eau) est valorisé au coût complet et consigné dans l’Attestation Annuelle de Concours en Nature de la collectivité (articles L. 2313-1 et L. 5211-36 du CGCT).'
             },
             {
                 num: 7,
@@ -710,8 +710,8 @@ window.CCMVR.CONFIG = {
             },
             {
                 num: 8,
-                titre: 'Suspension pour intérêt général et résiliation',
-                contenu: 'La CCMVR se réserve le droit de suspendre temporairement la mise à disposition pour des impératifs d’intérêt public, de sécurité ou de travaux d’entretien, moyennant un préavis raisonnable sauf urgence.'
+                titre: 'Durée ferme, exclusion de tacite reconduction, suspension et résiliation',
+                contenu: 'La présente convention est conclue pour une durée ferme déterminée ; elle ne peut en aucun cas faire l’objet d’une tacite reconduction. La CCMVR se réserve le droit de suspendre temporairement la mise à disposition pour des impératifs d’intérêt public, de sécurité ou de travaux d’entretien, moyennant un préavis raisonnable sauf urgence.'
             },
             {
                 num: 9,
@@ -747,8 +747,8 @@ window.CCMVR.CONFIG = {
             },
             {
                 num: 6,
-                titre: 'Pointage contradictoire et valorisation horaire (Art. L. 2313-1 CGCT)',
-                contenu: 'Un relevé d’heures d’intervention est émargé contradictoirement après chaque prestation. Le volume horaire est valorisé au coût horaire chargé arrêté dans la grille tarifaire de la CCMVR et intégré à l’Attestation Annuelle de Concours en Nature.'
+                titre: 'Pointage contradictoire et valorisation horaire (Art. L. 2313-1 & L. 5211-36 CGCT)',
+                contenu: 'Un relevé d’heures d’intervention est émargé contradictoirement après chaque prestation. Le volume horaire est valorisé au coût horaire chargé arrêté dans la grille tarifaire de la CCMVR et intégré à l’Attestation Annuelle de Concours en Nature (articles L. 2313-1 et L. 5211-36 du CGCT).'
             },
             {
                 num: 7,
@@ -757,8 +757,8 @@ window.CCMVR.CONFIG = {
             },
             {
                 num: 8,
-                titre: 'Modification, dénonciation et résiliation',
-                contenu: 'La présente convention peut être résiliée par l’une ou l’autre des parties sous réserve d’un préavis d’un mois, ou sans délai en cas d’inexécution grave constatée par l’une des parties.'
+                titre: 'Durée ferme, exclusion de tacite reconduction, modification et résiliation',
+                contenu: 'La présente convention est conclue pour une durée ferme déterminée et exclut toute tacite reconduction. Elle peut être résiliée par l’une ou l’autre des parties sous réserve d’un préavis d’un mois, ou sans délai en cas d’inexécution grave constatée par l’une des parties.'
             },
             {
                 num: 9,
@@ -998,7 +998,7 @@ window.CCMVR.CONFIG = {
                 },
                 {
                     id: 'mb_4',
-                    titre: 'Valorisation de l’avantage en nature (Art. L. 2313-1 CGCT)',
+                    titre: 'Valorisation de l’avantage en nature (Art. L. 2313-1 & L. 5211-36 CGCT)',
                     texte: 'Chaque déplacement fait l’objet d’une valorisation au barème kilométrique annuel arrêté par la CCMVR, intégrée à l’Attestation Annuelle de Concours en Nature.'
                 }
             ]
@@ -1025,7 +1025,7 @@ window.CCMVR.CONFIG = {
                 {
                     id: 'loc_4',
                     titre: 'Redevance / Gratuité et valorisation en coût complet',
-                    texte: 'Conformément au Code Général de la Propriété des Personnes Publiques (CGPPP) et à l’article L. 2313-1 du CGCT, la valeur locative et les fluides horaires sont comptabilisés en concours en nature au tarif millésimé de la collectivité.'
+                    texte: 'Conformément au Code Général de la Propriété des Personnes Publiques (CGPPP) et aux articles L. 2313-1 et L. 5211-36 du CGCT, la valeur locative et les fluides horaires sont comptabilisés en concours en nature au tarif millésimé de la collectivité.'
                 }
             ]
         },

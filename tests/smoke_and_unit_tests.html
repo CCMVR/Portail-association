@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>CCMVR — Suite Anti-Régression & Tests Unitaires V8</title>
+    <script>
+        (function () {
+            window.__testRuntimeErrors = [];
+            window.addEventListener('error', function (ev) {
+                window.__testRuntimeErrors.push({
+                    type: 'error',
+                    message: ev.message || String(ev.error || 'Unknown error'),
+                    filename: ev.filename || '',
+                    lineno: ev.lineno || 0,
+                    colno: ev.colno || 0
+                });
+            });
+            window.addEventListener('unhandledrejection', function (ev) {
+                window.__testRuntimeErrors.push({
+                    type: 'unhandledrejection',
+                    message: ev.reason ? (ev.reason.message || String(ev.reason)) : 'Unhandled rejection'
+                });
+            });
+
+            // Stub complet de window.supabase pour exécution locale sans réseau
+            function makeQueryBuilder() {
+                const qb = {
+                    select: function () { return qb; },
+                    insert: function () { return qb; },
+                    update: function () { return qb; },
+                    upsert: function () { return qb; },
+                    delete: function () { return qb; },
+                    eq: function () { return qb; },
+                    neq: function () { return qb; },
+                    ilike: function () { return qb; },
+                    like: function () { return qb; },
+                    in: function () { return qb; },
+                    is: function () { return qb; },
+                    order: function () { return qb; },
+                    limit: function () { return qb; },
+                    maybeSingle: function () { return Promise.resolve({ data: null, error: null }); },
+                    single: function () { return Promise.resolve({ data: { id: 'stub-id', code_hex: 'STUB1' }, error: null }); },
+                    then: function (resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); }
+                };
+                return qb;
+            }
+
+            window.supabase = {
+                createClient: function () {
+                    return {
+                        auth: {
+                            getSession: function () { return Promise.resolve({ data: { session: null }, error: null }); },
+                            getUser: function () { return Promise.resolve({ data: { user: null }, error: null }); },
+                            onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; },
+                            signOut: function () { return Promise.resolve({ error: null }); }
+                        },
+                        from: function () { return makeQueryBuilder(); },
+                        rpc: function () { return Promise.resolve({ data: null, error: null }); },
+                        storage: {
+                            from: function () {
+                                return {
+                                    upload: function () { return Promise.resolve({ data: {}, error: null }); },
+                                    remove: function () { return Promise.resolve({ data: [], error: null }); },
+                                    createSignedUrl: function () { return Promise.resolve({ data: { signedUrl: 'https://example.invalid/signed.pdf' }, error: null }); }
+                                };
+                            }
+                        },
+                        functions: {
+                            invoke: function () { return Promise.resolve({ data: { success: true }, error: null }); }
+                        }
+                    };
+                }
+            };
+
+            window.lucide = { createIcons: function () {} };
+        })();
+    </script>
+</head>
+<body data-tests-done="0">
+    <!-- Stubs DOM requis par CCMVR.App.init() -->
+    <div id="global-loader" style="display:none;"></div>
+    <div id="auth-screen" style="display:none;"></div>
+    <aside id="app-sidebar"></aside>
+    <div id="sidebar-resizer"></div>
+    <button id="sidebar-reopen-edge-btn" style="display:none;"></button>
+    <header id="app-header"></header>
+    <div id="app-subnav"></div>
+    <main id="app-main"></main>
+    <div id="universal-modal" class="hidden" aria-hidden="true">
+        <div id="universal-modal-content"></div>
+    </div>
+    <div id="toast-container"></div>
+    <nav id="mobile-tech-nav"></nav>
+
+    <pre id="test-results">RUNNING</pre>
+
+    <!-- Ordre exact des scripts de index.html -->
+    <script src="../js/pdf-lib.min.js"></script>
+    <script src="../js/config.js"></script>
+    <script src="../js/finance-engine.js"></script>
+    <script src="../js/doc-generator.js"></script>
+    <script src="../js/store.js"></script>
+    <script src="../js/store-tech.js"></script>
+    <script src="../js/notification-service.js"></script>
+    <script src="../js/app-core.js"></script>
+    <script src="../js/app-cdg.js"></script>
+    <script src="../js/app-pole.js"></script>
+    <script src="../js/app-pole-config.js"></script>
+    <script src="../js/app-regie.js"></script>
+    <script src="../js/app-technique.js"></script>
+    <script src="../js/app-sync.js"></script>
+    <script src="../js/app-asso.js"></script>
+    <script src="../js/app-asso-demande.js"></script>
+    <script src="../js/app-asso-suivi.js"></script>
+    <script src="../js/app-asso-parametres.js"></script>
+    <script src="../js/app-enfance-bridge.js"></script>
+    <script src="../js/app-elu.js"></script>
+    <script src="../js/modals-dossier.js"></script>
+    <script src="../js/modals-convention.js"></script>
+    <script src="../js/modals-annuaire.js"></script>
+    <script src="../js/app.js"></script>
+
+    <script type="module">
+        const results = [];
+        function assert(name, cond, detail = '') {
+            if (!cond) {
+                throw new Error(detail || 'Assertion échouée');
+            }
+            results.push({ name, ok: true });
+        }
+
+        async function runTest(name, fn) {
+            try {
+                await fn();
+            } catch (err) {
+                results.push({
+                    name,
+                    ok: false,
+                    detail: err && err.message ? err.message : String(err)
+                });
+            }
+        }
+
+        async function executeSuite() {
+            // Laisser DOMContentLoaded + App.init() se stabiliser
+            await new Promise((r) => setTimeout(r, 150));
+
+            const C = window.CCMVR || {};
+            const cfg = C.CONFIG;
+            const fin = C.FinanceEngine;
+            const store = C.Store;
+            const docGen = C.DocGenerator;
+            const app = C.App;
+
+            await runTest('01. Namespaces CCMVR complets chargés', () => {
+                assert('Namespaces', Boolean(cfg && fin && store && docGen && app && C.NotificationService), 'Namespace manquant');
+            });
+
+            await runTest('02. Config: pas de code asso en dur 4050148', () => {
+                const tpl = cfg.LE_COMPTE_ASSO?.url_documents_template || '';
+                assert('Config template', !tpl.includes('4050148'), `Trouvé 4050148 dans ${tpl}`);
+            });
+
+            await runTest('03. Config: exclusion expresse tacite reconduction (Minibus/Locaux/Personnel)', () => {
+                const keys = ['CONV_MINIBUS', 'CONV_LOCAUX', 'CONV_PERSONNEL'];
+                for (const k of keys) {
+                    const txt = JSON.stringify(cfg.SOCLES_COMMUNS_PAR_TYPE?.[k] || {});
+                    if (!/tacite reconduction/i.test(txt)) {
+                        throw new Error(`Mention tacite reconduction absente pour ${k}`);
+                    }
+                }
+                assert('Exclusion tacite reconduction', true);
+            });
+
+            await runTest('04. Config: références CGCT L. 2313-1 et L. 5211-36 présentes', () => {
+                const txt = JSON.stringify(cfg.TRONC_COMMUN_ARTICLES || []);
+                assert('CGCT', txt.includes('L. 2313-1') && txt.includes('L. 5211-36'), 'Articles CGCT manquants dans tronc commun');
+            });
+
+            await runTest('05. FinanceEngine.validateIBAN valide & invalide', () => {
+                const okRes = fin.validateIBAN('FR76 3000 6000 0112 3456 7890 189');
+                const badRes = fin.validateIBAN('FR00 1234 5678 9012 3456 7890 000');
+                assert('validateIBAN', okRes.valid === true && badRes.valid === false, `ok=${okRes.valid}, bad=${badRes.valid}`);
+            });
+
+            await runTest('06. FinanceEngine.getLeCompteAssoChecklist ne crashe pas avec IBAN valide', () => {
+                const list = fin.getLeCompteAssoChecklist({
+                    id: 'st-1',
+                    nom_officiel: 'Asso Test',
+                    iban: 'FR7630006000011234567890189',
+                    cer_signe: true,
+                    date_signature_cer: '2026-01-10T00:00:00Z'
+                });
+                assert('Checklist', Array.isArray(list) && list.length === 10, `Longueur checklist=${list?.length}`);
+            });
+
+            await runTest('07. FinanceEngine.getPalierForAmount seuils 23k€ et 153k€ (CAC)', () => {
+                const p2 = fin.getPalierForAmount(15000);
+                const p3 = fin.getPalierForAmount(100000);
+                const p4 = fin.getPalierForAmount(153000);
+                assert('Paliers', p2.id === 2 && p3.id === 3 && p4.id === 4, `p2=${p2.id}, p3=${p3.id}, p4=${p4.id}`);
+            });
+
+            await runTest('08. FinanceEngine.evaluatePoleFormula & evaluatePoleDossier', () => {
+                const val = fin.evaluatePoleFormula('(nb_licencies_total * 10) + (label_federal ? 200 : 0)', {
+                    nb_licencies_total: 25,
+                    label_federal: true
+                });
+                if (val !== 450) throw new Error(`Attendu 450, obtenu ${val}`);
+                const res = fin.evaluatePoleDossier('SPORT', { nb_licencies_total: 25, label_federal: true });
+                assert('evaluatePole', typeof res?.subvention_totale === 'number' && res.subvention_totale >= 0, `subvention_totale=${res?.subvention_totale}`);
+            });
+
+            await runTest('09. Store.saveConventionCustomMeta est bien async (retourne une Promise)', async () => {
+                const p = store.saveConventionCustomMeta('conv-test', 'TEST1', { objet_personnalise: 'Test' });
+                if (!p || typeof p.then !== 'function') {
+                    throw new Error('saveConventionCustomMeta doit retourner une Promise');
+                }
+                await p;
+                assert('Promise saveConventionCustomMeta', true);
+            });
+
+            await runTest('10. Store.getCumulAnnuelStructure & isDossierSoumisCdg seuil cumulé ≥ 23k€', () => {
+                store.state.dossiers_subventions = [
+                    { id: 'd1', structure_id: 's1', annee: 2027, montant_demande: 15000, statut_workflow: 'DEPOSE' },
+                    { id: 'd2', structure_id: 's1', annee: 2027, montant_demande: 9000, statut_workflow: 'DEPOSE' },
+                    { id: 'd3', structure_id: 's2', annee: 2027, montant_demande: 12000, statut_workflow: 'DEPOSE' }
+                ];
+                store.state.conventions = [];
+                const c1 = store.getCumulAnnuelStructure('s1', 2027);
+                const h1 = store.isDossierSoumisCdg(store.state.dossiers_subventions[0]);
+                const h3 = store.isDossierSoumisCdg(store.state.dossiers_subventions[2]);
+                assert('Cumul CdG', c1 === 24000 && h1 === true && h3 === false, `c1=${c1}, h1=${h1}, h3=${h3}`);
+            });
+
+            await runTest('11. Store.computeDurationHours cas normaux, égaux, inversés et nocturnes', () => {
+                const dNorm = store.computeDurationHours('08:00', '10:30');
+                const dZero = store.computeDurationHours('10:00', '10:00');
+                const dInv = store.computeDurationHours('18:00', '08:00', false);
+                const dNight = store.computeDurationHours('18:00', '08:00', true);
+                if (dNorm !== 2.5 || dZero !== 0 || dInv !== -1 || dNight !== 14) {
+                    throw new Error(`Durées invalides: norm=${dNorm}, zero=${dZero}, inv=${dInv}, night=${dNight}`);
+                }
+                assert('computeDurationHours', true);
+            });
+
+            await runTest('12. Store.clearLocalCache purge toutes les clés sensibles ccmvr_*', () => {
+                localStorage.setItem('ccmvr_saved_structures', '[1]');
+                localStorage.setItem('ccmvr_djepva_123', '{}');
+                localStorage.setItem('ccmvr_api_ent_456', '{}');
+                store.clearLocalCache(false);
+                const leftover = ['ccmvr_saved_structures', 'ccmvr_djepva_123', 'ccmvr_api_ent_456']
+                    .filter((k) => localStorage.getItem(k) !== null);
+                assert('clearLocalCache', leftover.length === 0, `Clés restantes: ${leftover.join(',')}`);
+            });
+
+            await runTest('13. Store.createAvenant bloque strictement au-delà de 3 avenants', async () => {
+                store.state.conventions = [
+                    { id: 'c-parent', code_hex: 'CONV1', structure_id: 's1', pole_id: 'p1', type_convention: 'COM_OBJECTIFS', date_debut: '2027-01-01', date_fin: '2027-12-31', nom_fichier_docx: '{}', custom_meta: {} },
+                    { id: 'av-1', code_hex: 'CONV1-AV1', parent_convention_id: 'c-parent', type_convention: 'AVENANT', date_debut: '2027-01-01', date_fin: '2027-12-31' },
+                    { id: 'av-2', code_hex: 'CONV1-AV2', parent_convention_id: 'c-parent', type_convention: 'AVENANT', date_debut: '2027-01-01', date_fin: '2027-12-31' },
+                    { id: 'av-3', code_hex: 'CONV1-AV3', parent_convention_id: 'c-parent', type_convention: 'AVENANT', date_debut: '2027-01-01', date_fin: '2027-12-31' }
+                ];
+                let blocked = false;
+                try {
+                    await store.createAvenant({ parent_convention_id: 'c-parent', montant_delta: 500 });
+                } catch (e) {
+                    blocked = /3 avenants/i.test(e.message);
+                }
+                assert('Max 3 avenants', blocked, 'La limite de 3 avenants n’a pas bloqué');
+            });
+
+            await runTest('14. DocGenerator.buildFullConventionHTML: SES honnête, M57 65748, CGCT, anti-XSS', () => {
+                store.state.structures = [{
+                    id: 's-doc',
+                    nom_officiel: 'Asso <script>alert(1)<\/script> Velay',
+                    siret: '12345678900011',
+                    rna: 'W432000111',
+                    adresse_siege: '1 rue Test',
+                    code_postal: '43210',
+                    ville: 'Bas-en-Basset',
+                    representant_prenom: 'Alice',
+                    representant_nom: 'TEST',
+                    representant_fonction: 'Présidente',
+                    date_signature_cer: null
+                }];
+                const html = docGen.buildFullConventionHTML({
+                    convention: {
+                        id: 'c-doc',
+                        code_hex: 'DOC27',
+                        structure_id: 's-doc',
+                        type_convention: 'COM_OBJECTIFS',
+                        date_debut: '2027-01-01',
+                        date_fin: '2027-12-31',
+                        duree_mois: 12,
+                        statut_signature: 'VALIDE',
+                        date_signature_asso: '2027-01-15T10:00:00Z',
+                        audit_signature_asso: { seal_hash: 'SES-SHA256-TEST', document_hash: 'DOC-HASH-TEST', email: 'a@b.fr' }
+                    },
+                    dossier: { id: 'd-doc', structure_id: 's-doc', annee: 2027, montant_demande: 30000, montant_vote: 30000, intitule_projet: 'Projet <img src=x onerror=alert(1)>' },
+                    structure: store.state.structures[0],
+                    pole: { id: 'p-1', code: 'SPORT', libelle: 'Pôle Sport' }
+                });
+                if (html.includes('<script>alert(1)<\/script>') || html.includes('onerror=alert(1)>')) {
+                    throw new Error('Payload XSS non échappé dans buildFullConventionHTML');
+                }
+                if (/certifi[ée]e?\s+eIDAS/i.test(html)) {
+                    throw new Error('Mention trompeuse certifiée eIDAS encore présente');
+                }
+                if (!html.includes('65748') || !html.includes('L. 5211-36') || !html.includes('1367')) {
+                    throw new Error('Mentions légales M57 65748 / CGCT L. 5211-36 / Art. 1367 absentes');
+                }
+                if (!html.includes('Non horodaté')) {
+                    throw new Error('date_signature_cer null doit afficher Non horodaté');
+                }
+                assert('DocGenerator HTML légal & XSS', true);
+            });
+
+            await runTest('15. ModalsDossier & closeModal(force) opérationnels sans erreur', () => {
+                if (typeof app.openWorkflowStepTransitionModal !== 'function') {
+                    throw new Error('openWorkflowStepTransitionModal absent de CCMVR.App');
+                }
+                store.state.dossiers_subventions = [{
+                    id: 'd-wf',
+                    code_hex: 'WF27',
+                    structure_id: 's-doc',
+                    pole_id: 'p-1',
+                    annee: 2027,
+                    montant_demande: 30000,
+                    statut_workflow: 'DEPOSE',
+                    intitule_projet: 'Test WF'
+                }];
+                store.state.poles = [{ id: 'p-1', code: 'SPORT', libelle: 'Pôle Sport' }];
+                app.openWorkflowStepTransitionModal('d-wf', 'VISE_CDG');
+                const titleEl = document.getElementById('universal-modal-title');
+                if (!titleEl) throw new Error('Modale transition non rendue');
+                app._modalDirty = true;
+                app.closeModal(true);
+                assert('ModalsDossier & closeModal', document.getElementById('universal-modal').classList.contains('hidden'));
+            });
+
+            // Tests ES6 natifs du Module Enfance 2027
+            await runTest('16. Enfance ES6 calcul-heures.js ("7h5" -> 7h05 + fallback h_ouverture)', async () => {
+                const mod = await import('../modules/enfance/js/calcul-heures.js');
+                const parsed = mod.parseTimeToHours('7h5');
+                if (Math.abs(parsed - 7.08) > 0.01) {
+                    throw new Error(`parseTimeToHours("7h5") = ${parsed}, attendu ~7.08`);
+                }
+                const hrs = mod.calcServiceHeuresOuverture('periscolaire_mercredi', {}, {
+                    horaires: { h_ouverture: '08:00', h_fermeture: '18:00', semaines_fermeture: 0 }
+                });
+                if (hrs !== 360) throw new Error(`Attendu 360h, obtenu ${hrs}`);
+                assert('calcul-heures.js', true);
+            });
+
+            await runTest('17. Enfance ES6 calcul-compta.js charges et recettes', async () => {
+                const mod = await import('../modules/enfance/js/calcul-compta.js');
+                const c = mod.computeChargesSummary({ total_60_61_62: 1000, c64_personnel: 9000 }, false);
+                const r = mod.computeRecettesSummary({ r70_familles: 2000, r70_73_ps_caf: 3000, r74_ccmvr: 5000 }, null, false);
+                if (c.sousTotal1 !== 10000 || r.sousTotal1 !== 10000) {
+                    throw new Error(`Totals invalides: C=${c.sousTotal1}, R=${r.sousTotal1}`);
+                }
+                assert('calcul-compta.js', true);
+            });
+
+            await runTest('18. Enfance ES6 ratios-officiels.js inclut CAF dans dépendance et autofinancement', async () => {
+                const mod = await import('../modules/enfance/js/admin/ratios-officiels.js');
+                const ratios = mod.computeRatiosForYear(2026, {
+                    charges: [{ annee: 2026, service_id: null, total_60_61_62: 20000, c64_personnel: 80000 }],
+                    recettes: [{ annee: 2026, service_id: null, r70_familles: 20000, r70_73_ps_caf: 30000, r70_73_ctg_caf: 10000, r70_73_autres_caf: 0, r74_ccmvr: 40000 }],
+                    bilans: [{ annee: 2026, disponibilites: 50000, vmp: 0 }]
+                });
+                // Produits = 100k, Aides publiques (74 + CAF) = 40k + 40k = 80k -> depSub=0.80, autofinancement=0.20
+                if (Math.abs(ratios.depSub - 0.80) > 0.001 || Math.abs(ratios.autofinancement - 0.20) > 0.001) {
+                    throw new Error(`depSub=${ratios.depSub}, autofin=${ratios.autofinancement}`);
+                }
+                if (Math.abs(ratios.joursTresorerie - 182.5) > 0.2) {
+                    throw new Error(`joursTresorerie=${ratios.joursTresorerie}, attendu 182.5`);
+                }
+                assert('ratios-officiels.js', true);
+            });
+
+            await runTest('19. Enfance ES6 simulateur-2027.js fallback r74_ccmvr+r74_ajc & tri SF-6 déterministe', async () => {
+                const mod = await import('../modules/enfance/js/admin/simulateur-2027.js');
+                const srvA = { id: 'sa', client_key: 'a', libelle: 'ALSH Petit', type_service: 'extrascolaire', subvention_demandee: 5000, details_2026: { jauge_places: 25, heures_realisees: 500 } };
+                const srvB = { id: 'sb', client_key: 'b', libelle: 'ALSH Grand', type_service: 'extrascolaire', subvention_demandee: 12000, details_2026: { jauge_places: 60, heures_realisees: 1200 } };
+                const baseBundle = {
+                    dossier: {},
+                    recettes: [{ annee: 2027, service_id: null, r74_ccmvr: 100000, r74_ajc: 60000 }], // total 160k > 153k => CAC éligible
+                    charges: [],
+                    bilans: []
+                };
+                const sim1 = mod.simulateDossier2027({ ...baseBundle, services: [srvA, srvB] });
+                const sim2 = mod.simulateDossier2027({ ...baseBundle, services: [srvB, srvA] });
+                if (Math.abs(sim1.totalTheorique - sim2.totalTheorique) > 0.01) {
+                    throw new Error(`Simulateur non déterministe selon ordre: ${sim1.totalTheorique} vs ${sim2.totalTheorique}`);
+                }
+                if (!sim1.cacEligible) {
+                    throw new Error('Fallback r74_ccmvr + r74_ajc aurait dû détecter CAC > 153k€');
+                }
+                assert('simulateur-2027.js', true);
+            });
+
+            await runTest('20. App.applyFormVisualFeedback ignore readonly/disabled', () => {
+                const box = document.createElement('div');
+                box.innerHTML = '<input id="t-ro" readonly required value="" class="input-clean"><input id="t-ed" required value="" class="input-clean">';
+                document.body.appendChild(box);
+                app.applyFormVisualFeedback(box);
+                const roEl = document.getElementById('t-ro');
+                const edEl = document.getElementById('t-ed');
+                const ok = !roEl.classList.contains('field-status-red') && edEl.classList.contains('field-status-red');
+                box.remove();
+                assert('VisualFeedback readonly', ok, 'Champ readonly coloré à tort ou champ requis non coloré');
+            });
+
+            await runTest('21. Store.updateProfileRole transmet poleCode et bloque email inconnu', async () => {
+                store.supabase = null;
+                let failed = false;
+                try {
+                    await store.updateProfileRole('inexistant@ccmvr.fr', 'pole_metier', {}, 'SPORT');
+                } catch { failed = true; }
+                store.state.profiles = [{ email: 'agent@ccmvr.fr', role: 'elu' }];
+                await store.updateProfileRole('agent@ccmvr.fr', 'pole_metier', { minibus: true }, 'SPORT');
+                const updated = store.state.profiles[0];
+                assert('updateProfileRole', !failed && updated.role === 'pole_metier' && updated.pole_code === 'SPORT', 'updateProfileRole incorrect');
+            });
+
+            await runTest('22. Zéro erreur runtime JS capturée pendant toute la suite', () => {
+                if (window.__testRuntimeErrors.length > 0) {
+                    throw new Error(JSON.stringify(window.__testRuntimeErrors));
+                }
+                assert('Zero runtime errors', true);
+            });
+
+            const passed = results.filter((r) => r.ok).length;
+            const failed = results.filter((r) => !r.ok).length;
+            const payload = {
+                passed,
+                failed,
+                runtimeErrors: window.__testRuntimeErrors,
+                results
+            };
+            document.getElementById('test-results').textContent = JSON.stringify(payload, null, 2);
+            document.body.dataset.testsDone = '1';
+        }
+
+        if (document.readyState === 'complete') {
+            executeSuite();
+        } else {
+            window.addEventListener('load', executeSuite);
+        }
+    </script>
+</body>
+</html>

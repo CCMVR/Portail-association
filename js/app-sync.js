@@ -28,7 +28,7 @@ window.CCMVR.Modules.SyncDossier = {
             target_dir: '',
             layout_mode: this._webLayoutMode || 'ANNEE_POLE',
             auto_sync_enabled: true,
-            purge_storage_after_sync: true,
+            purge_storage_after_sync: false,
             interval_minutes: 5,
             last_sync_at: null,
             last_sync_summary: null
@@ -270,7 +270,11 @@ window.CCMVR.Modules.SyncDossier = {
             };
 
             let written = 0;
-            const dossiers = store.getEnrichedDossiers(null, null, false);
+            const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
+            const userRole = store.currentUser?.role || '';
+            const userPole = store.currentUser?.pole_code || '';
+            const poleScope = (userRole !== 'admin' && userPole) ? userPole : null;
+            const dossiers = store.getEnrichedDossiers(poleScope, null, false);
             for (const d of dossiers) {
                 const anneeStr = String(d.annee || 2027);
                 const poleCode = sanitize(d.pole?.code || 'AUTRE', 30);
@@ -280,7 +284,7 @@ window.CCMVR.Modules.SyncDossier = {
                     ? [poleCode, anneeStr, `${nomAsso}_${codeHex}`]
                     : [anneeStr, poleCode, `${nomAsso}_${codeHex}`];
 
-                const ficheHtml = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"/><title>Dossier #${codeHex}</title></head><body style="font-family:Segoe UI,Arial,sans-serif;margin:28px;"><h1>Dossier #${codeHex} — ${d.structure?.nom_officiel || ''}</h1><p><strong>Pôle :</strong> ${poleCode} | <strong>Année :</strong> ${anneeStr} | <strong>Statut :</strong> ${d.statut_workflow}</p><p><strong>Projet :</strong> ${d.intitule_projet || ''}</p><p><strong>Demandé :</strong> ${d.montant_demande || 0} € | <strong>Voté :</strong> ${d.montant_vote || 0} €</p></body></html>`;
+                const ficheHtml = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"/><title>Dossier #${esc(codeHex)}</title></head><body style="font-family:Segoe UI,Arial,sans-serif;margin:28px;"><h1>Dossier #${esc(codeHex)} — ${esc(d.structure?.nom_officiel || '')}</h1><p><strong>Pôle :</strong> ${esc(poleCode)} | <strong>Année :</strong> ${esc(anneeStr)} | <strong>Statut :</strong> ${esc(d.statut_workflow)}</p><p><strong>Projet :</strong> ${esc(d.intitule_projet || '')}</p><p><strong>Demandé :</strong> ${esc(d.montant_demande || 0)} € | <strong>Voté :</strong> ${esc(d.montant_vote || 0)} €</p></body></html>`;
                 await writeTextFile([...folderParts, `01_Fiche_Dossier_${codeHex}.html`], ficheHtml);
                 written += 1;
 
@@ -303,7 +307,7 @@ window.CCMVR.Modules.SyncDossier = {
             }
 
             // Export CSV Services Techniques par année présente
-            const techList = store.state.interventions_techniques || [];
+            const techList = (store.state.interventions_techniques || []).filter(it => !poleScope || it.pole_code === poleScope);
             const yearsSet = new Set(techList.map(it => String(it.annee || 2027)));
             for (const yr of yearsSet) {
                 const sub = techList.filter(it => String(it.annee || 2027) === yr);

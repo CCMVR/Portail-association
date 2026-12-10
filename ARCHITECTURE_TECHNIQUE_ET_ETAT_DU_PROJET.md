@@ -1,13 +1,15 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 8 décembre 2026 (v6.0.3 — Simplification arborescence `sql/`, découpage modulaire `store-tech.js` / `app-asso-demande.js` / `app-pole-config.js`, durcissement sécurité complet v6.0.2)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 10 décembre 2026 (v6.2.0 — Durcissement Post-Audit Complet, Conformité Légale & RGPD, Multi-Comptes `app-asso-parametres.js`, Migration `07_audit_hardening_v6_2_0.sql` & Suite Anti-Régression Python + V8)*
 
 ---
 
 > [!IMPORTANT]
-> **Boussole pour Modèle IA :**  
-> Ce document constitue la source de vérité technique du projet. Consultez en priorité la **Section 2 (Index d'Intervention Rapide & Contraintes BDD)** avant toute modification du code afin de cibler directement le bon fichier modulaire et d'économiser des tokens.
+> **Boussole & Règle d'Or pour Modèle IA :**  
+> 1. Ce document constitue la source de vérité technique du projet. Consultez en priorité la **Section 2 (Index d'Intervention Rapide & Contraintes BDD)** avant toute modification du code afin de cibler directement le bon fichier modulaire.  
+> 2. **Règle absolue d'intégrité :** ne **JAMAIS** modifier ni supprimer de fichier dans `ANNEXES/` ou `Archives/` (archives historiques et pièces annexes en lecture seule stricte).  
+> 3. **Anti-régression obligatoire :** après chaque patch, exécuter `python scripts/verify_unification.py --browser` (audit statique + 22 tests V8 headless) et `python -m py_compile scripts/*.py desktop/*.py`.
 
 ---
 
@@ -19,17 +21,19 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.0.3)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.0.3)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.0.3)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.2.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.2.0)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.2.0)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 05)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 07)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
 │   ├── 03_unification_enfance_2027.sql          # Migration v6.0 : tables demandesub2027_*, rôle elu, pont atomique & verrou optimiste
 │   ├── 04_correctifs_v6_0_1.sql                 # Migration v6.0.1 : vues consolidées et index
-│   └── 05_hardening_v6_0_2.sql                  # Migration v6.0.2 : ccmvr_otps serveur, justificatifs_dossiers, triggers RBAC, vues v_demandesub2027_*_elu, Storage privé
+│   ├── 05_hardening_v6_0_2.sql                  # Migration v6.0.2 : ccmvr_otps serveur, justificatifs_dossiers, triggers RBAC, vues v_demandesub2027_*_elu, Storage privé
+│   ├── 06_multi_comptes_et_recettes_caf.sql     # Migration v6.1 : multi-comptes Principal/Secondaire, pré-autorisations & colonnes recettes CAF
+│   └── 07_audit_hardening_v6_2_0.sql            # Migration v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrou VALIDE, vues Élus & Storage durcis
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -45,10 +49,14 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │           ├── calcul-compta.js, calcul-heures.js, ui-helpers.js
 │           ├── tabs/                            # 8 onglets (Notice..Déclaration) + parcours CERFA
 │           └── admin/                           # Simulateur 2027, Ratios 150j, Exports .xlsx, commission-view.js & admin-dashboard.js
+├── tests/
+│   └── smoke_and_unit_tests.html                # Suite de 22 tests unitaires & smoke exécutée dans V8 réel (JS global + ES6 Enfance)
 ├── scripts/
-│   ├── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local des conventions PDF & purge sécurisée
-│   ├── verify_unification.py                    # Audit statique CI (HTML/SW, splits JS, SQL $$, sécurité Git)
+│   ├── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local (pagination REST, vérification HTTP + SHA-256)
+│   ├── verify_unification.py                    # Audit statique CI complet + option --browser (Edge/Chrome headless)
+│   ├── run_browser_checks.py                    # Lanceur Python headless de tests/smoke_and_unit_tests.html
 │   ├── .env.example                             # Modèle variables locales pour import unifié
+│   ├── import_2026_legacy.py                    # Copie autonome en lecture seule des helpers d'extraction 2026 (sans modifier ANNEXES/)
 │   └── import_unifie_enfance_2027.py            # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
 ├── desktop/                                     # Logiciel Desktop Windows & moteur de synchronisation automatique
 │   ├── sync_engine.py                           # Moteur anti-conflits (.ccmvr-sync.lock, SHA-256, manifeste, ANNEE_POLE / POLE_ANNEE)
@@ -79,10 +87,11 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
     ├── app-asso.js                              # Extranet association : identité juridique, multi-signataires & validation visuelle
     ├── app-asso-demande.js                      # Extranet association : formulaire de demande, budgets (<23k/PCG/nature) & brouillons
     ├── app-asso-suivi.js                        # Suivi association : minibus, état des lieux, conventions actives & compléments
+    ├── app-asso-parametres.js                   # Paramètres compte asso, mot de passe, délégation Principal/Secondaire & retour CdG
     ├── app-enfance-bridge.js                    # Pont postMessage & iframe vers modules/enfance/ (Asso, CdG, Pôle Enfance, Élus)
     ├── app-elu.js                               # Synthèse multi-pôles 100 % lecture seule pour Élus & Commission
-    ├── modals-dossier.js                        # Modales d'instruction 360°, passerelle Enfance 2027, transitions & mode lecture seule Élu
-    ├── modals-convention.js                     # Modales de conventions, avenants, scan PDF-Lib dernière page & signature OTP
+    ├── modals-dossier.js                        # Modales d'instruction 360°, passerelle Enfance 2027, retour CdG->Pôle & mode lecture seule Élu
+    ├── modals-convention.js                     # Modales de conventions, avenants (max 3), scan PDF-Lib dernière page & signature OTP SES (Art. 1367 C. civ.)
     ├── modals-annuaire.js                       # Modales API Entreprise, lecteur PDF, checklist 10 pièces, édition CdG & CER
     └── app.js                                   # Orchestrateur fusionnant tous les modules dans window.CCMVR.App
 ```
@@ -97,7 +106,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | :--- | :--- | :--- |
 | **Inscription Association (SIRET unique & Lecture seule)** | `app-core.js` | `handleStartNewAssociationSignup`, `triggerSignupApiGouvLookup`, `handleSignupSubmit` |
 | **Réinitialisation Mot de Passe (Lien Supabase Auth)** | `app-core.js` & `store.js` | `openForgotPasswordModal`, `openSetNewPasswordModal`, `store.requestPasswordReset`, `store.updateLoggedUserPassword` |
-| **Multi-Signataires Habilités (Persistance & Sélection)** | `app-asso.js` & `store.js` | `openAddSignataireModal`, `handleSaveSignataire`, `deleteSignataire`, `setDefaultSignataire`, `store.getSignatairesHabilites`, `store.saveSignatairesHabilites` |
+| **Multi-Signataires & Comptes Principal / Secondaire** | `app-asso.js`, `app-asso-parametres.js` & `store.js` | `openAddSignataireModal`, `renderAssoParametres`, `approveAccess`, `revokeAccount`, `saveSelfPassword` |
 | **Budget Simplifié (< 23 k€) à Charge Unique** | `app-asso-demande.js` | `renderAssoDemandeForm` (`simp-total-charges`), `recalcLiveFormRatios` |
 | **Budget PCG Asso ($\ge$ 23 k€) & Solde en Direct** | `app-asso-demande.js` | `computePcgEquilibre`, `box-pcg-equilibre-budget`, `recalcLiveFormRatios` |
 | **Concours en Nature Exclusif & Dispense Budgétaire** | `app-asso-demande.js` | `nat-cat-choice` (radio buttons), `budget-mode-nature`, `goToDemandeStep` |
@@ -123,7 +132,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Synchronisation Supabase des Socles & Tronc Commun** | `store.js` & `app-cdg.js` | `saveSocleCommunArticles`, `resetSocleCommunArticles`, `conventions_socles` |
 | **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
 | **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso-suivi.js` & `store-tech.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
-| **Durcissement Sécurité RLS & Agents Tech (Edge Function)** | `sql/02_production_hardening.sql`, `sql/05_hardening_v6_0_2.sql`, `manage-tech-agent/index.ts`, `store-tech.js` | `v_dossiers_association`, `ccmvr_otps`, `saveAgentTechnique`, `resetAgentTechniqueCode` |
+| **Durcissement Sécurité & Audit v6.2.0** | `sql/02_production_hardening.sql`, `sql/05_hardening_v6_0_2.sql`, `sql/07_audit_hardening_v6_2_0.sql`, `send-email/index.ts`, `proxy-api-entreprise/index.ts`, `manage-tech-agent/index.ts` | `v_dossiers_association`, `v_dossiers_elu`, `ccmvr_asso_update_dossier`, `ccmvr_guard_conventions_write`, `ccmvr_otps`, `saveAgentTechnique` |
+| **Suite Anti-Régression Statique & V8** | `scripts/verify_unification.py`, `scripts/run_browser_checks.py`, `tests/smoke_and_unit_tests.html` | `python scripts/verify_unification.py --browser` (lexer JS, `Object.assign`, sync `sw.js`, 22 tests V8 headless) |
 | **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store-tech.js`, `app-core.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `loginTechAgent` |
 | **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store-tech.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
 | **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique.js`, `store-tech.js` | `renderTechAdministration`, `saveAgentTechnique`, `saveEquipementSite`, `updateTarifHoraireTechnique` |
@@ -136,14 +146,14 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ### 2.2 Contraintes Strictes de la Base PostgreSQL Supabase
 
 1. **`public.dossiers_subventions`** :
-   - Colonnes physiques : `id`, `code_hex`, `structure_id`, `pole_id`, `annee`, `intitule_projet`, `montant_demande`, `montant_propose_pole`, `montant_vote`, `statut_workflow`, `motif_incomplet`, `notes_internes_pole`, `notes_internes_cdg`, `date_depot`, `date_visa_cdg`, `date_vote_conseil`.
-   - Les champs étendus (`description_projet`, `commentaire_association`, `nature_demande`, `nature_categories`, `montant_valorisation_nature`, `statut_nature`, `budget_type_choice`) sont **sérialisés en JSON dans `notes_internes_pole`** lors de l'écriture et désérialisés automatiquement dans `fetchAllFromSupabase()`.
+   - Colonnes physiques : `id`, `code_hex`, `structure_id`, `pole_id`, `annee`, `intitule_projet`, `montant_demande`, `montant_propose_pole`, `montant_vote`, `statut_workflow`, `motif_incomplet`, `notes_internes_pole`, `notes_internes_cdg`, `metadata` (`JSONB`, ajoutée par `sql/07_audit_hardening_v6_2_0.sql`), `date_depot`, `date_visa_cdg`, `date_vote_conseil`.
+   - Les champs étendus (`description_projet`, `commentaire_association`, `nature_demande`, `nature_categories`, `montant_valorisation_nature`, `statut_nature`, `budget_type_choice`, `historique_statuts`) sont stockés en JSON dans `metadata` (avec fallback historique sur `notes_internes_pole`) et exposés proprement dans les vues `v_dossiers_association` / `v_dossiers_elu` sans fuiter les notes internes collectivité.
 2. **`public.conventions`** :
    - Colonnes physiques : `id`, `code_hex`, `structure_id`, `dossier_id`, `pole_id`, `type_convention`, `date_debut`, `date_fin`, `duree_mois`, `statut_signature`, `date_signature_asso`, `date_signature_ccmvr`, `nom_fichier_docx`, `nom_fichier_pdf`.
-   - Lors de la création (`ensureConventionForVotedDossier` ou `createOrUpdateCustomConvention`), `date_signature_asso: null` et `date_signature_ccmvr: null` doivent être explicitement définis afin d'éviter tout horodatage automatique indu par Postgres.
+   - Lors de la création (`ensureConventionForVotedDossier` ou `createOrUpdateCustomConvention`), `date_signature_asso: null` et `date_signature_ccmvr: null` doivent être explicitement définis afin d'éviter tout horodatage automatique indu par Postgres. Une fois passée à `VALIDE` (2/2), le trigger SQL `ccmvr_guard_conventions_write` et l'UI bloquent toute modification de contenu (seuls de nouveaux avenants plafonnés à 3 restent possibles).
    - Les avenants sont identifiés par `type_convention = 'AVENANT'` et `code_hex LIKE '<HEX_PARENT>-AV%'`, et leurs métadonnées riches (`articles`, `montant_delta`, `soumis_visa_cdg`, `transmis_asso`) sont stockées en JSON dans `nom_fichier_docx` et `conventions_custom_meta`.
 3. **`public.prestations_nature_consommees`** :
-   - Rattachée uniquement à `structure_id` et `type_prestation_id` (pas de colonne `dossier_id`).
+   - Rattachée à `structure_id` et `type_prestation_id` (colonne `dossier_id` optionnelle renseignée uniquement si UUID valide, sans contrainte bloquante si nulle).
 4. **Synchronisation `localStorage` et Intégrité Réseau** :
    - En cas d'indisponibilité du réseau ou de latence Supabase, le store local (`store.js`) assure le fallback transparent sans blocage de l'interface utilisateur. Toute suppression en cascade purge à la fois Supabase et les clés locales (`ccmvr_custom_*`, `ccmvr_scan_*`, `ccmvr_governance_*`).
 
@@ -185,7 +195,7 @@ flowchart TD
     G --> H["5. Convention en cours d'édition par le Pôle\n(Badge: '⏳ 0/2 En attente de signature')"]
     H --> I["6. Signature de Madame la Présidente CCMVR\n(Scan p.5/5 ou émargement -> Badge: '✍️ 1/2 Signé Présidente')"]
     I --> J["7. Transmission & Déblocage Association\n(Badge: '✍️ Convention à signer' avec aperçu scan Présidente)"]
-    J --> K["8. Signature Électronique Association (OTP eIDAS)\n(Choix du signataire habilité -> Statut: '🟢 2/2 Validé & Exécutoire')"]
+    J --> K["8. Signature Électronique Simple Asso (SES — Art. 1367 C. civ.)\n(OTP HMAC + empreinte document_hash/seal_hash -> '🟢 2/2 Validé & Exécutoire')"]
     K --> L["9. Exécution & Déblocage Automatique :\n- Convention classée dans 'Mes Conventions Actives'\n- Déverrouillage de l'onglet 'Réserver Minibus' si convention Minibus validée 2/2"]
 ```
 
@@ -259,3 +269,8 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - Compte `elus@ccmvr.fr` (`role = 'elu'`) en lecture seule stricte via vues filtrées `v_demandesub2027_*_elu` (sans jeton ni secret).
     - Import unifié 2026 + pré-création des comptes Associations et Élus via `scripts/import_unifie_enfance_2027.py`.
     - Durcissement sécurité v6.0.2–v6.0.3 : OTP serveur HMAC/SHA-256 (`ccmvr_otps`), justificatifs migrés en table `justificatifs_dossiers` & Storage privé, triggers RBAC stricts (`sql/05_hardening_v6_0_2.sql`), regroupement SQL dans `sql/`, et scission de `store.js`, `app-asso.js` et `app-pole.js` en sous-modules ciblés (`store-tech.js`, `app-asso-demande.js`, `app-pole-config.js`).
+19. **Consolidation Audit, Conformité Légale & Anti-Régression (v6.2.0) :**
+    - **Correctifs front/back-office & Enfance :** correction `const esc`, alignement seuils **23 000 €** CPO / **153 000 €** CAC (`Art. L. 612-4 C. com.`), références `L. 2313-1 & L. 5211-36 CGCT`, compte M57 `65748`, clauses d'exclusion de tacite reconduction (Minibus/Locaux/Personnel), mention SES honnête (`Art. 1367 C. civ.`) + empreinte `document_hash`, retours `RETOUR_CDG_POLE`, protection anti-dirty formulaires/modales, ergonomie tactile Agents Tech et ratios CAF/PAJE Enfance 2027.
+    - **RGPD & Mentions légales complètes (`openLegalRgpdModal`) :** responsable de traitement, DPO, transferts GitHub Pages (CCT) + hébergement Supabase UE, durées de conservation (10 ans + Code du patrimoine), droit d'opposition/effacement Art. 17.3.b et réclamation CNIL.
+    - **Durcissement SQL & Edge (`07_audit_hardening_v6_2_0.sql` + Edge Functions) :** colonne `metadata JSONB` dédiée, RPC `ccmvr_asso_update_dossier`, vues Élus isolées (`v_dossiers_elu`, `v_structures_elu`), verrouillage `VALIDE`, anti-IDOR `proxy-api-entreprise`, anti-TOCTOU & anti-takeover OTP dans `send-email`, protection Principal dans `app-asso-parametres.js`.
+    - **Suite anti-régression durable :** `scripts/verify_unification.py --browser` (lexer JS complet, redéclarations, collisions `Object.assign`, cohérence `.md`, SQL 00→07, synchronisation `sw.js` et 22 tests dans V8 headless Edge/Chrome).

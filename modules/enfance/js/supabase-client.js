@@ -7,18 +7,44 @@ import {
   ALLOWED_MIME_TYPES,
 } from './config.js';
 
+const isEmbeddedMode = typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('embedded') === '1';
+
+let portalAccessToken = null;
+let portalSessionOverride = null;
+
+const embeddedAwareFetch = (input, init = {}) => {
+  if (isEmbeddedMode && portalAccessToken) {
+    const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined) || {});
+    if (headers.has('apikey') || !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${portalAccessToken}`);
+    } else if (headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${portalAccessToken}`);
+    }
+    return fetch(input, { ...init, headers });
+  }
+  return fetch(input, init);
+};
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
-    persistSession: true,
-    autoRefreshToken: true,
+    persistSession: !isEmbeddedMode,
+    autoRefreshToken: !isEmbeddedMode,
+  },
+  global: {
+    fetch: embeddedAwareFetch,
   },
 });
 
-let portalSessionOverride = null;
-
 export async function setPortalSessionContext(ctx) {
   portalSessionOverride = ctx || null;
-  if (ctx?.access_token && ctx?.refresh_token) {
+  if (ctx?.access_token) {
+    portalAccessToken = ctx.access_token;
+    if (supabase.realtime && typeof supabase.realtime.setAuth === 'function') {
+      try { supabase.realtime.setAuth(ctx.access_token); } catch {}
+    }
+  }
+  if (!isEmbeddedMode && ctx?.access_token && ctx?.refresh_token) {
     try {
       await supabase.auth.setSession({
         access_token: ctx.access_token,
@@ -30,14 +56,28 @@ export async function setPortalSessionContext(ctx) {
   }
 }
 
+export function clearPortalSessionContext() {
+  portalAccessToken = null;
+  portalSessionOverride = null;
+}
+
 export async function getPortalUserProfile() {
-  const { data: sess } = await supabase.auth.getSession();
-  const user = sess?.session?.user;
+  let user = null;
+  if (isEmbeddedMode && portalAccessToken) {
+    try {
+      const { data } = await supabase.auth.getUser(portalAccessToken);
+      user = data?.user || null;
+    } catch {}
+  }
+  if (!user) {
+    const { data: sess } = await supabase.auth.getSession();
+    user = sess?.session?.user || null;
+  }
   if (!user) return null;
 
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('id, email, nom_complet, role, pole_code, structure_id')
+    .select('id, email, nom_complet, role, pole_code, structure_id, account_tier, access_status, asso_permissions')
     .eq('id', user.id)
     .maybeSingle();
 

@@ -592,7 +592,6 @@ function renderAdminDetailView(container, bundle, onBackHome) {
           }
           const res = await applyPropositionToPortail(d.id, val, notesInput || null);
           d.portail_dossier_id = res.portail_dossier_id;
-          d.subvention_proposee_admin = res.montant_propose_pole;
           showToast(`Proposition de ${fmtEuro(res.montant_propose_pole)} reportée sur le Portail Général.`, 'ok');
           if (window.parent && window.parent !== window && window.location.origin !== 'null') {
             window.parent.postMessage({

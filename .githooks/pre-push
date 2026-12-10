@@ -1,0 +1,24 @@
+#!/bin/sh
+echo "=== [CCMVR pre-push] Verification anti-regression statique + V8 ==="
+
+PYTHON_CMD="python"
+if ! command -v python >/dev/null 2>&1; then
+    PYTHON_CMD="py -3"
+fi
+
+$PYTHON_CMD scripts/verify_unification.py --browser
+RC=$?
+if [ $RC -ne 0 ]; then
+    echo "ECHEC [pre-push] : verify_unification.py --browser a echoue (code $RC). Push annule." >&2
+    exit $RC
+fi
+
+$PYTHON_CMD -m py_compile     scripts/verify_unification.py     scripts/run_browser_checks.py     scripts/import_2026_legacy.py     scripts/import_unifie_enfance_2027.py     desktop/sync_engine.py     desktop/ccmvr_desktop.py
+RC_PY=$?
+if [ $RC_PY -ne 0 ]; then
+    echo "ECHEC [pre-push] : erreur de syntaxe Python (code $RC_PY). Push annule." >&2
+    exit $RC_PY
+fi
+
+echo "OK [pre-push] : Tous les controles anti-regression sont passes."
+exit 0

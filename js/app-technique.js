@@ -8,7 +8,7 @@ window.CCMVR.Modules = window.CCMVR.Modules || {};
 
 window.CCMVR.Modules.Technique = {
     techCalendarMonth: null, // Format 'YYYY-MM'
-    techAgendaViewMode: 'calendar', // 'calendar' | 'list'
+    techAgendaViewMode: null, // 'calendar' | 'list' (auto selon largeur écran)
     techDraftFromPrevisionnelId: null,
     techFormSelectedAgents: [], // Liste d'IDs ou noms d'agents cochés dans le formulaire courant
     techFilterStatut: 'ALL',
@@ -282,8 +282,8 @@ window.CCMVR.Modules.Technique = {
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <label class="text-xs font-extrabold uppercase tracking-wide text-slate-800">2. Date & Horaires d'intervention *</label>
                             <div class="flex gap-1.5">
-                                <button type="button" onclick="CCMVR.App.setTechQuickDate(0)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 hover:bg-slate-100">Aujourd'hui</button>
-                                <button type="button" onclick="CCMVR.App.setTechQuickDate(-1)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 hover:bg-slate-100">Hier</button>
+                                <button type="button" onclick="CCMVR.App.setTechQuickDate(0)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 hover:bg-slate-100 tech-touch-btn">Aujourd'hui</button>
+                                <button type="button" onclick="CCMVR.App.setTechQuickDate(-1)" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 hover:bg-slate-100 tech-touch-btn">Hier</button>
                             </div>
                         </div>
 
@@ -301,6 +301,10 @@ window.CCMVR.Modules.Technique = {
                                 <input type="time" id="tech-heure-dep" required value="${esc(defaultDep)}" oninput="CCMVR.App.updateTechLiveSummary()" class="input-clean bg-white font-mono-code font-bold py-2.5 text-base" />
                             </div>
                         </div>
+                        <label class="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                            <input type="checkbox" id="tech-allow-overnight" onchange="CCMVR.App.updateTechLiveSummary()" class="rounded text-emerald-600" />
+                            <span>Intervention nocturne (à cheval sur minuit)</span>
+                        </label>
                     </div>
 
                     <!-- 3. Détail de l'intervention -->
@@ -534,7 +538,9 @@ window.CCMVR.Modules.Technique = {
         const tarif = store.getTarifHoraireTechnique(annee);
         const hArr = document.getElementById('tech-heure-arr')?.value || '08:00';
         const hDep = document.getElementById('tech-heure-dep')?.value || '10:00';
-        const duree = store.computeDurationHours(hArr, hDep);
+        const allowOvernight = Boolean(document.getElementById('tech-allow-overnight')?.checked);
+        const dureeRaw = store.computeDurationHours(hArr, hDep, allowOvernight);
+        const duree = Math.max(0, dureeRaw);
         const agentsList = this._getSelectedAgentsPayload();
         const nb = Math.max(1, agentsList.length);
         const heuresTotal = Math.round(duree * nb * 100) / 100;
@@ -544,7 +550,9 @@ window.CCMVR.Modules.Technique = {
         const detEl = document.getElementById('tech-summary-detail');
         const totEl = document.getElementById('tech-summary-total');
         if (detEl) {
-            detEl.textContent = `${duree.toFixed(2)} h × ${nb} agent${nb > 1 ? 's' : ''} = ${heuresTotal.toFixed(2)} h-agent${mat > 0 ? ` + ${fin.formatCurrency(mat)} matériel` : ''}`;
+            detEl.textContent = dureeRaw <= 0
+                ? '⚠️ Horaire invalide : le départ doit être postérieur à l\'arrivée (ou cocher « nocturne »).'
+                : `${duree.toFixed(2)} h × ${nb} agent${nb > 1 ? 's' : ''} = ${heuresTotal.toFixed(2)} h-agent${mat > 0 ? ` + ${fin.formatCurrency(mat)} matériel` : ''}`;
         }
         if (totEl) {
             totEl.textContent = fin.formatCurrency(total);
@@ -560,12 +568,18 @@ window.CCMVR.Modules.Technique = {
         const dateVal = document.getElementById('tech-date')?.value || new Date().toISOString().slice(0, 10);
         const hArr = document.getElementById('tech-heure-arr')?.value || '';
         const hDep = document.getElementById('tech-heure-dep')?.value || '';
+        const allowOvernight = Boolean(document.getElementById('tech-allow-overnight')?.checked);
         const detail = document.getElementById('tech-detail')?.value.trim() || '';
         const matMontant = parseFloat(document.getElementById('tech-materiel-montant')?.value) || 0;
         const matDetail = document.getElementById('tech-materiel-detail')?.value.trim() || '';
 
         if (!targetUid || !commune || !dateVal || !hArr || !hDep || !detail) {
             this.toast('Merci de compléter tous les champs obligatoires (*).', 'error');
+            return;
+        }
+        const duration = store.computeDurationHours(hArr, hDep, allowOvernight);
+        if (duration <= 0) {
+            this.toast('Horaire invalide : l\'heure de départ doit être strictement postérieure à l\'heure d\'arrivée (ou cochez « Intervention nocturne »).', 'error');
             return;
         }
 
@@ -657,6 +671,9 @@ window.CCMVR.Modules.Technique = {
         const fin = window.CCMVR.FinanceEngine;
         const esc = window.CCMVR.escapeHtml;
         const annee = store.activeMillesime || new Date().getFullYear();
+        if (!this.techAgendaViewMode) {
+            this.techAgendaViewMode = (typeof window !== 'undefined' && window.innerWidth < 768) ? 'list' : 'calendar';
+        }
 
         if (!this.techCalendarMonth) {
             const now = new Date();
@@ -670,6 +687,8 @@ window.CCMVR.Modules.Technique = {
         const monthLabel = monthDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
         const allInterventions = (store.state.interventions_techniques || []).filter(it => {
+            const itYear = Number(it.annee || String(it.date_intervention || '').slice(0, 4));
+            if (itYear && Number(itYear) !== Number(annee)) return false;
             if (this.techFilterStatut !== 'ALL' && it.statut !== this.techFilterStatut) return false;
             if (this.techFilterPole !== 'ALL' && it.pole_code !== this.techFilterPole) return false;
             if (this.techFilterCommune !== 'ALL' && it.commune !== this.techFilterCommune) return false;
@@ -823,8 +842,8 @@ window.CCMVR.Modules.Technique = {
                             ${agents.map(a => `<option value="${esc(a.id)}" ${this.techFilterAgent === a.id ? 'selected' : ''}>${esc(a.prenom + ' ' + a.nom)}</option>`).join('')}
                         </select>
                         <div class="inline-flex rounded-xl border border-slate-300 overflow-hidden">
-                            <button type="button" onclick="CCMVR.App.setTechAgendaView('calendar')" class="px-3 py-1.5 text-xs font-bold ${this.techAgendaViewMode === 'calendar' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}">Calendrier</button>
-                            <button type="button" onclick="CCMVR.App.setTechAgendaView('list')" class="px-3 py-1.5 text-xs font-bold ${this.techAgendaViewMode === 'list' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}">Liste</button>
+                            <button type="button" onclick="CCMVR.App.setTechAgendaView('calendar')" class="px-3 py-1.5 text-xs font-bold tech-touch-btn ${this.techAgendaViewMode === 'calendar' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}">Calendrier</button>
+                            <button type="button" onclick="CCMVR.App.setTechAgendaView('list')" class="px-3 py-1.5 text-xs font-bold tech-touch-btn ${this.techAgendaViewMode === 'list' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}">Liste</button>
                         </div>
                     </div>
                 </div>
@@ -869,7 +888,20 @@ window.CCMVR.Modules.Technique = {
         else if (kind === 'agent') this.techFilterAgent = value;
         else if (kind === 'month') this.techFilterMonth = value;
         else if (kind === 'search') this.techFilterSearch = value;
+        const active = document.activeElement;
+        const isSearchInput = active && active.id === 'tech-journal-search-input';
+        const selStart = isSearchInput ? active.selectionStart : null;
+        const selEnd = isSearchInput ? active.selectionEnd : null;
         this.renderMainView();
+        if (kind === 'search' || isSearchInput) {
+            const el = document.getElementById('tech-journal-search-input');
+            if (el) {
+                el.focus();
+                if (typeof selStart === 'number' && typeof selEnd === 'number') {
+                    try { el.setSelectionRange(selStart, selEnd); } catch (e) {}
+                }
+            }
+        }
     },
 
     setTechAgendaView(mode) {
@@ -1124,24 +1156,20 @@ window.CCMVR.Modules.Technique = {
 
     async handleDeleteTechIntervention(id) {
         if (!confirm('Supprimer définitivement cette ligne d\'intervention ?')) return;
-        await window.CCMVR.Store.deleteInterventionTechnique(id);
-        this.closeModal();
-        this.renderMainView();
-        this.toast('Intervention supprimée.', 'info');
+        try {
+            await window.CCMVR.Store.deleteInterventionTechnique(id);
+            this.closeModal(true);
+            this.renderMainView();
+            this.toast('Intervention supprimée.', 'info');
+        } catch (err) {
+            this.toast('Erreur suppression intervention : ' + (err.message || err), 'error');
+        }
     },
 
-    // ==========================================================================
-    // 3. TABLEAU DE BORD & HISTORIQUE DES INTERVENTIONS (+ EXPORT EXCEL/CSV)
-    // ==========================================================================
-
-    renderTechDashboardJournal(container, onlyMyInterventions = false) {
+    _filterTechInterventions(annee, onlyMyInterventions = false) {
         const store = window.CCMVR.Store;
-        const fin = window.CCMVR.FinanceEngine;
-        const esc = window.CCMVR.escapeHtml;
-        const annee = store.activeMillesime || new Date().getFullYear();
         const myAgentId = store.currentUser?.agent_id;
-
-        const baseList = (store.state.interventions_techniques || []).filter(it => {
+        return (store.state.interventions_techniques || []).filter(it => {
             if (Number(it.annee) !== Number(annee)) return false;
             if (onlyMyInterventions && myAgentId) {
                 const isMine = it.agent_declarant_id === myAgentId ||
@@ -1163,6 +1191,19 @@ window.CCMVR.Modules.Technique = {
             }
             return true;
         });
+    },
+
+    // ==========================================================================
+    // 3. TABLEAU DE BORD & HISTORIQUE DES INTERVENTIONS (+ EXPORT EXCEL/CSV)
+    // ==========================================================================
+
+    renderTechDashboardJournal(container, onlyMyInterventions = false) {
+        const store = window.CCMVR.Store;
+        const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml;
+        const annee = store.activeMillesime || new Date().getFullYear();
+
+        const baseList = this._filterTechInterventions(annee, onlyMyInterventions);
 
         const realised = baseList.filter(x => x.statut === 'REALISE');
         const previsionnels = baseList.filter(x => x.statut === 'PREVISIONNEL');
@@ -1233,10 +1274,10 @@ window.CCMVR.Modules.Technique = {
                         </h1>
                     </div>
                     <div class="flex flex-wrap gap-2">
-                        <button type="button" onclick="CCMVR.App.switchTab('tech_saisie')" class="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-extrabold">
+                        <button type="button" onclick="CCMVR.App.switchTab('tech_saisie')" class="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-extrabold tech-touch-btn">
                             + Nouvelle saisie
                         </button>
-                        <button type="button" onclick="CCMVR.App.exportTechInterventionsCsv()" class="px-4 py-2.5 bg-white text-slate-900 hover:bg-slate-100 rounded-xl text-xs font-extrabold shadow-sm">
+                        <button type="button" onclick="CCMVR.App.exportTechInterventionsCsv(${onlyMyInterventions ? 'true' : 'false'})" class="px-4 py-2.5 bg-white text-slate-900 hover:bg-slate-100 rounded-xl text-xs font-extrabold shadow-sm tech-touch-btn">
                             📥 Export Excel (CSV)
                         </button>
                     </div>
@@ -1268,7 +1309,7 @@ window.CCMVR.Modules.Technique = {
 
                 <!-- Filtres -->
                 <div class="card-minimal p-3.5 flex flex-wrap items-center gap-2 text-xs">
-                    <input type="search" value="${esc(this.techFilterSearch)}" oninput="CCMVR.App.setTechAgendaFilter('search', this.value)" placeholder="Rechercher structure, détail, matériel..." class="input-clean py-1.5 text-xs flex-1 min-w-[180px]" />
+                    <input id="tech-journal-search-input" type="search" value="${esc(this.techFilterSearch)}" oninput="CCMVR.App.setTechAgendaFilter('search', this.value)" placeholder="Rechercher structure, détail, matériel..." class="input-clean py-1.5 text-xs flex-1 min-w-[180px]" />
                     <select onchange="CCMVR.App.setTechAgendaFilter('month', this.value)" class="input-clean py-1.5 text-xs w-auto">
                         <option value="ALL" ${this.techFilterMonth === 'ALL' ? 'selected' : ''}>Tous les mois</option>
                         ${['01','02','03','04','05','06','07','08','09','10','11','12'].map(m => `<option value="${m}" ${this.techFilterMonth === m ? 'selected' : ''}>Mois ${m}/${annee}</option>`).join('')}
@@ -1317,17 +1358,21 @@ window.CCMVR.Modules.Technique = {
         `;
     },
 
-    exportTechInterventionsCsv() {
+    exportTechInterventionsCsv(onlyMyInterventions = false) {
         const store = window.CCMVR.Store;
         const annee = store.activeMillesime || new Date().getFullYear();
-        const rows = (store.state.interventions_techniques || []).filter(it => Number(it.annee) === Number(annee));
+        const rows = this._filterTechInterventions(annee, onlyMyInterventions);
         const headers = [
             'Statut', 'Date', 'Structure / Site', 'Commune', 'Pole',
             'Heure Arrivee', 'Heure Depart', 'Duree (h)', 'Nb Agents', 'Heures-Agents Total',
             'Agents Presents', 'Detail Intervention', 'Tarif Horaire (EUR)',
             'Cout Main Oeuvre (EUR)', 'Achat Materiel (EUR)', 'Detail Materiel', 'Cout Total (EUR)'
         ];
-        const escapeCsv = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
+        const escapeCsv = (v) => {
+            let sVal = String(v ?? '').replace(/\r?\n/g, ' ');
+            if (/^[=+\-@]/.test(sVal)) sVal = "'" + sVal;
+            return `"${sVal.replace(/"/g, '""')}"`;
+        };
         const lines = [headers.map(escapeCsv).join(';')];
         rows.forEach(it => {
             const agStr = Array.isArray(it.agents_presents) && it.agents_presents.length > 0
@@ -1691,20 +1736,28 @@ window.CCMVR.Modules.Technique = {
         const nom = document.getElementById('eq-nom')?.value.trim();
         const type_entite = document.getElementById('eq-type')?.value || 'EQUIPEMENT_COMMUNAUTAIRE';
         const commune = document.getElementById('eq-commune')?.value || '';
-        const saved = await window.CCMVR.Store.saveEquipementSite({ nom, type_entite, commune });
-        this.renderMainView();
-        if (saved._syncedToSupabase) {
-            this.toast(`"${nom}" enregistré dans Supabase et ajouté à la liste !`, 'success');
-        } else {
-            this.toast(`"${nom}" ajouté en local uniquement (${saved._supabaseError || 'non synchronisé Supabase'}).`, 'warning');
+        try {
+            const saved = await window.CCMVR.Store.saveEquipementSite({ nom, type_entite, commune });
+            this.renderMainView();
+            if (saved._syncedToSupabase) {
+                this.toast(`"${nom}" enregistré dans Supabase et ajouté à la liste !`, 'success');
+            } else {
+                this.toast(`"${nom}" ajouté en local uniquement (${saved._supabaseError || 'non synchronisé Supabase'}).`, 'warning');
+            }
+        } catch (err) {
+            this.toast('Erreur enregistrement équipement : ' + (err.message || err), 'error');
         }
     },
 
     async handleDeleteEquipement(equipId) {
         if (!confirm('Supprimer cet équipement / site de la liste ?')) return;
-        await window.CCMVR.Store.deleteEquipementSite(equipId);
-        this.renderMainView();
-        this.toast('Équipement supprimé.', 'info');
+        try {
+            await window.CCMVR.Store.deleteEquipementSite(equipId);
+            this.renderMainView();
+            this.toast('Équipement supprimé.', 'info');
+        } catch (err) {
+            this.toast('Erreur suppression équipement : ' + (err.message || err), 'error');
+        }
     },
 
     openAddEquipementModal() {
@@ -1755,10 +1808,14 @@ window.CCMVR.Modules.Technique = {
         const nom = document.getElementById('eqm-nom')?.value.trim();
         const type_entite = document.getElementById('eqm-type')?.value || 'EQUIPEMENT_COMMUNAUTAIRE';
         const commune = document.getElementById('eqm-commune')?.value || '';
-        await window.CCMVR.Store.saveEquipementSite({ nom, type_entite, commune });
-        this.closeModal();
-        this.renderMainView();
-        this.toast(`"${nom}" ajouté !`, 'success');
+        try {
+            await window.CCMVR.Store.saveEquipementSite({ nom, type_entite, commune });
+            this.closeModal(true);
+            this.renderMainView();
+            this.toast(`"${nom}" ajouté !`, 'success');
+        } catch (err) {
+            this.toast('Erreur enregistrement équipement : ' + (err.message || err), 'error');
+        }
     }
 };
 

@@ -172,12 +172,14 @@ window.CCMVR.Modules.AssoParametres = {
             </div>
         `;
 
+        const hasActiveSuccessor = managedAccounts.some(a => (a.access_status || 'actif') === 'actif' && a.account_tier !== 'principal');
         const accountsRowsHtml = managedAccounts.length === 0
-            ? `<tr><td colspan="4" class="py-8 text-center text-xs text-slate-400">Aucun compte actif rattaché pour le moment.</td></tr>`
+            ? `<tr><td colspan="3" class="py-8 text-center text-xs text-slate-400">Aucun compte actif rattaché pour le moment.</td></tr>`
             : managedAccounts.map(acc => {
                 const isPrin = acc.account_tier === 'principal';
                 const status = acc.access_status || 'actif';
                 const isSelf = String(acc.email || '').toLowerCase() === String(store.currentProfile?.email || store.loggedInEmail || '').toLowerCase();
+                const blockSelfDeactivate = isSelf && isPrin && !hasActiveSuccessor && !isAdmin;
                 const statusBadge = status === 'actif'
                     ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">✓ Actif</span>`
                     : status === 'suspendu'
@@ -217,10 +219,10 @@ window.CCMVR.Modules.AssoParametres = {
                                     </button>
                                 ` : ''}
                                 ${status === 'actif' ? `
-                                    <button type="button" onclick="CCMVR.App.handleSetAssoAccountStatus('${esc(s.id)}', '${esc(acc.id)}', 'suspendu', ${isPrin})" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
+                                    <button type="button" ${blockSelfDeactivate ? 'disabled title="Impossible de vous désactiver tant qu\'aucun autre compte secondaire actif n\'existe pour prendre le relais."' : ''} onclick="CCMVR.App.handleSetAssoAccountStatus('${esc(s.id)}', '${esc(acc.id)}', 'suspendu', ${isPrin})" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
                                         ⏸ Suspendre
                                     </button>
-                                    <button type="button" onclick="CCMVR.App.handleSetAssoAccountStatus('${esc(s.id)}', '${esc(acc.id)}', 'revoque', ${isPrin})" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold">
+                                    <button type="button" ${blockSelfDeactivate ? 'disabled title="Impossible de révoquer l\'unique compte principal actif sans successeur."' : ''} onclick="CCMVR.App.handleSetAssoAccountStatus('${esc(s.id)}', '${esc(acc.id)}', 'revoque', ${isPrin})" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 disabled:opacity-40 disabled:cursor-not-allowed text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold">
                                         ⛔ Révoquer
                                     </button>
                                 ` : `
@@ -268,6 +270,16 @@ window.CCMVR.Modules.AssoParametres = {
 
         container.innerHTML = `
             <div class="space-y-6">
+                ${isAdmin && store.currentUser?.role === 'association' ? `
+                    <div class="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div class="font-bold text-amber-950">
+                            🛡️ Vous consultez et administrez cet espace associatif en mode <strong>Administrateur CCMVR</strong>.
+                        </div>
+                        <button type="button" onclick="CCMVR.App.returnToCdgFromAdminAssoAccess()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-extrabold transition shadow-xs">
+                            ← Retour au Contrôle de Gestion
+                        </button>
+                    </div>
+                ` : ''}
                 <div class="p-6 rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shadow-xl flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
@@ -339,7 +351,7 @@ window.CCMVR.Modules.AssoParametres = {
                                 </label>
                                 <label class="flex items-center gap-1.5 font-semibold text-indigo-800 cursor-pointer">
                                     <input type="radio" name="preauth-tier" value="principal" onchange="document.getElementById('preauth-perms-box').classList.add('hidden')"/>
-                                    <span>👑 Futur Compte Principal (rétrograde l'actuel principal en secondaire)</span>
+                                    <span>👑 Futur Compte Principal (prendra le relais dès activation de son compte)</span>
                                 </label>
                             </div>
                             <div id="preauth-perms-box" class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-2 border-t border-slate-200">
@@ -368,9 +380,59 @@ window.CCMVR.Modules.AssoParametres = {
                         </table>
                     </div>
                 </div>
+
+                <!-- Sécurité du compte connecté : changement de mot de passe -->
+                ${!isAdmin ? `
+                <div class="card-minimal p-6 space-y-4">
+                    <div>
+                        <h2 class="text-sm font-black text-slate-900">Sécurité de mon compte personnel (${esc(store.loggedInEmail || store.currentUser?.email || '')})</h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Modifiez votre mot de passe d'accès au portail (8 caractères minimum recommandés).</p>
+                    </div>
+                    <form onsubmit="CCMVR.App.handleUpdateOwnAssoPassword(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
+                        <div>
+                            <label for="own-new-pwd" class="block font-bold text-slate-700 mb-1">Nouveau mot de passe *</label>
+                            <input type="password" id="own-new-pwd" minlength="8" required placeholder="8 caractères minimum" class="input-clean"/>
+                        </div>
+                        <div>
+                            <label for="own-new-pwd-confirm" class="block font-bold text-slate-700 mb-1">Confirmer le mot de passe *</label>
+                            <input type="password" id="own-new-pwd-confirm" minlength="8" required placeholder="Répéter le mot de passe" class="input-clean"/>
+                        </div>
+                        <div>
+                            <button type="submit" class="w-full px-4 py-2.5 btn-primary text-xs font-extrabold rounded-xl">
+                                🔐 Mettre à jour mon mot de passe
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                ` : ''}
             </div>
         `;
         if (window.lucide) window.lucide.createIcons();
+    },
+
+    async handleUpdateOwnAssoPassword(e) {
+        e.preventDefault();
+        const pwd1 = document.getElementById('own-new-pwd')?.value || '';
+        const pwd2 = document.getElementById('own-new-pwd-confirm')?.value || '';
+        if (pwd1.length < 8) {
+            this.toast('Le mot de passe doit contenir au moins 8 caractères.', 'warning');
+            return;
+        }
+        if (pwd1 !== pwd2) {
+            this.toast('Les deux mots de passe ne correspondent pas.', 'error');
+            return;
+        }
+        this.showLoader(true);
+        try {
+            await window.CCMVR.Store.updateLoggedUserPassword(pwd1);
+            if (document.getElementById('own-new-pwd')) document.getElementById('own-new-pwd').value = '';
+            if (document.getElementById('own-new-pwd-confirm')) document.getElementById('own-new-pwd-confirm').value = '';
+            this.toast('✓ Votre mot de passe a été mis à jour avec succès.', 'success');
+        } catch (err) {
+            this.toast('Erreur : ' + err.message, 'error');
+        } finally {
+            this.showLoader(false);
+        }
     },
 
     _readPermsFromPrefix(prefix) {
@@ -506,7 +568,7 @@ window.CCMVR.Modules.AssoParametres = {
             this.toast('Adresse e-mail invalide.', 'warning');
             return;
         }
-        if (target_tier === 'principal' && !window.confirm(`Désigner ${email} comme futur Compte Principal ? L'actuel Compte Principal passera en Compte Secondaire.`)) {
+        if (target_tier === 'principal' && !window.confirm(`Désigner ${email} comme futur Compte Principal ? Vous resterez Compte Principal jusqu'à ce qu'il active son compte.`)) {
             return;
         }
 

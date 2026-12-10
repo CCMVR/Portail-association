@@ -91,7 +91,7 @@ Deno.serve(async (req) => {
 
     const { data: profile, error: profErr } = await adminClient
       .from("profiles")
-      .select("role, structure_id")
+      .select("role, structure_id, access_status")
       .eq("id", userRes.user.id)
       .maybeSingle();
 
@@ -103,6 +103,9 @@ Deno.serve(async (req) => {
     const isAsso = profile.role === "association" && Boolean(profile.structure_id);
     if (!isStaff && !isAsso) {
       return jsonErr(corsHeaders, 403, "Accès refusé à la passerelle API Entreprise.");
+    }
+    if (isAsso && (profile.access_status || "actif") !== "actif") {
+      return jsonErr(corsHeaders, 403, "Votre compte associatif est en attente de validation ou désactivé.");
     }
 
     let ownSiren = "";
@@ -129,13 +132,23 @@ Deno.serve(async (req) => {
       }
 
       if (isAsso) {
-        const requestedSiren = (url.searchParams.get("siren") || "").replace(/\D/g, "").slice(0, 9);
-        const requestedRna = (url.searchParams.get("rna") || "").trim().toUpperCase();
-        const matchesOwn =
-          (requestedSiren && ownSiren && requestedSiren === ownSiren) ||
-          (requestedRna && ownRna && requestedRna === ownRna);
-        if (!matchesOwn) {
-          return jsonErr(corsHeaders, 403, "Une association ne peut télécharger que les pièces de sa propre structure.");
+        const ownIdentifier = ownRna || ownSiren;
+        if (!ownIdentifier) {
+          return jsonErr(corsHeaders, 403, "Structure associative sans identifiant SIREN/RNA valide.");
+        }
+        const checkUrl = `https://entreprise.api.gouv.fr/v4/djepva/api-association/associations/${encodeURIComponent(ownIdentifier)}?context=CCMVR_Gestion_Conventions&recipient=${ccmvrSiret}&object=Instruction_dossiers_subventions_${anneeContexte}`;
+        const checkResp = await fetch(checkUrl, {
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/json",
+          },
+        });
+        if (!checkResp.ok) {
+          return jsonErr(corsHeaders, 403, "Impossible de vérifier l'appartenance du document pour votre structure.");
+        }
+        const checkRaw = await checkResp.text();
+        if (!checkRaw.toLowerCase().includes(fileUuid.toLowerCase())) {
+          return jsonErr(corsHeaders, 403, "Accès refusé : ce document n'appartient pas à votre structure associative.");
         }
       }
 

@@ -11,6 +11,7 @@ import {
 } from './state.js';
 import {
   authByCode,
+  clearPortalSessionContext,
   getPortalUserProfile,
   lookupSirenApiGouv,
   registerNewAsso,
@@ -253,8 +254,9 @@ async function bootEmbeddedPortalMode(ctx = null) {
     const targetFocusSiren = ctx?.focus_siren || initialFocusSiren || null;
 
     if (effectiveMode === 'asso' || targetRole === 'association') {
-      const perms = ctx?.asso_permissions || null;
-      const isSecondaire = ctx?.role === 'association' && ctx?.account_tier === 'secondaire';
+      const effectiveTier = ctx?.account_tier || profile.account_tier || 'principal';
+      const perms = ctx?.asso_permissions || profile.asso_permissions || null;
+      const isSecondaire = targetRole === 'association' && effectiveTier === 'secondaire';
       state.portalCanEdit = isSecondaire && perms ? perms.edit_dossiers !== false : true;
       state.portalCanSubmit = isSecondaire && perms ? (perms.edit_dossiers !== false && perms.submit_dossiers !== false) : true;
       embeddedInitialized = true;
@@ -409,6 +411,7 @@ document.getElementById('form-register-new').onsubmit = async (e) => {
 };
 
 // Écoute du contexte parent en mode embarqué iframe (Portail Unifié)
+let lastEmbeddedCtx = null;
 if (isEmbedded) {
   window.addEventListener('message', async (event) => {
     if (window.location.origin === 'null' || event.origin !== window.location.origin) return;
@@ -417,9 +420,32 @@ if (isEmbedded) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'CCMVR_INIT_CONTEXT') {
       embeddedContextReceived = true;
+      lastEmbeddedCtx = msg;
       await bootEmbeddedPortalMode(msg);
+    } else if (msg.type === 'CCMVR_TOKEN_REFRESHED' && msg.access_token) {
+      lastEmbeddedCtx = { ...(lastEmbeddedCtx || {}), access_token: msg.access_token };
+      await setPortalSessionContext(lastEmbeddedCtx);
+    } else if (msg.type === 'CCMVR_SIGNED_OUT') {
+      clearPortalSessionContext();
+      clearSession();
+      showView('landing');
     }
   });
+
+  if (typeof ResizeObserver !== 'undefined' && window.parent && window.parent !== window && window.location.origin !== 'null') {
+    let heightTimer = null;
+    const postHeight = () => {
+      const h = Math.max(document.documentElement?.scrollHeight || 0, document.body?.scrollHeight || 0);
+      if (h > 0) {
+        window.parent.postMessage({ type: 'CCMVR_ENFANCE_HEIGHT', height: h }, window.location.origin);
+      }
+    };
+    const ro = new ResizeObserver(() => {
+      if (heightTimer) clearTimeout(heightTimer);
+      heightTimer = setTimeout(postHeight, 120);
+    });
+    if (document.body) ro.observe(document.body);
+  }
 }
 
 // Initialisation au chargement

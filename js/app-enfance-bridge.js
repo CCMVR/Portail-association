@@ -28,12 +28,10 @@ window.CCMVR.Modules.EnfanceBridge = {
             if (msg.type === 'CCMVR_ENFANCE_READY') {
                 if (!iframe || !iframe.contentWindow) return;
                 let accessToken = store.accessToken || null;
-                let refreshToken = null;
                 if (store.supabase?.auth) {
                     try {
                         const { data } = await store.supabase.auth.getSession();
                         accessToken = data?.session?.access_token || accessToken;
-                        refreshToken = data?.session?.refresh_token || null;
                     } catch (_) {}
                 }
                 const user = store.currentUser || {};
@@ -44,7 +42,6 @@ window.CCMVR.Modules.EnfanceBridge = {
                 iframe.contentWindow.postMessage({
                     type: 'CCMVR_INIT_CONTEXT',
                     access_token: accessToken,
-                    refresh_token: refreshToken,
                     role: user.role || 'association',
                     pole_code: user.pole_code || null,
                     structure_id: store.activeStructureId || null,
@@ -53,6 +50,12 @@ window.CCMVR.Modules.EnfanceBridge = {
                     mode,
                     focus_siren: focusSiren,
                 }, window.location.origin);
+                return;
+            }
+
+            if (msg.type === 'CCMVR_ENFANCE_HEIGHT') {
+                const h = Math.max(760, Math.min(Number(msg.height) || 820, 4800));
+                iframe.style.height = `${h}px`;
                 return;
             }
 

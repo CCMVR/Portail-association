@@ -72,18 +72,72 @@ if (-not (Test-Path $DossierDestination)) {
     New-Item -ItemType Directory -Path $DossierDestination -Force | Out-Null
 }
 
-$Headers = @{
+$HeadersGet = @{
+    "apikey"        = $SupabaseAnonKey
+    "Authorization" = "Bearer $ServiceRoleKey"
+}
+$HeadersJson = @{
     "apikey"        = $SupabaseAnonKey
     "Authorization" = "Bearer $ServiceRoleKey"
     "Content-Type"  = "application/json"
 }
 
+function Encode-StoragePath([string]$rawPath) {
+    $clean = ([string]$rawPath).TrimStart('/')
+    $segments = $clean.Split('/') | Where-Object { $_ -ne '' }
+    return ($segments | ForEach-Object { [System.Uri]::EscapeDataString($_) }) -join '/'
+}
+
+function Invoke-SupabaseRestAll([string]$ResourceQuery, [int]$PageSize = 1000) {
+    $all = @()
+    $start = 0
+    while ($true) {
+        $reqHeaders = @{
+            "apikey"        = $SupabaseAnonKey
+            "Authorization" = "Bearer $ServiceRoleKey"
+            "Range-Unit"    = "items"
+            "Range"         = "$start-$($start + $PageSize - 1)"
+        }
+        $chunk = Invoke-RestMethod -Uri "$SupabaseUrl/rest/v1/$ResourceQuery" -Headers $reqHeaders -Method Get
+        if (-not $chunk -or $chunk.Count -eq 0) { break }
+        $all += @($chunk)
+        if ($chunk.Count -lt $PageSize) { break }
+        $start += $PageSize
+    }
+    return $all
+}
+
+function Get-SupabaseStorageFilesRecursive([string]$Bucket, [string]$Prefix = "", [int]$Depth = 0) {
+    if ($Depth -gt 5) { return @() }
+    $listUrl = "$SupabaseUrl/storage/v1/object/list/$Bucket"
+    $results = @()
+    $offset = 0
+    $pageLimit = 1000
+    while ($true) {
+        $body = @{ prefix = $Prefix; limit = $pageLimit; offset = $offset } | ConvertTo-Json
+        $items = Invoke-RestMethod -Uri $listUrl -Headers $HeadersJson -Method Post -Body $body -ErrorAction Stop
+        if (-not $items -or $items.Count -eq 0) { break }
+        foreach ($it in @($items)) {
+            $itemName = ([string]$it.name).Trim('/')
+            if (-not $itemName -or $itemName -eq ".emptyFolderPlaceholder" -or $itemName -match '\.\.') { continue }
+            $fullName = if ($Prefix) { "$Prefix$itemName" } else { $itemName }
+            if ($null -eq $it.id) {
+                $results += @(Get-SupabaseStorageFilesRecursive -Bucket $Bucket -Prefix "$fullName/" -Depth ($Depth + 1))
+            } else {
+                $results += @([PSCustomObject]@{ name = $fullName; metadata = $it.metadata })
+            }
+        }
+        if ($items.Count -lt $pageLimit) { break }
+        $offset += $pageLimit
+    }
+    return $results
+}
+
 Write-Host "[1/4] Connexion à Supabase et extraction des dossiers..." -ForegroundColor Cyan
 
-# Requête REST Supabase
-$QueryUrl = "$SupabaseUrl/rest/v1/dossiers_subventions?select=*,structure:structures(*),pole:poles(*),convention:conventions(*)&annee=eq.$Millesime"
+# Requête REST Supabase paginée
 try {
-    $Dossiers = Invoke-RestMethod -Uri $QueryUrl -Headers $Headers -Method Get
+    $Dossiers = Invoke-SupabaseRestAll -ResourceQuery "dossiers_subventions?select=*,structure:structures(*),pole:poles(*),convention:conventions(*)&annee=eq.$Millesime&order=created_at.asc"
 } catch {
     Write-Host "Erreur lors de la récupération des dossiers : $_" -ForegroundColor Red
     exit 1
@@ -126,8 +180,16 @@ foreach ($d in $Dossiers) {
     $MontantVote = if ($d.montant_vote) { [double]$d.montant_vote } else { 0 }
 
     $SafeCodeHex = Escape-Html($CodeHex)
+    $SafePoleCode = Escape-Html($PoleCode)
     $SafeNomHtml = Escape-Html($NomAsso)
     $SafeDescHtml = Escape-Html($d.description_projet)
+    $SafeStatutHtml = Escape-Html($d.statut_workflow)
+    $SafeSiretHtml = Escape-Html($d.structure.siret)
+    $SafeRnaHtml = Escape-Html($d.structure.rna)
+    $SafeAdresseHtml = Escape-Html("$($d.structure.adresse_siege), $($d.structure.code_postal) $($d.structure.ville)".Trim(" ,"))
+    $SafeRepHtml = Escape-Html("$($d.structure.representant_prenom) $($d.structure.representant_nom) ($($d.structure.representant_fonction))".Trim())
+    $SafeEmailHtml = Escape-Html($d.structure.email_contact)
+    $SafeIntituleHtml = Escape-Html($d.intitule_projet)
 
     $HtmlContent = @"
 <!DOCTYPE html>
@@ -159,13 +221,13 @@ foreach ($d in $Dossiers) {
 <body>
     <div class="header">
         <div>
-            <div class="badge badge-sport">${PoleCode} • CAMPAGNE ${Millesime}</div>
-            <h1 class="title">DOSSIER D'INSTRUCTION DE SUBVENTION #${CodeHex}</h1>
+            <div class="badge badge-sport">${SafePoleCode} • CAMPAGNE ${Millesime}</div>
+            <h1 class="title">DOSSIER D'INSTRUCTION DE SUBVENTION #${SafeCodeHex}</h1>
             <div class="subtitle">Communauté de Communes Marches du Velay Rochebaron (CCMVR) • ZA La Borie 1, Monistrol-sur-Loire</div>
         </div>
         <div style="text-align: right;">
             <div style="font-size: 11px; color: #64748b;">Statut d'instruction :</div>
-            <strong style="font-size: 13px; color: #0284c7;">$($d.statut_workflow)</strong>
+            <strong style="font-size: 13px; color: #0284c7;">${SafeStatutHtml}</strong>
             <div style="font-size: 10px; color: #94a3b8; margin-top: 4px;">Édité le $(Get-Date -Format 'dd/MM/yyyy HH:mm')</div>
         </div>
     </div>
@@ -173,19 +235,19 @@ foreach ($d in $Dossiers) {
     <div class="grid-info">
         <div class="card">
             <h4>Structure Bénéficiaire</h4>
-            <div style="font-size: 14px; font-weight: 800; color: #0f172a;">$NomAsso</div>
+            <div style="font-size: 14px; font-weight: 800; color: #0f172a;">$SafeNomHtml</div>
             <div style="color: #475569; margin-top: 5px;">
-                <strong>SIRET :</strong> $($d.structure.siret)<br>
-                <strong>RNA :</strong> $($d.structure.rna)<br>
-                <strong>Siège :</strong> $($d.structure.adresse_siege), $($d.structure.code_postal) $($d.structure.ville)<br>
-                <strong>Représentant :</strong> $($d.structure.representant_prenom) $($d.structure.representant_nom) ($($d.structure.representant_fonction))<br>
-                <strong>Contact :</strong> $($d.structure.email_contact)
+                <strong>SIRET :</strong> $SafeSiretHtml<br>
+                <strong>RNA :</strong> $SafeRnaHtml<br>
+                <strong>Siège :</strong> $SafeAdresseHtml<br>
+                <strong>Représentant :</strong> $SafeRepHtml<br>
+                <strong>Contact :</strong> $SafeEmailHtml
             </div>
         </div>
 
         <div class="card">
             <h4>Projet & Synthèse Budgétaire</h4>
-            <div style="font-weight: 700; color: #0f172a;">$($d.intitule_projet)</div>
+            <div style="font-weight: 700; color: #0f172a;">$SafeIntituleHtml</div>
             <table class="table-finances">
                 <tr>
                     <td>Montant initialement sollicité :</td>
@@ -210,7 +272,7 @@ foreach ($d in $Dossiers) {
 
     <div class="signature-box">
         <div class="stamp">
-            <strong>Visa & Avis du Service Instructeur (${PoleCode}) :</strong><br>
+            <strong>Visa & Avis du Service Instructeur (${SafePoleCode}) :</strong><br>
             Date d'avis : $(if ($d.date_depot) { [DateTime]$d.date_depot | Get-Date -Format 'dd/MM/yyyy' } else { '—' })<br>
             Montant retenu : $([string]::Format('{0:N2} €', $MontantPropose))
         </div>
@@ -227,56 +289,111 @@ foreach ($d in $Dossiers) {
     $HtmlFilePath = Join-Path $DossierDir "01_Recapitulatif_Officiel_Dossier_${CodeHex}.html"
     Set-Content -Path $HtmlFilePath -Value $HtmlContent -Encoding UTF8
 
-    # 2. Rapatriement de la convention PDF si présente
-    if ($d.convention -and $d.convention.Count -gt 0) {
-        $conv = $d.convention[0]
-        if ($conv.nom_fichier_pdf) {
-            $ConvPath = Join-Path $DossierDir "02_Convention_Signee_${CodeHex}.pdf"
-            Write-Host "    -> Convention signée détectée : $($conv.nom_fichier_pdf)" -ForegroundColor DarkGray
+    # 2. Rapatriement réel du scan de la convention signée si présente dans Storage
+    if ($d.convention -and @($d.convention).Count -gt 0) {
+        foreach ($conv in @($d.convention)) {
+            if ($conv.scan_storage_path) {
+                $encScan = Encode-StoragePath $conv.scan_storage_path
+                $ScanUrl = "$SupabaseUrl/storage/v1/object/authenticated/justificatifs-subventions/$encScan"
+                $ConvFileName = ($conv.scan_storage_path.Split('/')[-1] -replace '[\\/:*?"<>|]+', '_')
+                if ([string]::IsNullOrWhiteSpace($ConvFileName)) { $ConvFileName = "02_Convention_Signee_${CodeHex}.pdf" }
+                $ConvPath = Join-Path $DossierDir $ConvFileName
+                try {
+                    $respConv = Invoke-WebRequest -Uri $ScanUrl -Headers $HeadersGet -OutFile $ConvPath -PassThru -UseBasicParsing -ErrorAction Stop
+                    if ($respConv.StatusCode -eq 200 -and (Test-Path $ConvPath) -and (Get-Item $ConvPath).Length -gt 0) {
+                        $null = Get-FileHash -Path $ConvPath -Algorithm SHA256 -ErrorAction Stop
+                        Write-Host "    -> Scan convention téléchargé : $ConvFileName" -ForegroundColor Green
+                    }
+                } catch {
+                    Write-Host "    -> Erreur téléchargement scan convention ($($conv.scan_storage_path)) : $($_.Exception.Message)" -ForegroundColor Yellow
+                }
+            }
         }
     }
 }
 
 Write-Host ""
-Write-Host "[3/4] Téléchargement et synchronisation des pièces jointes..." -ForegroundColor Cyan
+Write-Host "[3/4] Téléchargement et synchronisation récursive des pièces jointes..." -ForegroundColor Cyan
 
-# Optionnel : Recherche des fichiers du bucket justificatifs-subventions
+$VerifiedForPurge = @()
+$StorageDownloadErrors = 0
+
+# Parcours récursif du bucket principal justificatifs-subventions (avec contrôle HTTP 200 + taille + SHA-256)
 try {
-    $StorageListUrl = "$SupabaseUrl/storage/v1/object/list/justificatifs-subventions"
-    $ListBody = @{ prefix = ""; limit = 1000 } | ConvertTo-Json
-    $RemoteFiles = Invoke-RestMethod -Uri $StorageListUrl -Headers $Headers -Method Post -Body $ListBody -ErrorAction SilentlyContinue
-
-    if ($RemoteFiles -and $RemoteFiles.Count -gt 0) {
-        Write-Host "  -> $($RemoteFiles.Count) fichier(s) trouvé(s) sur Supabase Storage." -ForegroundColor Green
+    $RemoteFiles = @(Get-SupabaseStorageFilesRecursive -Bucket "justificatifs-subventions")
+    if ($RemoteFiles.Count -gt 0) {
+        Write-Host "  -> $($RemoteFiles.Count) fichier(s) trouvé(s) dans justificatifs-subventions." -ForegroundColor Green
         foreach ($rf in $RemoteFiles) {
-            if (-not $rf.name -or $rf.name -match '\.\.') { continue }
-            $FileUrl = "$SupabaseUrl/storage/v1/object/authenticated/justificatifs-subventions/$($rf.name)"
-            $SafeRel = ($rf.name -replace '[\\/:*?"<>|]+', '_')
-            $LocalTarget = Join-Path $DossierDestination "$Millesime\Pièces_Distantes\$SafeRel"
+            $encPath = Encode-StoragePath $rf.name
+            $FileUrl = "$SupabaseUrl/storage/v1/object/authenticated/justificatifs-subventions/$encPath"
+            $safeSegments = ($rf.name.Split('/') | ForEach-Object { ($_ -replace '[\\/:*?"<>|]+', '_').Trim() }) -join '\'
+            $LocalTarget = Join-Path $DossierDestination "$Millesime\Pièces_Distantes\justificatifs-subventions\$safeSegments"
             $LocalTargetDir = Split-Path $LocalTarget
             if (-not (Test-Path $LocalTargetDir)) { New-Item -ItemType Directory -Path $LocalTargetDir -Force | Out-Null }
-            Invoke-WebRequest -Uri $FileUrl -Headers $Headers -OutFile $LocalTarget -UseBasicParsing -ErrorAction SilentlyContinue
-            $TotalJustificatifsTraites++
+            try {
+                $resp = Invoke-WebRequest -Uri $FileUrl -Headers $HeadersGet -OutFile $LocalTarget -PassThru -UseBasicParsing -ErrorAction Stop
+                if ($resp.StatusCode -eq 200 -and (Test-Path $LocalTarget) -and (Get-Item $LocalTarget).Length -gt 0) {
+                    $hashInfo = Get-FileHash -Path $LocalTarget -Algorithm SHA256 -ErrorAction Stop
+                    if ($hashInfo.Hash) {
+                        $VerifiedForPurge += @($rf.name)
+                        $TotalJustificatifsTraites++
+                    }
+                } else {
+                    $StorageDownloadErrors++
+                }
+            } catch {
+                $StorageDownloadErrors++
+                Write-Host "    [WARN] Échec téléchargement $($rf.name) : $($_.Exception.Message)" -ForegroundColor Yellow
+            }
         }
     }
 } catch {
-    # Ignoré si le bucket n'est pas encore actif
+    Write-Host "  [WARN] Impossible de lister justificatifs-subventions : $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
-# Vérification de l'option de purge
+# Parcours récursif du bucket Enfance 2027 (demandesub2027_docs — copie seule, jamais purgé)
+try {
+    $EnfanceFiles = @(Get-SupabaseStorageFilesRecursive -Bucket "demandesub2027_docs")
+    if ($EnfanceFiles.Count -gt 0) {
+        Write-Host "  -> $($EnfanceFiles.Count) fichier(s) trouvé(s) dans demandesub2027_docs." -ForegroundColor Green
+        foreach ($ef in $EnfanceFiles) {
+            $encPath = Encode-StoragePath $ef.name
+            $FileUrl = "$SupabaseUrl/storage/v1/object/authenticated/demandesub2027_docs/$encPath"
+            $safeSegments = ($ef.name.Split('/') | ForEach-Object { ($_ -replace '[\\/:*?"<>|]+', '_').Trim() }) -join '\'
+            $LocalTarget = Join-Path $DossierDestination "$Millesime\Pièces_Distantes\demandesub2027_docs\$safeSegments"
+            $LocalTargetDir = Split-Path $LocalTarget
+            if (-not (Test-Path $LocalTargetDir)) { New-Item -ItemType Directory -Path $LocalTargetDir -Force | Out-Null }
+            try {
+                $resp = Invoke-WebRequest -Uri $FileUrl -Headers $HeadersGet -OutFile $LocalTarget -PassThru -UseBasicParsing -ErrorAction Stop
+                if ($resp.StatusCode -eq 200 -and (Test-Path $LocalTarget) -and (Get-Item $LocalTarget).Length -gt 0) {
+                    $TotalJustificatifsTraites++
+                }
+            } catch {
+                Write-Host "    [WARN] Échec téléchargement Enfance $($ef.name) : $($_.Exception.Message)" -ForegroundColor Yellow
+            }
+        }
+    }
+} catch {
+    Write-Host "  [WARN] Impossible de lister demandesub2027_docs : $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+# Vérification de l'option de purge (uniquement les fichiers vérifiés HTTP 200 + taille > 0 + SHA-256)
 if ($PurgeSupabaseStorage) {
     Write-Host ""
     Write-Host "[4/4] OPTION PURGE STORAGE SUPABASE ACTIVÉE" -ForegroundColor Yellow
-    $Confirmation = Read-Host "Êtes-vous certain de vouloir purger le stockage distant pour garder les 1 Go gratuits à vie ? (OUI/NON)"
+    if ($StorageDownloadErrors -gt 0) {
+        Write-Host "ATTENTION : $StorageDownloadErrors fichier(s) en erreur ne seront PAS purgés." -ForegroundColor Red
+    }
+    $Confirmation = Read-Host "Êtes-vous certain de vouloir purger $($VerifiedForPurge.Count) fichier(s) vérifié(s) de justificatifs-subventions ? (OUI/NON)"
     if ($Confirmation -eq "OUI") {
         Write-Host "Purge du stockage distant en cours..." -ForegroundColor Cyan
         try {
-            if ($RemoteFiles -and $RemoteFiles.Count -gt 0) {
-                $DeleteBody = @{ prefixes = ($RemoteFiles | ForEach-Object { $_.name }) } | ConvertTo-Json
+            if (@($VerifiedForPurge).Count -gt 0) {
+                $DeleteBody = @{ prefixes = @($VerifiedForPurge) } | ConvertTo-Json -Depth 4
                 $DeleteUrl = "$SupabaseUrl/storage/v1/object/justificatifs-subventions"
-                Invoke-RestMethod -Uri $DeleteUrl -Headers $Headers -Method Delete -Body $DeleteBody -ContentType "application/json" -ErrorAction Stop
+                Invoke-RestMethod -Uri $DeleteUrl -Headers $HeadersJson -Method Delete -Body $DeleteBody -ErrorAction Stop
             }
-            Write-Host "Stockage distant Supabase réinitialisé. Espace cloud libéré à 100 %." -ForegroundColor Green
+            Write-Host "Purge effectuée sur $(@($VerifiedForPurge).Count) fichier(s) vérifié(s) SHA-256 (demandesub2027_docs conservé intact)." -ForegroundColor Green
         } catch {
             Write-Host "Erreur lors de la purge API Supabase : $($_.Exception.Message)" -ForegroundColor Red
         }

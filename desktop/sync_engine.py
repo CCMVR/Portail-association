@@ -78,12 +78,35 @@ def save_sync_config(cfg: Dict[str, Any], config_path: Optional[Path] = None) ->
     return merged
 
 
+_WINDOWS_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def _win_long_path(path: Path) -> str:
+    """Retourne un chemin compatible chemins longs Windows (> 260 caractères)."""
+    raw = os.path.abspath(os.fspath(path))
+    if os.name != "nt":
+        return raw
+    if raw.startswith("\\\\?\\"):
+        return raw
+    if raw.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + raw.lstrip("\\")
+    return "\\\\?\\" + raw
+
+
 def sanitize_name(raw: str, max_len: int = 55) -> str:
     txt = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", str(raw or "").strip())
     txt = re.sub(r"\s+", " ", txt).strip(" .")
     if not txt:
         txt = "Element"
-    return txt[:max_len].strip(" .")
+    txt = txt[:max_len].strip(" .") or "Element"
+    stem = txt.split(".", 1)[0].upper()
+    if stem in _WINDOWS_RESERVED_NAMES:
+        txt = f"_{txt}"[:max_len].strip(" .") or "_Element"
+    return txt
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -92,7 +115,7 @@ def sha256_bytes(data: bytes) -> str:
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
+    with open(_win_long_path(path), "rb") as fh:
         while True:
             chunk = fh.read(65536)
             if not chunk:
@@ -105,7 +128,6 @@ def normalize_storage_path(file_path: str, bucket: str = "justificatifs-subventi
     raw = str(file_path or "").strip()
     if not raw:
         return ""
-    marker = f"/object/public/{bucket}/"
     for alt in (
         f"/object/public/{bucket}/",
         f"/object/authenticated/{bucket}/",
@@ -120,13 +142,16 @@ def normalize_storage_path(file_path: str, bucket: str = "justificatifs-subventi
 
 
 def atomic_write_bytes(dest: Path, data: bytes) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
-    with open(tmp, "wb") as fh:
+    os.makedirs(_win_long_path(dest.parent), exist_ok=True)
+    host_tag = sanitize_name(socket.gethostname(), 16).replace(" ", "_")
+    tmp = dest.with_name(f".{dest.name}.{host_tag}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    tmp_l = _win_long_path(tmp)
+    dest_l = _win_long_path(dest)
+    with open(tmp_l, "wb") as fh:
         fh.write(data)
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, dest)
+    os.replace(tmp_l, dest_l)
 
 
 def safe_resolve_under(base_dir: Path, *parts: str) -> Path:
@@ -165,10 +190,11 @@ class DistributedFolderLock:
         self.acquired = False
 
     def acquire(self) -> None:
-        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        os.makedirs(_win_long_path(self.lock_path.parent), exist_ok=True)
+        lock_l = _win_long_path(self.lock_path)
         for attempt in range(2):
             try:
-                fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                fd = os.open(lock_l, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 meta = {
                     "owner_id": self.owner_id,
                     "host": socket.gethostname(),
@@ -185,7 +211,8 @@ class DistributedFolderLock:
             except FileExistsError:
                 if attempt == 0 and self._is_stale():
                     try:
-                        self.lock_path.unlink(missing_ok=True)
+                        if os.path.exists(lock_l):
+                            os.unlink(lock_l)
                         continue
                     except OSError:
                         pass
@@ -209,16 +236,22 @@ class DistributedFolderLock:
 
     def _read_lock_info(self) -> Dict[str, Any]:
         try:
-            return json.loads(self.lock_path.read_text(encoding="utf-8"))
+            with open(_win_long_path(self.lock_path), "r", encoding="utf-8") as fh:
+                return json.loads(fh.read())
         except Exception:
             return {}
 
     def _is_stale(self) -> bool:
+        lock_l = _win_long_path(self.lock_path)
         info = self._read_lock_info()
         ts = float(info.get("updated_at") or info.get("created_at") or 0)
         if ts <= 0:
             try:
-                ts = self.lock_path.stat().st_mtime
+                st = os.stat(lock_l)
+                ts = st.st_mtime
+                # Laisser 15s minimum si le fichier vient d'être créé par un autre poste
+                if (time.time() - ts) < 15:
+                    return False
             except OSError:
                 return False
         return (time.time() - ts) > self.ttl_seconds
@@ -228,7 +261,9 @@ class DistributedFolderLock:
             try:
                 info = self._read_lock_info()
                 if not info or info.get("owner_id") == self.owner_id:
-                    self.lock_path.unlink(missing_ok=True)
+                    lock_l = _win_long_path(self.lock_path)
+                    if os.path.exists(lock_l):
+                        os.unlink(lock_l)
             except OSError:
                 pass
             self.acquired = False
@@ -493,7 +528,13 @@ def build_csv_bytes(headers: List[str], rows: List[List[Any]]) -> bytes:
     writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
     writer.writerow(headers)
     for r in rows:
-        writer.writerow(["" if v is None else str(v).replace("\r", " ").replace("\n", " ") for v in r])
+        safe_row = []
+        for v in r:
+            s_val = "" if v is None else str(v).replace("\r", " ").replace("\n", " ")
+            if s_val and s_val[0] in ("=", "+", "-", "@"):
+                s_val = "'" + s_val
+            safe_row.append(s_val)
+        writer.writerow(safe_row)
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
@@ -586,8 +627,12 @@ def compute_sync_plan(
     # 2. Suivi Services Techniques (CSV annuel + attestations par structure)
     interventions_by_year: Dict[str, List[List[Any]]] = {}
     nature_by_struct_year: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+    types_nature_by_id = {t["id"]: t for t in dataset.get("types_prestations_nature", []) if t.get("id")}
 
     for it in dataset.get("interventions_techniques", []):
+        it_pole = sanitize_name(it.get("pole_code") or "TECHNIQUE", 30)
+        if allowed_pole_code and allowed_pole_code not in ("TECHNIQUE", "BATIMENTS") and it_pole != allowed_pole_code:
+            continue
         yr = str(it.get("annee") or (it.get("date_intervention") or "2027")[:4])
         ag_list = it.get("agents_presents") or []
         ag_str = ", ".join(str(a.get("nom") if isinstance(a, dict) else a) for a in ag_list) or str(it.get("agent_declarant_nom") or "")
@@ -619,6 +664,12 @@ def compute_sync_plan(
             })
 
     for p in dataset.get("prestations_nature_consommees", []):
+        if allowed_pole_code:
+            t_obj = types_nature_by_id.get(p.get("type_prestation_id") or "", {})
+            p_pole = sanitize_name(t_obj.get("pole_gestionnaire") or "", 30)
+            p_dossier_id = str(p.get("dossier_id") or "")
+            if p_dossier_id not in dossier_dirs and p_pole != allowed_pole_code:
+                continue
         if p.get("structure_id") and p.get("annee"):
             nature_by_struct_year.setdefault((p["structure_id"], int(p["annee"])), []).append({
                 "date": str(p.get("date_debut") or "")[:10],
@@ -634,7 +685,10 @@ def compute_sync_plan(
             "Agents_Presents", "Detail_Intervention", "Tarif_Horaire_EUR",
             "Cout_Main_Oeuvre_EUR", "Achat_Materiel_EUR", "Detail_Materiel", "Cout_Total_EUR"
         ]
-        st_prefix = f"TECHNIQUE/{yr}" if layout_mode == "POLE_ANNEE" else f"{yr}/Services_Techniques"
+        if allowed_pole_code:
+            st_prefix = f"{folder_prefix(yr, allowed_pole_code)}/Services_Techniques"
+        else:
+            st_prefix = f"TECHNIQUE/{yr}" if layout_mode == "POLE_ANNEE" else f"{yr}/Services_Techniques"
         files[f"{st_prefix}/Suivi_Interventions_Techniques_{yr}.csv"] = build_csv_bytes(st_headers, rows)
 
     for (sid, yr_int), lines in nature_by_struct_year.items():
@@ -642,10 +696,32 @@ def compute_sync_plan(
         if not struct:
             continue
         nom_asso = sanitize_name(struct.get("nom_officiel") or "Association", 45)
-        nat_prefix = f"AIDES_NATURE/{yr_int}" if layout_mode == "POLE_ANNEE" else f"{yr_int}/Aides_En_Nature"
+        if allowed_pole_code:
+            nat_prefix = f"{folder_prefix(str(yr_int), allowed_pole_code)}/Aides_En_Nature"
+        else:
+            nat_prefix = f"AIDES_NATURE/{yr_int}" if layout_mode == "POLE_ANNEE" else f"{yr_int}/Aides_En_Nature"
         files[f"{nat_prefix}/{nom_asso}/Attestation_Aides_Nature_{yr_int}.html"] = build_attestation_nature_html(struct, yr_int, lines)
 
-    # 3. Pièces justificatives distantes (Supabase Storage — relais avec classement par dossier)
+    # 3. Pièces justificatives & scans conventions (Supabase Storage — relais avec classement par dossier)
+    conv_scan_dirs: Dict[str, str] = {}
+    for c in dataset.get("conventions", []):
+        scan_p = normalize_storage_path(str(c.get("scan_storage_path") or ""))
+        if not scan_p:
+            continue
+        did = str(c.get("dossier_id") or "")
+        if did and did in dossier_dirs:
+            conv_scan_dirs[scan_p] = dossier_dirs[did]
+        elif not did:
+            pole = poles_by_id.get(c.get("pole_id") or "", {})
+            p_code = sanitize_name(pole.get("code") or "CONVENTIONS", 30)
+            if allowed_pole_code and p_code != allowed_pole_code:
+                continue
+            yr_c = str((c.get("date_debut") or "2027")[:4])
+            st = structs_by_id.get(c.get("structure_id") or "", {})
+            n_asso = sanitize_name(st.get("nom_officiel") or "Association", 45)
+            c_hex = sanitize_name(c.get("code_hex") or "ACT", 28)
+            conv_scan_dirs[scan_p] = f"{folder_prefix(yr_c, p_code)}/{n_asso}_{c_hex}"
+
     if storage_blobs:
         for rel_name, content in storage_blobs.items():
             clean_rel = normalize_storage_path(rel_name)
@@ -660,7 +736,10 @@ def compute_sync_plan(
             elif len(parts) > 2 and parts[1] in dossier_dirs:
                 dossier_key = parts[1]
                 sub_parts = parts[2:]
-            if dossier_key:
+            if clean_rel in conv_scan_dirs:
+                fname = sanitize_name(parts[-1] if parts else "convention_signee.pdf", 80)
+                dest_rel = f"{conv_scan_dirs[clean_rel]}/Conventions_Signees/{fname}"
+            elif dossier_key:
                 safe_sub = [sanitize_name(p, 80) for p in sub_parts if p] or ["document.pdf"]
                 dest_rel = f"{dossier_dirs[dossier_key]}/Justificatifs/{'/'.join(safe_sub)}"
             else:
@@ -751,6 +830,7 @@ def sync_folder(
         api = client
         storage_blobs: Dict[str, bytes] = {}
         enfance_docs_blobs: List[Tuple[Dict[str, Any], bytes]] = []
+        storage_errors: List[Dict[str, str]] = []
         if dataset is None:
             api = api or SupabaseSyncClient(access_token=access_token)
             dataset = {
@@ -758,6 +838,7 @@ def sync_folder(
                 "structures": api.fetch_table("structures"),
                 "dossiers_subventions": api.fetch_table("dossiers_subventions"),
                 "conventions": api.fetch_table("conventions"),
+                "types_prestations_nature": api.fetch_table("types_prestations_nature", optional=True),
                 "prestations_nature_consommees": api.fetch_table("prestations_nature_consommees"),
                 "interventions_techniques": api.fetch_table("interventions_techniques", optional=True),
             }
@@ -765,22 +846,40 @@ def sync_folder(
                 dataset["demandesub2027_dossiers"] = api.fetch_table("demandesub2027_dossiers", select="id,portail_dossier_id", optional=True)
                 dataset["demandesub2027_documents"] = api.fetch_table("demandesub2027_documents", optional=True)
             if download_storage:
-                allowed_dossier_ids = {
-                    str(d.get("id")) for d in dataset.get("dossiers_subventions", []) if d.get("id")
-                }
+                poles_map = {p["id"]: p for p in dataset.get("poles", []) if p.get("id")}
+                allowed_dossier_ids = set()
+                for d in dataset.get("dossiers_subventions", []):
+                    if not d.get("id"):
+                        continue
+                    d_pole = sanitize_name(poles_map.get(d.get("pole_id") or "", {}).get("code") or "AUTRE", 30)
+                    if not allowed_pole_code or d_pole == allowed_pole_code:
+                        allowed_dossier_ids.add(str(d["id"]))
+                allowed_conv_scans = set()
+                for c in dataset.get("conventions", []):
+                    sp = normalize_storage_path(str(c.get("scan_storage_path") or ""))
+                    if not sp:
+                        continue
+                    c_pole = sanitize_name(poles_map.get(c.get("pole_id") or "", {}).get("code") or "AUTRE", 30)
+                    if not allowed_pole_code or c_pole == allowed_pole_code:
+                        allowed_conv_scans.add(sp)
+
                 for obj in api.list_storage_files():
                     name = obj.get("name")
                     if not name:
                         continue
-                    # Un Pôle métier ne télécharge et ne purge que les justificatifs de ses propres dossiers
+                    clean_name = normalize_storage_path(name)
+                    # Un Pôle métier ne télécharge et ne purge que les justificatifs et scans de ses propres dossiers/conventions
                     if allowed_pole_code:
-                        segs = [s for s in name.split("/") if s]
+                        segs = [s for s in clean_name.split("/") if s]
                         matches_dossier = (segs and segs[0] in allowed_dossier_ids) or (len(segs) > 1 and segs[1] in allowed_dossier_ids)
-                        if not matches_dossier:
+                        matches_conv_scan = clean_name in allowed_conv_scans
+                        if not matches_dossier and not matches_conv_scan:
                             continue
-                    blob = api.download_storage_file("justificatifs-subventions", name)
+                    blob = api.download_storage_file("justificatifs-subventions", clean_name)
                     if blob is not None:
-                        storage_blobs[name] = blob
+                        storage_blobs[clean_name] = blob
+                    else:
+                        storage_errors.append({"bucket": "justificatifs-subventions", "path": clean_name, "reason": "download_failed"})
                     folder_lock.heartbeat()
 
                 # Copie locale des pièces Enfance 2027 (jamais purgées de demandesub2027_docs)
@@ -792,6 +891,8 @@ def sync_folder(
                         blob = api.download_storage_file("demandesub2027_docs", spath)
                         if blob is not None:
                             enfance_docs_blobs.append((doc_meta, blob))
+                        else:
+                            storage_errors.append({"bucket": "demandesub2027_docs", "path": str(spath), "reason": "download_failed"})
                         folder_lock.heartbeat()
 
         storage_rel_map: Dict[str, str] = {}
@@ -817,24 +918,25 @@ def sync_folder(
             if idx_file % 25 == 0:
                 folder_lock.heartbeat()
             dest = safe_resolve_under(root, *rel_posix.split("/"))
+            dest_l = _win_long_path(dest)
             digest = sha256_bytes(content)
 
             if rel_posix in enfance_rel_paths:
                 # Pièce Enfance 2027 : copie atomique + conservation en archived_storage sans purge cloud
-                already_ok = dest.exists() and sha256_file(dest) == digest
+                already_ok = os.path.exists(dest_l) and sha256_file(dest) == digest
                 if already_ok:
                     skipped += 1
                 else:
                     atomic_write_bytes(dest, content)
                     written += 1
-                if dest.is_file() and sha256_file(dest) == digest:
+                if os.path.isfile(dest_l) and sha256_file(dest) == digest:
                     archived_storage[rel_posix] = digest
                     old_scope_managed.pop(rel_posix, None)
                 continue
 
             if rel_posix in storage_rel_map:
                 # Fichier issu du relais Supabase Storage
-                already_ok = dest.exists() and sha256_file(dest) == digest
+                already_ok = os.path.exists(dest_l) and sha256_file(dest) == digest
                 if already_ok:
                     skipped += 1
                 else:
@@ -842,7 +944,7 @@ def sync_folder(
                     written += 1
 
                 # Vérification d'intégrité disque avant toute purge du stockage cloud
-                disk_verified = dest.is_file() and sha256_file(dest) == digest
+                disk_verified = os.path.isfile(dest_l) and sha256_file(dest) == digest
                 if disk_verified:
                     archived_storage[rel_posix] = digest
                     old_scope_managed.pop(rel_posix, None)
@@ -853,7 +955,7 @@ def sync_folder(
                 continue
 
             new_managed[rel_posix] = digest
-            if dest.exists() and (old_scope_managed.get(rel_posix) == digest or sha256_file(dest) == digest):
+            if os.path.exists(dest_l) and (old_scope_managed.get(rel_posix) == digest or sha256_file(dest) == digest):
                 skipped += 1
                 continue
             atomic_write_bytes(dest, content)
@@ -873,23 +975,22 @@ def sync_folder(
                     old_path = safe_resolve_under(root, *old_rel.split("/"))
                 except ValueError:
                     continue
-                if old_path.is_file():
+                old_l = _win_long_path(old_path)
+                if os.path.isfile(old_l):
                     try:
-                        old_path.unlink()
+                        os.unlink(old_l)
                         removed += 1
                     except OSError:
                         pass
                 parent = old_path.parent
-                while parent != root and parent.exists():
+                while parent != root and os.path.exists(_win_long_path(parent)):
                     try:
-                        next(parent.iterdir())
-                        break
-                    except StopIteration:
-                        try:
-                            parent.rmdir()
-                        except OSError:
+                        if os.listdir(_win_long_path(parent)):
                             break
+                        os.rmdir(_win_long_path(parent))
                         parent = parent.parent
+                    except OSError:
+                        break
 
         flat_managed: Dict[str, str] = {}
         for smap in managed_by_scope.values():
@@ -905,8 +1006,9 @@ def sync_folder(
         }
         atomic_write_bytes(manifest_path, json.dumps(new_manifest, ensure_ascii=False, indent=2).encode("utf-8"))
 
-        return {
-            "status": "ok",
+        status_val = "partial" if storage_errors else "ok"
+        res_summary = {
+            "status": status_val,
             "target_dir": str(root),
             "layout_mode": layout_mode,
             "total_managed": len(new_managed),
@@ -915,5 +1017,9 @@ def sync_folder(
             "skipped": skipped,
             "removed": removed,
             "purged_from_cloud": purged_from_cloud,
+            "storage_errors": storage_errors,
             "synced_at": new_manifest["updated_at"],
         }
+        if storage_errors:
+            res_summary["message"] = f"Synchronisation partielle : {len(storage_errors)} téléchargement(s) Storage en échec."
+        return res_summary

@@ -75,7 +75,8 @@ window.CCMVR.Modules.Asso = {
 
         const ibanRedirectAlertHtml = '';
 
-        const filteredDocs = (this.assoDocFilter === 'courants')
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
+        const filteredDocs = ((this.assoDocFilter || 'courants') === 'courants')
             ? leCompteAssoDocs.filter(d => d.status !== 'RED')
             : leCompteAssoDocs;
         const leCompteAssoTableRowsHtml = filteredDocs.map(d => {
@@ -209,7 +210,7 @@ window.CCMVR.Modules.Asso = {
                                 SIRET : ${(s.siret || '').replace(/\s+/g, '') || '—'}
                             </span>
                         </div>
-                        <h1 class="text-2xl font-black text-white tracking-tight">${s.nom_officiel || 'Mon Association'}</h1>
+                        <h1 class="text-2xl font-black text-white tracking-tight">${esc(s.nom_officiel || 'Mon Association')}</h1>
                         <p class="text-xs text-slate-300 max-w-2xl leading-relaxed">
                             Fiche d'identité certifiée, statuts déposés en Préfecture et souscription au Contrat d'Engagement Républicain. Vos données officielles sont verrouillées et protégées pour sécuriser vos demandes de subventions CCMVR.
                         </p>
@@ -276,7 +277,7 @@ window.CCMVR.Modules.Asso = {
                                             <span>N° SIRET Officiel (14 chiffres) *</span>
                                             <span class="text-[10px] text-slate-400 font-semibold">🔒 Certifié INSEE</span>
                                         </label>
-                                        <input type="text" id="asso-siret" readonly required value="${s.siret || ''}" class="input-clean font-mono-code font-bold bg-slate-100 text-slate-800 border-slate-300 cursor-not-allowed"/>
+                                        <input type="text" id="asso-siret" readonly required value="${esc(s.siret || '')}" class="input-clean font-mono-code font-bold bg-slate-100 text-slate-800 border-slate-300 cursor-not-allowed"/>
                                         <div class="text-[11px] text-slate-500 mt-1">
                                             SIREN détecté (Unité légale tous locaux) : <strong class="font-mono-code text-blue-700">${(s.siret || '').replace(/\s+/g, '').slice(0, 9) || '—'}</strong>
                                         </div>
@@ -297,42 +298,42 @@ window.CCMVR.Modules.Asso = {
                                             <span>Dénomination officielle (JOAFE / INSEE) *</span>
                                             <span class="text-[10px] text-slate-400 font-semibold">🔒 Certifiée</span>
                                         </label>
-                                        <input type="text" id="asso-nom" readonly required value="${s.nom_officiel || ''}" class="input-clean font-bold bg-slate-100 text-slate-900 border-slate-300 cursor-not-allowed"/>
+                                        <input type="text" id="asso-nom" readonly required value="${esc(s.nom_officiel || '')}" class="input-clean font-bold bg-slate-100 text-slate-900 border-slate-300 cursor-not-allowed"/>
                                     </div>
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
                                             <span>Numéro RNA Préfecture (W...)</span>
                                             <span class="text-[10px] text-slate-400 font-semibold">🔒 Certifié</span>
                                         </label>
-                                        <input type="text" id="asso-rna" readonly value="${s.rna || ''}" placeholder="Ex: W431000214" class="input-clean font-mono-code font-bold text-indigo-700 bg-slate-100 border-slate-300 cursor-not-allowed"/>
+                                        <input type="text" id="asso-rna" readonly value="${esc(s.rna || '')}" placeholder="Ex: W431000214" class="input-clean font-mono-code font-bold text-indigo-700 bg-slate-100 border-slate-300 cursor-not-allowed"/>
                                     </div>
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
                                             <span>Adresse du siège social</span>
                                             <span class="text-[10px] text-slate-400 font-semibold">🔒 Certifiée</span>
                                         </label>
-                                        <input type="text" id="asso-adresse" readonly value="${s.adresse_siege || ''}" class="input-clean bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed"/>
+                                        <input type="text" id="asso-adresse" readonly value="${esc(s.adresse_siege || '')}" class="input-clean bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed"/>
                                     </div>
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
                                             <span>Code Postal</span>
                                             <span class="text-[10px] text-slate-400 font-semibold">🔒 Certifié</span>
                                         </label>
-                                        <input type="text" id="asso-cp" readonly value="${s.code_postal || ''}" class="input-clean font-mono-code bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed"/>
+                                        <input type="text" id="asso-cp" readonly value="${esc(s.code_postal || '')}" class="input-clean font-mono-code bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed"/>
                                     </div>
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
                                             <span>Commune</span>
                                             <span class="text-[10px] text-slate-400 font-semibold">🔒 Certifiée</span>
                                         </label>
-                                        <input type="text" id="asso-ville" readonly value="${s.ville || ''}" class="input-clean bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed"/>
+                                        <input type="text" id="asso-ville" readonly value="${esc(s.ville || '')}" class="input-clean bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed"/>
                                     </div>
                                 </div>
 
                                 <!-- Sigle ou Nom d'usage courant (Éditable) -->
                                 <div class="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200">
                                     <label class="block font-bold text-indigo-950 mb-1">Sigle ou Nom d'usage courant (Affichage convivial extranet)</label>
-                                    <input type="text" id="asso-nom-dusage" value="${s.nom_dusage || s.nom_officiel || ''}" placeholder="Ex: USM Foot, Planet'Air, MV Natation..." class="input-clean bg-white font-semibold"/>
+                                    <input type="text" id="asso-nom-dusage" value="${esc(s.nom_dusage || s.nom_officiel || '')}" placeholder="Ex: USM Foot, Planet'Air, MV Natation..." class="input-clean bg-white font-semibold"/>
                                 </div>
 
                                 <!-- Organisation de la Gouvernance & Bureau de l'Association -->
@@ -352,7 +353,7 @@ window.CCMVR.Modules.Asso = {
                                         </div>
                                         <div class="sm:col-span-2">
                                             <label class="block font-semibold text-slate-700 mb-1">Nom / Prénom des membres du bureau ou bureau collégial *</label>
-                                            <input type="text" id="asso-gov-membres" value="${s.gov_membres || `${s.representant_prenom || ''} ${s.representant_nom || ''} (${s.representant_fonction || 'Président'})`.trim()}" placeholder="Ex: Jean DUPONT (Président), Marie MARTIN (Secrétaire), Paul DURAND (Trésorier)" class="input-clean font-medium"/>
+                                            <input type="text" id="asso-gov-membres" value="${esc(s.gov_membres || `${s.representant_prenom || ''} ${s.representant_nom || ''} (${s.representant_fonction || 'Président'})`.trim())}" placeholder="Ex: Jean DUPONT (Président), Marie MARTIN (Secrétaire), Paul DURAND (Trésorier)" class="input-clean font-medium"/>
                                         </div>
                                     </div>
 
@@ -360,19 +361,19 @@ window.CCMVR.Modules.Asso = {
                                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
                                         <div>
                                             <label class="block text-[11px] font-bold text-indigo-950 mb-1">E-mail direct de la Gouvernance *</label>
-                                            <input type="email" id="asso-gov-email" value="${s.gov_email || s.email_contact || ''}" placeholder="president@association.fr" class="input-clean font-semibold bg-white"/>
+                                            <input type="email" id="asso-gov-email" value="${esc(s.gov_email || s.email_contact || '')}" placeholder="president@association.fr" class="input-clean font-semibold bg-white"/>
                                         </div>
                                         <div>
                                             <label class="block text-[11px] font-bold text-indigo-950 mb-1">Tél direct de la Gouvernance *</label>
-                                            <input type="tel" id="asso-gov-tel" value="${s.gov_tel || s.telephone || ''}" placeholder="06 12 34 56 78" class="input-clean font-semibold bg-white font-mono-code"/>
+                                            <input type="tel" id="asso-gov-tel" value="${esc(s.gov_tel || s.telephone || '')}" placeholder="06 12 34 56 78" class="input-clean font-semibold bg-white font-mono-code"/>
                                         </div>
                                         <div>
                                             <label class="block text-[11px] font-bold text-slate-700 mb-1">E-mail général de l'association *</label>
-                                            <input type="email" id="asso-general-email" value="${s.email_contact || ''}" placeholder="contact@association.fr" class="input-clean bg-white"/>
+                                            <input type="email" id="asso-general-email" value="${esc(s.email_contact || '')}" placeholder="contact@association.fr" class="input-clean bg-white"/>
                                         </div>
                                         <div>
                                             <label class="block text-[11px] font-bold text-slate-700 mb-1">Tél général de l'association</label>
-                                            <input type="tel" id="asso-general-tel" value="${s.telephone || ''}" placeholder="04 71 66 00 00" class="input-clean bg-white font-mono-code"/>
+                                            <input type="tel" id="asso-general-tel" value="${esc(s.telephone || '')}" placeholder="04 71 66 00 00" class="input-clean bg-white font-mono-code"/>
                                         </div>
                                     </div>
                                 </div>
@@ -393,10 +394,10 @@ window.CCMVR.Modules.Asso = {
                                             <div class="p-3 bg-white rounded-xl border ${sig.est_defaut ? 'border-blue-300 ring-1 ring-blue-200' : 'border-slate-200'} flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shadow-2xs">
                                                 <div class="flex items-center gap-2.5 flex-wrap">
                                                     <span class="w-2.5 h-2.5 rounded-full ${sig.est_defaut ? 'bg-emerald-500' : 'bg-slate-300'} shrink-0"></span>
-                                                    <strong class="text-slate-900 font-bold">${sig.prenom} ${sig.nom}</strong>
-                                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">${sig.fonction}</span>
+                                                    <strong class="text-slate-900 font-bold">${esc(sig.prenom)} ${esc(sig.nom)}</strong>
+                                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">${esc(sig.fonction)}</span>
                                                     ${sig.est_defaut ? `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">Signataire par défaut</span>` : ''}
-                                                    ${sig.email ? `<span class="text-[11px] text-slate-500">(${sig.email})</span>` : ''}
+                                                    ${sig.email ? `<span class="text-[11px] text-slate-500">(${esc(sig.email)})</span>` : ''}
                                                 </div>
                                                 <div class="flex items-center gap-1.5 shrink-0">
                                                     ${!sig.est_defaut ? `
@@ -521,7 +522,7 @@ window.CCMVR.Modules.Asso = {
                                         <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">Décret 2021-1947</span>
                                     </div>
                                     <p class="text-[11px] text-slate-600 mt-0.5">
-                                        Souscription républicaine active de plein droit pour vos demandes • Signataire déclaré : <strong>${s.signataire_cer_nom || s.representant_nom || 'Représentant habilité'}</strong>
+                                        Engagement républicain requis lors du dépôt de chaque demande (souscription expresse à l'Étape 3) • Signataire déclaré : <strong>${esc(s.signataire_cer_nom || s.representant_nom || 'Représentant habilité')}</strong>
                                     </p>
                                 </div>
                             </div>
@@ -723,8 +724,9 @@ window.CCMVR.Modules.Asso = {
             if (linkAnnuaire && res.annuaire_gouv_url) linkAnnuaire.href = res.annuaire_gouv_url;
 
             if (statusBox) {
+                const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
                 statusBox.className = 'rounded-xl p-3 text-xs font-semibold bg-emerald-50 border border-emerald-300 text-emerald-900';
-                statusBox.innerHTML = `✓ Données officielles synchronisées avec succès via API Gouv : <strong>${res.nom_officiel}</strong> (SIRET : ${res.siret}${res.rna ? ' — RNA : ' + res.rna : ''}).`;
+                statusBox.innerHTML = `✓ Données officielles synchronisées avec succès via API Gouv : <strong>${esc(res.nom_officiel)}</strong> (SIRET : ${esc(res.siret)}${res.rna ? ' — RNA : ' + esc(res.rna) : ''}).`;
             }
             this.toast(`Structure officielle & Statuts RNA identifiés : ${res.nom_officiel} !`, 'success');
         } catch (err) {
@@ -863,7 +865,7 @@ window.CCMVR.Modules.Asso = {
         }
 
         controls.forEach(el => {
-            if (el.closest('.no-feedback-style')) return;
+            if (el.closest('.no-feedback-style') || el.readOnly || el.disabled) return;
 
             // Déterminer si le champ est bloquant (obligatoire) ou non
             const isBlocking = el.hasAttribute('required') || 

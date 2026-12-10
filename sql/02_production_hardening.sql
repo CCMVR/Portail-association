@@ -56,22 +56,22 @@ UPDATE public.profiles SET role = 'service_technique', pole_code = 'TECHNIQUE', 
 WHERE lower(email) = 'technique@ccmvr.fr';
 
 -- ------------------------------------------------------------------------------
--- 3. NETTOYAGE STRICT DES DONNÉES DE TEST (CONSERVE JESSICA ANDRE & RÉFÉRENTIELS)
+-- 3. NETTOYAGE DES DONNÉES DE TEST D'ORIGINE (ANONYMISÉ)
 -- ------------------------------------------------------------------------------
 DELETE FROM public.interventions_techniques
-WHERE agent_declarant_nom ILIKE '%TEST%' OR structure_nom IN ('Jdbsbd', 'Jdbdb');
+WHERE agent_declarant_nom ILIKE '%TEST%' OR structure_nom ILIKE '%TEST_DEV%';
 
 DELETE FROM public.agents_techniques
 WHERE lower(identifiant) = 't.test' OR (prenom = 'TEST' AND nom = 'TEST');
 
 DELETE FROM public.structures
-WHERE siret = '50800372000028' OR nom_officiel ILIKE '%KONSL''DIZ%';
+WHERE siret = '00000000000000' OR nom_officiel ILIKE '%STRUCTURE_TEST_DEV%';
 
 DELETE FROM public.dossiers_subventions
-WHERE intitule_projet = 'hghgfhf';
+WHERE intitule_projet = 'DOSSIER_TEST_DEV';
 
 DELETE FROM public.profiles
-WHERE lower(email) = 'maximejacquiot@lecontrole.fr';
+WHERE lower(email) = 'dev-test@collectivite.example.fr';
 
 -- ------------------------------------------------------------------------------
 -- 4. FONCTIONS HELPER RLS (SECURITY DEFINER)

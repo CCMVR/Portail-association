@@ -66,12 +66,16 @@ export function computeRatiosForYear(year, dossierBundle) {
   const ccmvr = parseNum(recettesRow.r74_ccmvr) || 0;
   const depCcmvr = (totalProduits && totalProduits > 0) ? ccmvr / totalProduits : null;
   const tot74 = rSum.total74 || 0;
-  const depSub = (totalProduits && totalProduits > 0) ? tot74 / totalProduits : null;
+  const cafTotal = (parseNum(recettesRow.r70_73_ps_caf) || 0)
+    + (parseNum(recettesRow.r70_73_ctg_caf) || 0)
+    + (parseNum(recettesRow.r70_73_autres_caf) || 0);
+  const aidesPubliques = tot74 + cafTotal;
+  const depSub = (totalProduits && totalProduits > 0) ? aidesPubliques / totalProduits : null;
   const c64 = parseNum(chargesRow.c64_personnel) || 0;
   const poidsMasseSal = (totalCharges && totalCharges > 0) ? c64 / totalCharges : null;
 
   const autofinancement = (totalProduits && totalProduits > 0)
-    ? ((totalProduits - tot74) / totalProduits)
+    ? ((totalProduits - aidesPubliques) / totalProduits)
     : null;
 
   return {

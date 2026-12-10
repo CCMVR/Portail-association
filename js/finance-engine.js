@@ -24,7 +24,7 @@ window.CCMVR.FinanceEngine = {
         const paliers = window.CCMVR.CONFIG.PALIERS;
         if (val < 5000) return paliers[0];
         if (val < 23000) return paliers[1];
-        if (val <= 50000) return paliers[2];
+        if (val < 153000) return paliers[2];
         return paliers[3];
     },
 
@@ -255,7 +255,7 @@ window.CCMVR.FinanceEngine = {
         const cleanSiren = cleanSiret.slice(0, 9);
 
         const hasValidSiren = /^\d{9}$/.test(cleanSiren);
-        const hasIban = Boolean(s.iban && this.validateIban(s.iban).valid);
+        const hasIban = Boolean(s.iban && this.validateIBAN(s.iban).valid);
 
         const rawDocs = [
             {

@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 10 décembre 2026 (v6.2.0 — Consolidation Post-Audit : Stabilité JS, Conformité Légale & RGPD Complète, Multi-Comptes Principal/Secondaire, Durcissement SQL `07_audit_hardening_v6_2_0.sql`, Suite Anti-Régression Python + V8)*
+*Dernière mise à jour : 11 décembre 2026 (v6.3.0 — Découpage Modulaire `js/store.js` en `store.js`, `store-dossiers.js`, `store-conventions.js`, `store-config-files.js`, `store-tech.js`, Durcissement SQL `08_cleanup_and_hardening.sql` & Suite Anti-Régression Python + V8)*
 
 ---
 
@@ -77,7 +77,7 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
     * **Saisie terrain rapide** : Structure & Commune (14 communes CCMVR + équipements ajoutables par Pôles/CDG), Date, Arrivée/Départ, Détail, Achat matériel (€ + détail), Agent(s) présents (1 seule déclaration pour toute l'équipe).
     * **Mode hors-ligne résilient** : file d'attente `localStorage` auto-synchronisée dès le retour réseau.
     * **Agenda partagé bidirectionnel** : les Pôles/CDG/Chef planifient en *Prévisionnel*, l'Agent transforme en 1 clic en *Réalisé*.
-    * **Migration SQL requise sur Supabase :** exécuter `sql/01_services_techniques.sql` (puis `sql/05_hardening_v6_0_2.sql`) dans le SQL Editor.
+    * **Migration SQL :** déployée via Supabase MCP (`sql/00` → `sql/08_cleanup_and_hardening.sql`).
 
 13. **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`) :**
     * Synchronisation descendante vers un dossier local ou réseau (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association` en 1 clic).
@@ -100,8 +100,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
 ├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.2.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.2.0)
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.3.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.3.0)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
 ├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 08)
@@ -147,7 +147,10 @@ Portail-association/ (Racine du dépôt & de l'application web)
     ├── config.js                   # Paramètres, clés publiques, 14 communes CCMVR, rôles, seuils, 12 articles
     ├── finance-engine.js           # Ratios financiers, barème, IBAN, API Gouv / INSEE
     ├── doc-generator.js            # Moteur HTML/A4 des conventions, avenants, feuille de clôture & export Word
-    ├── store.js                    # Store réactif cœur (Auth Supabase, structures, dossiers, conventions, socles)
+    ├── store.js                    # Store réactif cœur (Auth Supabase, session, cache, hydratation, personas, badges)
+    ├── store-dossiers.js           # Extension Store (Structures, Dossiers, Workflow, Cumul 23k€, Signataires, Suppressions cascade)
+    ├── store-conventions.js        # Extension Store (Conventions, Avenants, Visas, Signatures SES, Socles & Annexes)
+    ├── store-config-files.js       # Extension Store (Critères & Grilles Pôles, Pièces justificatives & Storage privé)
     ├── store-tech.js               # Extension Store (Prestations en Nature, Minibus, Tarifs, État des lieux, Services Tech)
     ├── notification-service.js     # Notifications e-mail transactionnelles Brevo (via Edge Function send-email)
     ├── app-core.js                 # Layout, auth Portail + Agent Tech, bouton PWA, navigation mobile, RGPD
@@ -192,7 +195,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ---
 
-## 🚀 Mise en Production v6.2.0 (Checklist Complète)
+## 🚀 Mise en Production v6.3.0 (Checklist Complète)
 
 1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/08_cleanup_and_hardening.sql`, scripts idempotents).
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :
@@ -210,7 +213,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
    python scripts/import_unifie_enfance_2027.py --apply --provision-accounts
    ```
    *(Génère `scripts/publipostage_portail_2027.csv` localement, ignoré par Git).*
-5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-2-0` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
+5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-3-0` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
 
 ---
 

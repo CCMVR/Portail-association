@@ -5,8 +5,8 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.2.0 — Consolidation Post-Audit, Conformité Légale & RGPD, Multi-Comptes & Anti-Régression Python + V8  
-**Date de révision :** 10 décembre 2026  
+**Version du document :** 6.3.0 — Découpage Modulaire du Store (`store-dossiers.js`, `store-conventions.js`, `store-config-files.js`), Consolidation Post-Audit, Conformité Légale & RGPD, Multi-Comptes & Anti-Régression Python + V8  
+**Date de révision :** 11 décembre 2026  
 
 ---
 
@@ -235,3 +235,4 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 * **Conformité Juridique & RGPD Renforcée :** mention honnête de Signature Électronique Simple (`SES — Art. 1367 C. civ.`) accompagnée d'un double sceau SHA-256 (`document_hash` + `seal_hash` + IP/User-Agent serveur), seuil CAC **153 000 €** (`Art. L. 612-4 C. com.`), références `L. 2313-1 & L. 5211-36 CGCT`, compte M57 `65748` et fiche RGPD complète (responsable de traitement, DPO, transferts GitHub Pages/CCT & Supabase UE, durées légales de conservation, CNIL).
 * **Durcissement SQL & Edge Functions (`sql/07_audit_hardening_v6_2_0.sql`, `sql/08_cleanup_and_hardening.sql`) :** isolation des vues Élus (`v_dossiers_elu`, `v_structures_elu`), colonne `metadata JSONB` dédiée, RPC `ccmvr_asso_update_dossier`, verrouillage en écriture des conventions `VALIDE`, suppression des 20 tables/prototypes étrangers au Portail et des règles Storage publiques résiduelles, révocation `anon` complète, indexation FK/RLS `(select auth.uid())`, anti-IDOR `proxy-api-entreprise` et anti-TOCTOU/takeover OTP dans `send-email`.
 * **Suite Anti-Régression & Déploiement Automatisés (`scripts/verify_unification.py --browser`, `.githooks/pre-push`, `AGENTS.md`) :** vérification statique exhaustive (lexer JS, redéclarations, `Object.assign`, sync `index.html <-> sw.js`, SQL `00→08`, cohérence `.md`), 22 tests dans le moteur V8 réel (`tests/smoke_and_unit_tests.html`) et pilotage automatisé Supabase MCP + GitHub.
+* **Découpage Modulaire du Store (`v6.3.0`) :** scission de `js/store.js` en `js/store.js` (cœur Auth/Session/Hydratation), `js/store-dossiers.js`, `js/store-conventions.js` et `js/store-config-files.js` (en complément de `js/store-tech.js`) avec synchronisation `index.html`, `sw.js` (`ccmvr-portal-v6-3-0`) et `scripts/verify_unification.py`.

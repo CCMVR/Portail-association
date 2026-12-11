@@ -128,6 +128,42 @@ def check_module_splits():
                 "deleteInterventionTechnique",
             ],
         ),
+        (
+            "js/store.js",
+            "js/store-dossiers.js",
+            [
+                "getEnrichedDossiers",
+                "isDossierSoumisCdg",
+                "getCumulAnnuelStructure",
+                "submitGrantApplication",
+                "updateDossierInstruction",
+                "deleteDossierAndRelatedData",
+            ],
+        ),
+        (
+            "js/store.js",
+            "js/store-conventions.js",
+            [
+                "getEnrichedConventions",
+                "saveConventionCustomMeta",
+                "createAvenant",
+                "signConvention",
+                "transmettreConventionAsso",
+                "saveSocleCommunArticles",
+            ],
+        ),
+        (
+            "js/store.js",
+            "js/store-config-files.js",
+            [
+                "getPoleCategories",
+                "savePoleCategories",
+                "uploadJustificatifFile",
+                "getJustificatifSignedUrl",
+                "uploadConventionScanPdf",
+                "deleteJustificatifFile",
+            ],
+        ),
     ]
     for src_rel, dst_rel, fns in splits:
         src_path = ROOT / src_rel

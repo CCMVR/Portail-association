@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 10 décembre 2026 (v6.2.0 — Durcissement Post-Audit Complet, Conformité Légale & RGPD, Multi-Comptes `app-asso-parametres.js`, Migration `07_audit_hardening_v6_2_0.sql` & Suite Anti-Régression Python + V8)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.3.0 — Découpage Modulaire `js/store.js` en `store.js`, `store-dossiers.js`, `store-conventions.js`, `store-config-files.js`, `store-tech.js`, Durcissement SQL `08_cleanup_and_hardening.sql` & Suite Anti-Régression Python + V8)*
 
 ---
 
@@ -22,9 +22,9 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.2.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.2.0)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.2.0)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.3.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.3.0)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.3.0)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
 ├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 08)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
@@ -76,7 +76,10 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
     ├── config.js                                # Paramètres, clés publiques, 14 communes CCMVR, rôles, seuils, 12 articles
     ├── finance-engine.js                        # Ratios financiers, barème de scoring, validation IBAN, API Gouv / INSEE
     ├── doc-generator.js                         # Générateur HTML/A4 des conventions, avenants, feuille de clôture & Word
-    ├── store.js                                 # Store réactif cœur (Auth persistante, structures, dossiers, conventions, socles)
+    ├── store.js                                 # Store réactif cœur (Auth persistante, session, cache, hydratation Supabase, personas, badges)
+    ├── store-dossiers.js                        # Extension Store (Structures, Dossiers, Workflow, Cumul 23k€, Signataires, Suppressions cascade)
+    ├── store-conventions.js                     # Extension Store (Conventions, Avenants max 3, Visas, Signatures SES, Socles & Annexes)
+    ├── store-config-files.js                    # Extension Store (Critères & Grilles Pôles, Pièces justificatives & Storage privé)
     ├── store-tech.js                            # Extension Store (Prestations en Nature, Minibus, Tarifs, État des lieux, Services Tech)
     ├── notification-service.js                  # Moteur d'e-mails transactionnels (via Edge Function send-email)
     ├── app-core.js                              # Auth Portail + Agent Tech, bouton PWA, navigation mobile & desktop
@@ -113,25 +116,25 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Budget PCG Asso ($\ge$ 23 k€) & Solde en Direct** | `app-asso-demande.js` | `computePcgEquilibre`, `box-pcg-equilibre-budget`, `recalcLiveFormRatios` |
 | **Concours en Nature Exclusif & Dispense Budgétaire** | `app-asso-demande.js` | `nat-cat-choice` (radio buttons), `budget-mode-nature`, `goToDemandeStep` |
 | **Conditionnement & Invisibilité de l'Accès Minibus** | `app-core.js` | `getTabsForCurrentRole` (`hasSignedMb`), `switchTab('asso_minibus')` |
-| **Sauvegarde Brouillon & Transmission Définitive** | `app-asso-demande.js` & `store.js` | `handleSaveDraftDemande`, `resumeDraftDemande`, `handleSubmitGrantApplication`, `store.submitGrantApplication` |
+| **Sauvegarde Brouillon & Transmission Définitive** | `app-asso-demande.js` & `store-dossiers.js` | `handleSaveDraftDemande`, `resumeDraftDemande`, `handleSubmitGrantApplication`, `store.submitGrantApplication` |
 | **Suivi Scindé des Conventions Actives (2/2) & Dossiers** | `app-asso-suivi.js` | `renderAssoConventions` (sections distinctes conventions exécutoires vs instruction) |
-| **Règle du seuil cumulé annuel de 23 000 €** | `store.js` | `getCumulAnnuelStructure`, `isDossierSoumisCdg` |
+| **Règle du seuil cumulé annuel de 23 000 €** | `store-dossiers.js` | `getCumulAnnuelStructure`, `isDossierSoumisCdg` |
 | **Instruction 360°, Double Note & Avancement Signatures** | `modals-dossier.js` | `openDossierModal`, `openWorkflowStepTransitionModal`, `executeWorkflowStepTransition` |
 | **Badges de Suivi Juridique (0/2, 1/2, 2/2)** | `modals-annuaire.js` & `app-cdg.js` | `getWorkflowBadge`, `renderCdgRegistre` |
 | **Registre Général & Filtre Minibus / Nature** | `app-cdg.js` | `renderCdgRegistre`, `setRegistreFilter('convType', 'MINIBUS')` |
-| **Création / Édition d'Avenants (`#HEX-AV1`)** | `modals-convention.js` & `store.js` | `openCreateAvenantModal`, `handleSaveAvenant`, `handleVisaCdgAvenant`, `store.createAvenant` |
+| **Création / Édition d'Avenants (`#HEX-AV1`)** | `modals-convention.js` & `store-conventions.js` | `openCreateAvenantModal`, `handleSaveAvenant`, `handleVisaCdgAvenant`, `store.createAvenant` |
 | **Aperçu Convention, Scan Présidente & Découpe `pdf-lib`** | `modals-convention.js` | `openConventionPreviewModal`, `handleUploadSignedConventionScan`, `handleTransmettreConventionAsso` |
 | **Génération HTML/PDF Convention, Avenant & Pied de page** | `doc-generator.js` | `buildFullConventionHTML`, `buildAvenantHTML`, `wrapOfficialDocumentHTML` |
 | **Rectification exceptionnelle d'une association par le CdG** | `modals-annuaire.js` & `app-cdg.js` | `openEditStructureModal`, `handleSaveStructureEdit`, `renderAssociationsRegistrySpreadsheet` |
 | **Cockpit CDG Habilitations Express (Minibus, Tarifs, Visas)** | `app-cdg.js` & `store.js` | `renderCdgRolesAdmin`, `handleSaveUserProfile`, `store.updateProfileRole` |
-| **Suppressions définitives en cascade (BDD + LocalStorage)** | `store.js` | `deleteDossierAndRelatedData`, `deleteConvention`, `deleteStructureAndRelatedData` |
+| **Suppressions définitives en cascade (BDD + LocalStorage)** | `store-dossiers.js` & `store-conventions.js` | `deleteDossierAndRelatedData`, `deleteConvention`, `deleteStructureAndRelatedData` |
 | **Paramètres généraux, Rôles, 12 Articles, Modèles Avenant** | `config.js` | `window.CCMVR.CONFIG` |
-| **Grilles d'Évaluation & Bouton Nouveau Dispositif** | `app-pole-config.js` | `renderPoleCriteresConfig`, `openEditCritereModal`, `handleSaveCritere`, `openEditCategoryModal` |
+| **Grilles d'Évaluation & Bouton Nouveau Dispositif** | `app-pole-config.js` & `store-config-files.js` | `renderPoleCriteresConfig`, `openEditCritereModal`, `handleSaveCritere`, `openEditCategoryModal` |
 | **Moteur d'Évaluation Dynamique des Grilles** | `finance-engine.js` | `evaluateGrilleSport`, `evaluatePoleDossier` |
 | **Expédition E-mail Transactionnel Certifié (DKIM/DMARC)** | `notification-service.js` & `send-email/index.ts` | `sendAccountVerificationOtp`, `sendEmail` |
-| **Checklist & Pièces Officielles (« Dites-le-nous une fois »)** | `modals-annuaire.js` & `finance-engine.js` | `openLeCompteAssoChecklistModal`, `getLeCompteAssoChecklist`, `openDocumentPreviewModal` (`_resolveDocSignedUrl`) |
+| **Checklist & Pièces Officielles (« Dites-le-nous une fois »)** | `modals-annuaire.js`, `finance-engine.js` & `store-config-files.js` | `openLeCompteAssoChecklistModal`, `getLeCompteAssoChecklist`, `openDocumentPreviewModal` (`_resolveDocSignedUrl`) |
 | **Feedback Visuel Formulaires (Vert/Jaune/Rouge)** | `app-asso.js`, `app-asso-demande.js` & `app-core.js` | `applyFormVisualFeedback`, `recalcLiveFormRatios` |
-| **Synchronisation Supabase des Socles & Tronc Commun** | `store.js` & `app-cdg.js` | `saveSocleCommunArticles`, `resetSocleCommunArticles`, `conventions_socles` |
+| **Synchronisation Supabase des Socles & Tronc Commun** | `store-conventions.js` & `app-cdg.js` | `saveSocleCommunArticles`, `resetSocleCommunArticles`, `conventions_socles` |
 | **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
 | **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso-suivi.js` & `store-tech.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
 | **Durcissement Sécurité & Audit v6.2.0+** | `sql/02_production_hardening.sql`, `sql/05_hardening_v6_0_2.sql`, `sql/07_audit_hardening_v6_2_0.sql`, `sql/08_cleanup_and_hardening.sql`, `send-email/index.ts`, `proxy-api-entreprise/index.ts`, `manage-tech-agent/index.ts` | `v_dossiers_association`, `v_dossiers_elu`, `ccmvr_asso_update_dossier`, `ccmvr_guard_conventions_write`, `ccmvr_otps`, `saveAgentTechnique` |
@@ -276,3 +279,6 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - **RGPD & Mentions légales complètes (`openLegalRgpdModal`) :** responsable de traitement, DPO, transferts GitHub Pages (CCT) + hébergement Supabase UE, durées de conservation (10 ans + Code du patrimoine), droit d'opposition/effacement Art. 17.3.b et réclamation CNIL.
     - **Durcissement SQL & Edge (`07_audit_hardening_v6_2_0.sql` + `08_cleanup_and_hardening.sql` + Edge Functions) :** colonne `metadata JSONB` dédiée, RPC `ccmvr_asso_update_dossier`, vues Élus isolées (`v_dossiers_elu`, `v_structures_elu`), verrouillage `VALIDE`, suppression des 20 tables obsolètes/prototypes et des règles Storage publiques résiduelles, révocation `anon` complète, indexation FK/RLS `(select auth.uid())`, anti-IDOR `proxy-api-entreprise`, anti-TOCTOU & anti-takeover OTP dans `send-email`, protection Principal dans `app-asso-parametres.js`.
     - **Suite anti-régression durable & déploiement automatisé :** `scripts/verify_unification.py --browser` (lexer JS complet, redéclarations, collisions `Object.assign`, cohérence `.md`, SQL 00→08, synchronisation `sw.js` et 22 tests dans V8 headless Edge/Chrome), hook Git `.githooks/pre-push` et pilotage direct Supabase MCP + GitHub par l'IA (`AGENTS.md`).
+20. **Découpage Modulaire du Store (`v6.3.0` — 11 décembre 2026) :**
+    - Scission de `js/store.js` (3 141 lignes → 1 099 lignes) en 4 modules ciblés via le patron `Object.assign(window.CCMVR.Store || {}, ...)` : `js/store.js` (Auth, session, cache, hydratation Supabase, personas, badges), `js/store-dossiers.js` (structures, dossiers, workflow, cumul 23 k€, suppressions en cascade), `js/store-conventions.js` (conventions, avenants, visas, signatures SES, socles & annexes), `js/store-config-files.js` (critères/grilles pôles, pièces justificatives & Storage privé), en complément de `js/store-tech.js`.
+    - Synchronisation de `index.html`, `tests/smoke_and_unit_tests.html`, `sw.js` (`ccmvr-portal-v6-3-0`) et `scripts/verify_unification.py`.

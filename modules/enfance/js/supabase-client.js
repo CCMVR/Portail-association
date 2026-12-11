@@ -167,10 +167,21 @@ function sanitizeFileName(name) {
     .slice(0, 80);
 }
 
+function resolveAllowedMimeType(file) {
+  const raw = String(file?.type || '').toLowerCase();
+  if (ALLOWED_MIME_TYPES.includes(raw)) return raw;
+  const name = String(file?.name || '').toLowerCase();
+  if (name.endsWith('.pdf')) return 'application/pdf';
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.png')) return 'image/png';
+  return raw;
+}
+
 export async function uploadDocumentAuth(structureId, dossierId, docType, file, options = {}) {
   if (!file) throw new Error('Aucun fichier sélectionné.');
   if (!structureId) throw new Error('Structure associative non identifiée.');
-  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
+  const resolvedMime = resolveAllowedMimeType(file);
+  if (!ALLOWED_MIME_TYPES.includes(resolvedMime)) {
     throw new Error('Format non accepté. Utilisez uniquement un fichier PDF, JPG ou PNG.');
   }
   if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
@@ -189,7 +200,7 @@ export async function uploadDocumentAuth(structureId, dossierId, docType, file, 
     .from(STORAGE_BUCKET)
     .upload(storagePath, file, {
       upsert: false,
-      contentType: file.type,
+      contentType: resolvedMime,
     });
   if (upErr) throw new Error(`Échec de l'envoi du fichier : ${upErr.message}`);
 
@@ -197,7 +208,7 @@ export async function uploadDocumentAuth(structureId, dossierId, docType, file, 
     p_doc_type: docType,
     p_storage_path: storagePath,
     p_file_name: displayFileName,
-    p_mime_type: file.type,
+    p_mime_type: resolvedMime,
     p_size_bytes: file.size,
     p_structure_id: structureId,
   });
@@ -263,7 +274,8 @@ export async function submitDossier(token, payload, expectedUpdatedAt = null) {
 
 export async function uploadDocument(token, dossierId, docType, file, options = {}) {
   if (!file) throw new Error('Aucun fichier sélectionné.');
-  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
+  const resolvedMime = resolveAllowedMimeType(file);
+  if (!ALLOWED_MIME_TYPES.includes(resolvedMime)) {
     throw new Error('Format non accepté. Utilisez uniquement un fichier PDF, JPG ou PNG.');
   }
   if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
@@ -282,7 +294,7 @@ export async function uploadDocument(token, dossierId, docType, file, options = 
     .from(STORAGE_BUCKET)
     .upload(storagePath, file, {
       upsert: false,
-      contentType: file.type,
+      contentType: resolvedMime,
     });
   if (upErr) throw new Error(`Échec de l'envoi du fichier : ${upErr.message}`);
 
@@ -291,7 +303,7 @@ export async function uploadDocument(token, dossierId, docType, file, options = 
     p_doc_type: docType,
     p_storage_path: storagePath,
     p_file_name: displayFileName,
-    p_mime_type: file.type,
+    p_mime_type: resolvedMime,
     p_size_bytes: file.size,
   });
   if (regErr) {

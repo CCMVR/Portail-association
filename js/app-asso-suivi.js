@@ -765,7 +765,7 @@ window.CCMVR.Modules.AssoSuivi = {
                     <button type="button" onclick="CCMVR.App.closeModal()" class="px-4 py-2 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
                         Annuler
                     </button>
-                    <button type="button" onclick="CCMVR.App.submitIncompleteComplements('${d.id}')" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-extrabold transition shadow-sm flex items-center gap-1.5">
+                    <button type="button" id="btn-submit-incomplete-complements" onclick="CCMVR.App.submitIncompleteComplements('${d.id}')" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 disabled:cursor-wait text-white rounded-lg text-xs font-extrabold transition shadow-sm flex items-center gap-1.5">
                         <i data-lucide="send" class="w-3.5 h-3.5"></i> Transmettre les compléments
                     </button>
                 </div>
@@ -842,20 +842,35 @@ window.CCMVR.Modules.AssoSuivi = {
             }
         };
 
-        if (fileInput && fileInput.files && fileInput.files[0]) {
-            const file = fileInput.files[0];
-            try {
-                const uploaded = await store.uploadJustificatifFile(file, {
-                    dossierId: d.id,
-                    structureId: d.structure_id,
-                    voletId: 'complement_instruction'
-                });
-                await handleSave(uploaded.storage_path || null, uploaded.nom_fichier || file.name);
-            } catch (err) {
-                this.toast('Erreur téléversement pièce complémentaire : ' + (err.message || err), 'error');
+        const btn = document.getElementById('btn-submit-incomplete-complements');
+        const origBtnHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Transmission en cours...';
+        }
+
+        try {
+            if (fileInput && fileInput.files && fileInput.files[0]) {
+                const file = fileInput.files[0];
+                try {
+                    const uploaded = await store.uploadJustificatifFile(file, {
+                        dossierId: d.id,
+                        structureId: d.structure_id,
+                        voletId: 'complement_instruction'
+                    });
+                    await handleSave(uploaded.storage_path || null, uploaded.nom_fichier || file.name);
+                } catch (err) {
+                    this.toast('Erreur téléversement pièce complémentaire : ' + (err.message || err), 'error');
+                }
+            } else {
+                await handleSave(null, null);
             }
-        } else {
-            await handleSave(null, null);
+        } finally {
+            if (btn && document.body.contains(btn)) {
+                btn.disabled = false;
+                btn.innerHTML = origBtnHtml;
+                if (window.lucide) window.lucide.createIcons();
+            }
         }
     },
 

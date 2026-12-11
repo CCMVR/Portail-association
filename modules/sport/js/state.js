@@ -8,12 +8,15 @@ export const state = {
   documents: [],
   activeTab: 'notice',
   saveStatus: 'idle',
+  dirty: false,
   conflictDetected: false,
   conflictMessage: '',
 };
 
 const listeners = new Set();
 let saveTimer = null;
+let saveGeneration = 0;
+let activeSavePromise = null;
 
 export function subscribe(fn) {
   listeners.add(fn);
@@ -60,6 +63,7 @@ export async function loadPortalDossier(structureId = null) {
   state.dossier = res?.dossier || null;
   state.documents = Array.isArray(res?.documents) ? res.documents : [];
   state.conflictDetected = false;
+  state.dirty = false;
   state.saveStatus = 'idle';
   notify();
   return state.dossier;
@@ -81,48 +85,79 @@ function buildSavePayload() {
 export function scheduleAutoSave() {
   if (isReadOnly() || !state.dossier) return;
   if (saveTimer) clearTimeout(saveTimer);
+  saveGeneration += 1;
+  state.dirty = true;
   state.saveStatus = 'saving';
   if (window.parent && window.parent !== window && window.location.origin !== 'null') {
     window.parent.postMessage({ type: 'CCMVR_SPORT_DIRTY', dirty: true }, window.location.origin);
   }
   notify();
-  saveTimer = setTimeout(() => { flushSave(); }, 1100);
+  saveTimer = setTimeout(() => { flushSave().catch(() => {}); }, 1100);
 }
 
 export async function flushSave() {
+  if (isReadOnly() || !state.dossier) return null;
+  if (activeSavePromise) {
+    await activeSavePromise.catch(() => {});
+    if (!state.dirty) return state.dossier;
+  }
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  if (isReadOnly() || !state.dossier) return null;
+  const genAtStart = saveGeneration;
   state.saveStatus = 'saving';
   notify();
-  try {
-    const updated = await saveMyDossierAuth(
-      buildSavePayload(),
-      state.dossier.updated_at || null,
-      state.portalContext?.structure_id || null
-    );
-    state.dossier = updated;
-    state.saveStatus = 'saved';
-    state.conflictDetected = false;
-    if (window.parent && window.parent !== window && window.location.origin !== 'null') {
-      window.parent.postMessage({ type: 'CCMVR_SPORT_DIRTY', dirty: false }, window.location.origin);
+
+  const runSave = async () => {
+    try {
+      const updated = await saveMyDossierAuth(
+        buildSavePayload(),
+        state.dossier.updated_at || null,
+        state.portalContext?.structure_id || null
+      );
+      if (updated) {
+        state.dossier.updated_at = updated.updated_at || state.dossier.updated_at;
+        state.dossier.statut = updated.statut || state.dossier.statut;
+        state.dossier.total_points = updated.total_points ?? state.dossier.total_points;
+        state.dossier.total_aides_directes = updated.total_aides_directes ?? state.dossier.total_aides_directes;
+        state.dossier.montant_simule = updated.montant_simule ?? state.dossier.montant_simule;
+        if (updated.portail_dossier_id) state.dossier.portail_dossier_id = updated.portail_dossier_id;
+      }
+      state.conflictDetected = false;
+      if (saveGeneration === genAtStart) {
+        state.dirty = false;
+        state.saveStatus = 'saved';
+        if (window.parent && window.parent !== window && window.location.origin !== 'null') {
+          window.parent.postMessage({ type: 'CCMVR_SPORT_DIRTY', dirty: false }, window.location.origin);
+        }
+        notify();
+      } else {
+        state.dirty = true;
+        scheduleAutoSave();
+      }
+      return state.dossier;
+    } catch (err) {
+      if (String(err?.message || '').includes('CONFLICT_UPDATED_AT')) {
+        state.conflictDetected = true;
+        state.conflictMessage = err.message;
+      }
+      state.saveStatus = 'error';
+      notify();
+      throw err;
+    } finally {
+      activeSavePromise = null;
     }
-    notify();
-    return updated;
-  } catch (err) {
-    if (String(err?.message || '').includes('CONFLICT_UPDATED_AT')) {
-      state.conflictDetected = true;
-      state.conflictMessage = err.message;
-    }
-    state.saveStatus = 'error';
-    notify();
-    throw err;
-  }
+  };
+
+  activeSavePromise = runSave();
+  return activeSavePromise;
 }
 
 export async function submitFinalDossier() {
+  if (activeSavePromise) {
+    await activeSavePromise.catch(() => {});
+  }
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
@@ -133,6 +168,7 @@ export async function submitFinalDossier() {
     state.portalContext?.structure_id || null
   );
   if (res?.dossier) state.dossier = res.dossier;
+  state.dirty = false;
   state.saveStatus = 'saved';
   if (window.parent && window.parent !== window && window.location.origin !== 'null') {
     window.parent.postMessage({ type: 'CCMVR_SPORT_DIRTY', dirty: false }, window.location.origin);

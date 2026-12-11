@@ -118,6 +118,7 @@ export function renderDeclarationTab(container) {
             </div>
           </div>
         </div>
+        <div id="decl-upload-feedback" class="mt-1"></div>
         <label class="flex-gap mt-1" style="cursor:pointer;">
           <input type="checkbox" id="chk-rib-mail" ${decl.rib_par_mail ? 'checked' : ''}>
           <span>En cas de difficulté ou préférence, j'envoie mon RIB par mail à <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></span>
@@ -246,14 +247,20 @@ export function renderDeclarationTab(container) {
       updateDeclarationValidationUi();
     });
 
-    const handleUpload = async (inputId, docType, uploadOptions = {}) => {
+    const handleUpload = async (inputId, docType, uploadOptions = {}, btnId = null) => {
       const inp = document.getElementById(inputId);
+      const fb = document.getElementById('decl-upload-feedback');
+      const btn = btnId ? document.getElementById(btnId) : null;
+      const origLabel = btn ? btn.textContent : '';
       const file = inp?.files?.[0];
       if (!file) {
+        if (fb) fb.innerHTML = `<div class="banner banner-yellow">Sélectionnez d'abord un fichier avant de cliquer sur Envoyer.</div>`;
         showToast('Sélectionnez d’abord un fichier.', 'err');
         return;
       }
       try {
+        if (btn) { btn.disabled = true; btn.textContent = 'Envoi…'; }
+        if (fb) fb.innerHTML = `<div class="banner banner-info">Envoi du fichier « ${esc(file.name)} » en cours…</div>`;
         showToast('Envoi du fichier en cours...');
         const doc = state.authMode === 'portal'
           ? await uploadDocumentAuth(state.portalStructureId || asso.structure_id, dos.id, docType, file, uploadOptions)
@@ -262,16 +269,22 @@ export function renderDeclarationTab(container) {
         showToast('Fichier enregistré avec succès.', 'ok');
         renderDeclarationTab(container);
       } catch (err) {
+        if (fb) fb.innerHTML = `<div class="banner banner-danger"><strong>Erreur d'envoi :</strong> ${esc(err.message || err)}</div>`;
         showToast(err.message, 'err');
+      } finally {
+        if (btn && document.body.contains(btn)) {
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        }
       }
     };
 
-    document.getElementById('btn-up-rib').onclick = () => handleUpload('inp-file-rib', 'rib');
+    document.getElementById('btn-up-rib').onclick = () => handleUpload('inp-file-rib', 'rib', {}, 'btn-up-rib');
     document.getElementById('btn-up-plaquette').onclick = () => handleUpload('inp-file-plaquette', 'autre', {
       fileNamePrefix: 'PLAQUETTE_',
       storagePrefix: 'plaquette',
-    });
-    document.getElementById('btn-up-autre').onclick = () => handleUpload('inp-file-autre', 'autre');
+    }, 'btn-up-plaquette');
+    document.getElementById('btn-up-autre').onclick = () => handleUpload('inp-file-autre', 'autre', {}, 'btn-up-autre');
 
     const btnSubmit = document.getElementById('btn-submit-final');
     if (btnSubmit) {

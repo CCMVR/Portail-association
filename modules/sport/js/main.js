@@ -71,9 +71,15 @@ function renderActiveTab() {
 }
 
 function switchTab(tabId) {
+  if (state.dirty && !isReadOnly()) {
+    flushSave().catch(() => {});
+  }
   state.activeTab = tabId;
   renderActiveTab();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (isEmbedded && window.parent && window.parent !== window && window.location.origin !== 'null') {
+    window.parent.postMessage({ type: 'CCMVR_SPORT_SCROLL_TOP' }, window.location.origin);
+  }
 }
 
 window.addEventListener('sport-switch-tab', (e) => {

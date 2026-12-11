@@ -578,13 +578,14 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
     async updateDossierInstruction(dossierId, patch) {
         let updated = null;
         if (this.supabase) {
-            const isAssoRole = this.currentUser?.role === 'association';
+            const isAssoRole = this.currentUser?.role === 'association' && !this.isSuperAdmin;
             if (isAssoRole) {
                 const rpcPatch = {};
                 const allowedAssoCols = [
                     'statut_workflow', 'intitule_projet', 'montant_demande',
                     'nature_demande', 'nature_categories', 'nature_details',
                     'description_projet', 'motivation_demande', 'commentaire_association',
+                    'document_complementaire_path', 'document_complementaire_nom',
                     'metadata', 'date_depot'
                 ];
                 for (const k of Object.keys(patch)) {

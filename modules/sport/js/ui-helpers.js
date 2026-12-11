@@ -20,6 +20,11 @@ export function fmtNum(val) {
 }
 
 export function showToast(msg, type = 'info') {
+  if (typeof window !== 'undefined' && window.parent && window.parent !== window && window.location.origin !== 'null') {
+    try {
+      window.parent.postMessage({ type: 'CCMVR_SPORT_TOAST', msg: String(msg || ''), kind: type }, window.location.origin);
+    } catch (_) {}
+  }
   const box = document.getElementById('toast-container');
   if (!box) return;
   const el = document.createElement('div');

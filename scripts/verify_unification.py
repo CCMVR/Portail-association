@@ -205,6 +205,7 @@ def check_sql_sanity():
         "sql/10_module_sport_2027.sql",
         "sql/11_sport_2027_hotfix.sql",
         "sql/12_sport_rls_consolidation_v6_4_2.sql",
+        "sql/13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name
@@ -674,8 +675,8 @@ def check_object_assign_and_api_calls():
 
 def check_docs_coherence():
     doc_checks = [
-        ("README.md", ["6.4.2", "12_sport_rls_consolidation_v6_4_2.sql", "app-sport-bridge.js"]),
-        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.4.2", "12_sport_rls_consolidation_v6_4_2.sql", "app-sport-bridge.js"]),
+        ("README.md", ["6.4.3", "13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql", "app-sport-bridge.js"]),
+        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.4.3", "13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql", "app-sport-bridge.js"]),
     ]
     for rel, markers in doc_checks:
         p = ROOT / rel

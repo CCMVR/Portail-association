@@ -54,72 +54,38 @@ window.CCMVR.Modules.AssoDemande = {
 
         if (!draft && !this._demandeHubSelected) {
             container.innerHTML = `
-                <div class="space-y-6">
-                    <div class="p-6 rounded-2xl bg-gradient-to-r from-blue-950 via-indigo-950 to-slate-900 text-white shadow-lg">
-                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-500/30 text-blue-200 border border-blue-400/30">
-                            Guichet Unique CCMVR • Exercice ${store.activeMillesime}
-                        </span>
-                        <h1 class="text-xl font-extrabold text-white mt-2">Quel type de demande souhaitez-vous déposer ?</h1>
-                        <p class="text-xs text-blue-200 mt-1">
-                            Sélectionnez votre secteur ou votre besoin pour accéder directement au formulaire adapté à <strong>${esc(s.nom_officiel)}</strong>.
-                        </p>
+                <div class="space-y-5">
+                    <div class="p-5 rounded-2xl bg-gradient-to-r from-blue-950 via-indigo-950 to-slate-900 text-white shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-500/30 text-blue-200 border border-blue-400/30">
+                                Guichet Unique CCMVR • Exercice ${store.activeMillesime}
+                            </span>
+                            <h1 class="text-lg font-extrabold text-white mt-1.5">Déposer une demande — ${esc(s.nom_officiel)}</h1>
+                        </div>
                     </div>
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <button type="button" onclick="CCMVR.App.switchTab('asso_sport_2027')" class="text-left p-5 rounded-2xl bg-white border-2 border-orange-200 hover:border-orange-500 hover:shadow-md transition flex flex-col justify-between gap-3 group">
-                            <div class="space-y-2">
-                                <div class="flex items-center justify-between">
-                                    <span class="px-2.5 py-1 rounded-lg bg-orange-100 text-orange-900 text-[11px] font-extrabold">🏅 Secteur Sport</span>
-                                    <span class="text-xs font-extrabold text-orange-600 group-hover:translate-x-0.5 transition">Ouvrir →</span>
-                                </div>
-                                <h2 class="text-base font-black text-slate-900">Club Sportif — Campagne Sport 2027</h2>
-                                <p class="text-xs text-slate-600 leading-relaxed">
-                                    Dossier annuel des clubs sportifs : grille officielle en 7 volets (licences, encadrement, labels, manifestations, mixité), budget et pièces club.
-                                </p>
-                            </div>
-                            <span class="text-[11px] font-bold text-orange-800">Module dédié Sport 2027</span>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_sport_2027')" class="text-left px-5 py-4 rounded-2xl bg-white border-2 border-orange-200 hover:border-orange-500 hover:shadow-md transition flex items-center justify-between gap-3 group">
+                            <span class="text-sm font-black text-slate-900">🏅 Secteur Sport</span>
+                            <span class="text-xs font-extrabold text-orange-600 group-hover:translate-x-0.5 transition shrink-0">Ouvrir →</span>
                         </button>
 
-                        <button type="button" onclick="CCMVR.App.switchTab('asso_enfance_2027')" class="text-left p-5 rounded-2xl bg-white border-2 border-indigo-200 hover:border-indigo-500 hover:shadow-md transition flex flex-col justify-between gap-3 group">
-                            <div class="space-y-2">
-                                <div class="flex items-center justify-between">
-                                    <span class="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900 text-[11px] font-extrabold">👶 Enfance &amp; Solidarités</span>
-                                    <span class="text-xs font-extrabold text-indigo-600 group-hover:translate-x-0.5 transition">Ouvrir →</span>
-                                </div>
-                                <h2 class="text-base font-black text-slate-900">Enfance, Jeunesse &amp; Solidarités — Campagne 2027</h2>
-                                <p class="text-xs text-slate-600 leading-relaxed">
-                                    Dossier analytique multi-services par SIREN (crèches, ALSH, périscolaire, ados, RPE, solidarités) avec historique 2024–2025 pré-rempli.
-                                </p>
-                            </div>
-                            <span class="text-[11px] font-bold text-indigo-800">Module analytique Enfance 2027</span>
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_enfance_2027')" class="text-left px-5 py-4 rounded-2xl bg-white border-2 border-indigo-200 hover:border-indigo-500 hover:shadow-md transition flex items-center justify-between gap-3 group">
+                            <span class="text-sm font-black text-slate-900">👶 Secteur Enfance - Jeunesse - Solidarités</span>
+                            <span class="text-xs font-extrabold text-indigo-600 group-hover:translate-x-0.5 transition shrink-0">Ouvrir →</span>
                         </button>
 
-                        <button type="button" onclick="CCMVR.App.openStandardDemandeFromHub('NATURE')" class="text-left p-5 rounded-2xl bg-white border-2 border-emerald-200 hover:border-emerald-500 hover:shadow-md transition flex flex-col justify-between gap-3 group">
-                            <div class="space-y-2">
-                                <div class="flex items-center justify-between">
-                                    <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-[11px] font-extrabold">🚐 Aides en Nature</span>
-                                    <span class="text-xs font-extrabold text-emerald-700 group-hover:translate-x-0.5 transition">Ouvrir →</span>
-                                </div>
-                                <h2 class="text-base font-black text-slate-900">Concours en Nature Exclusif</h2>
-                                <p class="text-xs text-slate-600 leading-relaxed">
-                                    Prêt de minibus 9 places, mise à disposition de gymnase/salle, matériel événementiel ou personnel régie (dispense de saisie budgétaire).
-                                </p>
+                        <button type="button" onclick="CCMVR.App.openStandardDemandeFromHub('NATURE')" class="text-left px-5 py-4 rounded-2xl bg-white border-2 border-emerald-200 hover:border-emerald-500 hover:shadow-md transition flex items-center justify-between gap-3 group">
+                            <div>
+                                <div class="text-sm font-black text-slate-900">🚐 Aides en nature</div>
+                                <div class="text-[11px] text-slate-500 font-medium mt-0.5">Minibus, bâtiment, infrastructures, matériel…</div>
                             </div>
-                            <span class="text-[11px] font-bold text-emerald-800">0 € monétaire • Valorisation CCMVR</span>
+                            <span class="text-xs font-extrabold text-emerald-700 group-hover:translate-x-0.5 transition shrink-0">Ouvrir →</span>
                         </button>
 
-                        <button type="button" onclick="CCMVR.App.openStandardDemandeFromHub('STANDARD')" class="text-left p-5 rounded-2xl bg-white border-2 border-blue-200 hover:border-blue-600 hover:shadow-md transition flex flex-col justify-between gap-3 group">
-                            <div class="space-y-2">
-                                <div class="flex items-center justify-between">
-                                    <span class="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 text-[11px] font-extrabold">📂 Autres Demandes</span>
-                                    <span class="text-xs font-extrabold text-blue-700 group-hover:translate-x-0.5 transition">Ouvrir →</span>
-                                </div>
-                                <h2 class="text-base font-black text-slate-900">Autres Demandes &amp; Subventions Générales</h2>
-                                <p class="text-xs text-slate-600 leading-relaxed">
-                                    Culture &amp; Patrimoine, Tourisme, Développement Économique, projets ponctuels, demandes mixtes (numéraire + nature) ou Direction / CdG.
-                                </p>
-                            </div>
-                            <span class="text-[11px] font-bold text-blue-800">Formulaire Zéro Document &amp; Budget adaptatif</span>
+                        <button type="button" onclick="CCMVR.App.openStandardDemandeFromHub('STANDARD')" class="text-left px-5 py-4 rounded-2xl bg-white border-2 border-blue-200 hover:border-blue-600 hover:shadow-md transition flex items-center justify-between gap-3 group">
+                            <span class="text-sm font-black text-slate-900">📂 Autres demandes</span>
+                            <span class="text-xs font-extrabold text-blue-700 group-hover:translate-x-0.5 transition shrink-0">Ouvrir →</span>
                         </button>
                     </div>
                 </div>
@@ -1102,8 +1068,9 @@ window.CCMVR.Modules.AssoDemande = {
         this.recalcLiveFormRatios();
     },
 
-    confirmDocUnchanged(docId, structKey) {
-        const activeYear = window.CCMVR.Store.activeMillesime || 2027;
+    async confirmDocUnchanged(docId, structKey) {
+        const store = window.CCMVR.Store;
+        const activeYear = store.activeMillesime || 2027;
         let overrides = {};
         try {
             overrides = JSON.parse(localStorage.getItem(`ccmvr_doc_overrides_${structKey}`)) || {};
@@ -1115,8 +1082,18 @@ window.CCMVR.Modules.AssoDemande = {
             dateCharge: new Date().toLocaleDateString('fr-FR')
         };
 
-        localStorage.setItem(`ccmvr_doc_overrides_${structKey}`, JSON.stringify(overrides));
-        this.toast('✓ Document certifié toujours valable pour l\'exercice. La ligne passe en vert clair.', 'success');
+        try {
+            localStorage.setItem(`ccmvr_doc_overrides_${structKey}`, JSON.stringify(overrides));
+        } catch (_) {}
+
+        try {
+            if (typeof store.saveCompteAssoDocUnchanged === 'function') {
+                await store.saveCompteAssoDocUnchanged(structKey, docId, activeYear);
+            }
+            this.toast('✓ Document certifié toujours valable pour l\'exercice. La ligne passe en vert clair.', 'success');
+        } catch (err) {
+            this.toast('Document validé localement, erreur synchronisation serveur : ' + (err.message || err), 'warning');
+        }
         this.renderMainView();
     },
 

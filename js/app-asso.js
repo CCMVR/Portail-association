@@ -149,9 +149,12 @@ window.CCMVR.Modules.Asso = {
         const ibanRedirectAlertHtml = '';
 
         const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
-        const filteredDocs = ((this.assoDocFilter || 'courants') === 'courants')
-            ? leCompteAssoDocs.filter(d => d.status !== 'RED')
-            : leCompteAssoDocs;
+        const activeDocFilter = this.assoDocFilter || 'tous';
+        const filteredDocs = activeDocFilter === 'manquants'
+            ? leCompteAssoDocs.filter(d => d.status !== 'GREEN')
+            : (activeDocFilter === 'courants'
+                ? leCompteAssoDocs.filter(d => d.status === 'GREEN')
+                : leCompteAssoDocs);
         const leCompteAssoTableRowsHtml = filteredDocs.map(d => {
             const safeNom = (d.nomFichier || d.nom).replace(/'/g, "\\'");
             const safeDocType = d.nom.replace(/'/g, "\\'");
@@ -206,11 +209,11 @@ window.CCMVR.Modules.Asso = {
                                 ✓ Toujours valable
                             </button>
                         ` : ''}
-                        ${d.url ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url}', date: '${d.dateCharge}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Visualiser le document PDF">
+                        ${(d.url || d.storage_path) ? `
+                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Visualiser le document PDF">
                                 <i data-lucide="eye" class="w-3.5 h-3.5 text-blue-600"></i>
                             </button>
-                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url}', date: '${d.dateCharge}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Télécharger le fichier PDF">
+                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Télécharger le fichier PDF">
                                 <i data-lucide="download" class="w-3.5 h-3.5 text-slate-700"></i>
                             </button>
                         ` : ''}
@@ -229,11 +232,11 @@ window.CCMVR.Modules.Asso = {
                 `;
                 actionsHtml = `
                     <div class="inline-flex items-center gap-1.5 justify-end">
-                        ${d.url ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url}', date: '${d.dateCharge}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs">
+                        ${(d.url || d.storage_path) ? `
+                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs">
                                 <i data-lucide="eye" class="w-3.5 h-3.5 text-blue-600"></i> Visualiser
                             </button>
-                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url}', date: '${d.dateCharge}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Télécharger le vrai document PDF">
+                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Télécharger le vrai document PDF">
                                 <i data-lucide="download" class="w-3.5 h-3.5 text-blue-600"></i> Télécharger
                             </button>
                         ` : ''}
@@ -657,9 +660,10 @@ window.CCMVR.Modules.Asso = {
                                 <button type="button" onclick="CCMVR.App.refreshAssoApiEntreprise(true)" class="px-2.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition" title="Synchroniser les pièces déposées sur Le Compte Asso / RNA">
                                     🔄 Actualiser (API État)
                                 </button>
-                                <span class="text-slate-500 text-[11px] ml-1">Afficher les documents :</span>
-                                <button type="button" onclick="CCMVR.App.setAssoDocFilter('courants')" class="px-2.5 py-0.5 rounded text-[10px] font-bold transition ${(this.assoDocFilter || 'courants') === 'courants' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">Courants (${leCompteAssoDocs.filter(x => x.status !== 'RED').length})</button>
-                                <button type="button" onclick="CCMVR.App.setAssoDocFilter('tous')" class="px-2.5 py-0.5 rounded text-[10px] font-bold transition ${(this.assoDocFilter || 'courants') === 'tous' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">Tous (${leCompteAssoDocs.length})</button>
+                                <span class="text-slate-500 text-[11px] ml-1">Afficher :</span>
+                                <button type="button" onclick="CCMVR.App.setAssoDocFilter('tous')" class="px-2.5 py-0.5 rounded text-[10px] font-bold transition ${activeDocFilter === 'tous' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">Tous (${leCompteAssoDocs.length})</button>
+                                <button type="button" onclick="CCMVR.App.setAssoDocFilter('manquants')" class="px-2.5 py-0.5 rounded text-[10px] font-bold transition ${activeDocFilter === 'manquants' ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">À compléter (${leCompteAssoDocs.filter(x => x.status !== 'GREEN').length})</button>
+                                <button type="button" onclick="CCMVR.App.setAssoDocFilter('courants')" class="px-2.5 py-0.5 rounded text-[10px] font-bold transition ${activeDocFilter === 'courants' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">Conformes (${leCompteAssoDocs.filter(x => x.status === 'GREEN').length})</button>
                             </div>
                         </div>
 

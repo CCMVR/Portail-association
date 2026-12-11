@@ -42,6 +42,21 @@ export function fmtPctEvolution(curr, prev) {
   return `${sign}${pct.toFixed(1)} %`;
 }
 
+export function getEvolutionClass(curr, prev, polarity = 'neutral') {
+  if (curr === null || curr === undefined || prev === null || prev === undefined || prev === 0) {
+    return '';
+  }
+  const pct = ((curr - prev) / Math.abs(prev)) * 100;
+  if (Math.abs(pct) < 0.05) return '';
+  if (polarity === 'charges') {
+    return pct > 0 ? 'cell-evo-bad' : 'cell-evo-good';
+  }
+  if (polarity === 'recettes') {
+    return pct > 0 ? 'cell-evo-good' : 'cell-evo-bad';
+  }
+  return '';
+}
+
 export function computeChargesSummary(row = {}, isService = false) {
   let detail60_62 = 0;
   let hasDetail60_62 = false;
@@ -145,7 +160,15 @@ export function computeRecettesSummary(row = {}, heuresBenevolat = null, isServi
     }
   } else {
     const autresSrv = parseNum(row.autres_recettes_service);
-    const parts = [fam, ps, ctg, autresCaf, ccmvr, ajc, autresSrv];
+    const det70Parts = [fam, ps, ctg, autresCaf, cotis];
+    if (det70Parts.some((v) => v !== null)) {
+      total70_73 = Math.round(det70Parts.reduce((acc, v) => acc + (v || 0), 0) * 100) / 100;
+    }
+    const det74Parts = [ccmvr, ajc];
+    if (det74Parts.some((v) => v !== null)) {
+      total74 = Math.round(det74Parts.reduce((acc, v) => acc + (v || 0), 0) * 100) / 100;
+    }
+    const parts = [fam, ps, ctg, autresCaf, cotis, ccmvr, ajc, autresSrv];
     if (parts.some((v) => v !== null)) {
       sousTotal1 = Math.round(parts.reduce((acc, v) => acc + (v || 0), 0) * 100) / 100;
     }
@@ -248,5 +271,35 @@ export function applyChargesPercentKey(globalRow = {}, pct) {
     out.autres_charges_service = null;
   }
   out.heures_benevolat = round2(parseNum(globalRow.heures_benevolat));
+  return out;
+}
+
+export function applyRecettesPercentKey(globalRow = {}, pct) {
+  const ratio = (Number(pct) || 0) / 100;
+  const round2 = (v) => (v !== null && v !== undefined ? Math.round(v * ratio * 100) / 100 : null);
+  const gSum = computeRecettesSummary(globalRow, null, false);
+
+  const out = {
+    r70_familles: round2(parseNum(globalRow.r70_familles)),
+    r70_73_ps_caf: round2(parseNum(globalRow.r70_73_ps_caf)),
+    r70_73_ctg_caf: round2(parseNum(globalRow.r70_73_ctg_caf)),
+    r70_73_autres_caf: round2(parseNum(globalRow.r70_73_autres_caf)),
+    r74_ccmvr: round2(parseNum(globalRow.r74_ccmvr)),
+    r74_ajc: round2(parseNum(globalRow.r74_ajc)),
+  };
+
+  const directSum = (parseNum(globalRow.r70_familles) || 0)
+    + (parseNum(globalRow.r70_73_ps_caf) || 0)
+    + (parseNum(globalRow.r70_73_ctg_caf) || 0)
+    + (parseNum(globalRow.r70_73_autres_caf) || 0)
+    + (parseNum(globalRow.r74_ccmvr) || 0)
+    + (parseNum(globalRow.r74_ajc) || 0);
+
+  if (gSum.sousTotal1 !== null) {
+    const rem = Math.round((gSum.sousTotal1 - directSum) * 100) / 100;
+    out.autres_recettes_service = rem !== 0 ? round2(rem) : null;
+  } else {
+    out.autres_recettes_service = null;
+  }
   return out;
 }

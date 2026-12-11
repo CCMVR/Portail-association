@@ -71,8 +71,8 @@ window.CCMVR.Modules.ModalsDossier = {
                     <td class="py-1.5 px-3 text-slate-600 text-[11px]">${esc(doc.dateCharge || '—')}</td>
                     <td class="py-1.5 px-3">${statusPill}</td>
                     <td class="py-1.5 px-3 text-right">
-                        ${doc.url ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${esc(safeNom)}', url: '${esc(doc.url)}', date: '${esc(doc.dateCharge || '')}', type: '${esc(safeDocType)}', source: 'Le Compte Asso', docId: '${esc(doc.id)}', structKey: '${esc(s.id)}' })" class="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-semibold inline-flex items-center gap-1 shadow-2xs">
+                        ${(doc.url || doc.storage_path) ? `
+                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${esc(safeNom)}', url: '${esc(doc.url || '')}', storagePath: '${esc(doc.storage_path || '')}', date: '${esc(doc.dateCharge || '')}', type: '${esc(safeDocType)}', source: 'Le Compte Asso', docId: '${esc(doc.id)}', structKey: '${esc(s.id)}' })" class="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-semibold inline-flex items-center gap-1 shadow-2xs">
                                 <i data-lucide="eye" class="w-3 h-3 text-blue-600"></i> Voir
                             </button>
                         ` : '<span class="text-slate-400 text-[11px]">—</span>'}
@@ -133,9 +133,15 @@ window.CCMVR.Modules.ModalsDossier = {
         });
 
         // Évaluation via le Moteur de Grille Multi-Volets selon le Dispositif / Catégorie
+        const enfance2027Id = d.metadata?.enfance_2027_dossier_id || null;
+        const isEnfance2027 = poleCode === 'ENFANCE' && Boolean(enfance2027Id);
+        const isSport2027 = poleCode === 'SPORT' && d.metadata?.source_module === 'sport_2027';
+
         const catGrid = store.getPoleCategory(poleCode, d.categorie_id);
         const categorieNom = d.categorie_nom || (catGrid ? catGrid.nom : null);
-        const scoringEvaluation = fin.evaluatePoleDossier(poleCode, varsDict, catGrid);
+        const scoringEvaluation = (isEnfance2027 || isSport2027)
+            ? { subvention_totale: isSport2027 ? (Number(d.metadata?.montant_simule) || 0) : 0, volets_breakdown: [] }
+            : fin.evaluatePoleDossier(poleCode, varsDict, catGrid);
         const montantFormuleTheorique = scoringEvaluation.subvention_totale || 0;
 
         // Récupération des pièces justificatives rattachées au dossier
@@ -166,7 +172,33 @@ window.CCMVR.Modules.ModalsDossier = {
 
         // Affichage des volets de calcul (selon le dispositif actif ou barème standard)
         let scoringSectionHtml = '';
-        if (scoringEvaluation.volets_breakdown && scoringEvaluation.volets_breakdown.length > 0) {
+        if (isEnfance2027) {
+            scoringSectionHtml = `
+                <div id="modal-enfance2027-bareme-box" class="p-4 bg-white rounded-xl border border-indigo-200 text-xs text-slate-600">
+                    ⏳ Calcul du Référentiel Officiel Enfance-Jeunesse 2027 en cours (SF 1–6, PV 1–5, trésorerie 150 j, enveloppe handicap)…
+                </div>
+            `;
+        } else if (isSport2027) {
+            const pts = Number(d.metadata?.total_points) || 0;
+            const aides = Number(d.metadata?.total_aides_directes) || 0;
+            const sim = Number(d.metadata?.montant_simule) || 0;
+            scoringSectionHtml = `
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="p-3 bg-white rounded-xl border border-orange-200">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 block">Total Points Grille (7 Volets)</span>
+                        <strong class="font-mono-code text-base text-orange-700">${pts.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} pts</strong>
+                    </div>
+                    <div class="p-3 bg-white rounded-xl border border-orange-200">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 block">Aides Directes (2a, 2e, 3b)</span>
+                        <strong class="font-mono-code text-base text-indigo-700">${fin.formatCurrency(aides)}</strong>
+                    </div>
+                    <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-300">
+                        <span class="text-[10px] font-bold uppercase text-emerald-800 block">Estimation Grille Sport 2027</span>
+                        <strong class="font-mono-code text-base text-emerald-800">${fin.formatCurrency(sim)}</strong>
+                    </div>
+                </div>
+            `;
+        } else if (scoringEvaluation.volets_breakdown && scoringEvaluation.volets_breakdown.length > 0) {
             const vb = scoringEvaluation.volets_breakdown || [];
             scoringSectionHtml = `
                 <div class="space-y-3">
@@ -497,7 +529,7 @@ window.CCMVR.Modules.ModalsDossier = {
                         </div>
                         ${!isReadOnlyModal ? `
                             <div class="flex items-center gap-2">
-                                <button type="button" onclick="document.getElementById('modal-montant-propose').value = '${montantFormuleTheorique}'; CCMVR.App.toast('Montant aligné sur le calcul officiel : ${fin.formatCurrency(montantFormuleTheorique)}');" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition shadow-2xs">
+                                <button type="button" id="btn-align-bareme-calc" onclick="const inp = document.getElementById('modal-montant-propose'); if (inp) inp.value = '${montantFormuleTheorique}'; CCMVR.App.toast('Montant aligné sur le calcul officiel : ${fin.formatCurrency(montantFormuleTheorique)}');" class="${isEnfance2027 ? 'hidden ' : ''}px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition shadow-2xs">
                                     <i data-lucide="check" class="w-3.5 h-3.5"></i> Aligner la proposition sur le calcul
                                 </button>
                             </div>
@@ -838,6 +870,9 @@ window.CCMVR.Modules.ModalsDossier = {
         modal.classList.remove('hidden');
         modal.setAttribute('aria-hidden', 'false');
         if (window.lucide) window.lucide.createIcons();
+        if (isEnfance2027 && typeof this._hydrateEnfance2027BaremeInModal === 'function') {
+            this._hydrateEnfance2027BaremeInModal(d, enfance2027Id);
+        }
     },
 
         // Exécution directe sans double modal depuis la fiche instruction
@@ -1682,5 +1717,115 @@ window.CCMVR.Modules.ModalsDossier = {
         await store.updateDossierCategory(dossierId, catId, catNom);
         this.openDossierModal(dossierId);
         this.toast(`Dispositif réajusté : « ${catNom} »`, 'success');
+    },
+
+    async _hydrateEnfance2027BaremeInModal(dossier, enfance2027Id) {
+        const box = document.getElementById('modal-enfance2027-bareme-box');
+        if (!box) return;
+        const store = window.CCMVR.Store;
+        const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((s) => String(s ?? ''));
+
+        if (!store?.supabase || !enfance2027Id) {
+            box.innerHTML = `<span class="text-slate-500 italic">Calcul Référentiel 2027 indisponible hors connexion.</span>`;
+            return;
+        }
+
+        try {
+            const [resDos, resSrvs, resAllSrvs, resChg, resRec, resBil] = await Promise.all([
+                store.supabase.from('demandesub2027_dossiers').select('*').eq('id', enfance2027Id).maybeSingle(),
+                store.supabase.from('demandesub2027_services').select('*').eq('dossier_id', enfance2027Id).order('ordre'),
+                store.supabase.from('demandesub2027_services').select('type_service, details_2026, details_2027'),
+                store.supabase.from('demandesub2027_charges').select('*').eq('dossier_id', enfance2027Id),
+                store.supabase.from('demandesub2027_recettes').select('*').eq('dossier_id', enfance2027Id),
+                store.supabase.from('demandesub2027_bilan').select('*').eq('dossier_id', enfance2027Id)
+            ]);
+
+            if (!resDos.data) {
+                box.innerHTML = `<span class="text-amber-700">Dossier analytique Enfance 2027 introuvable.</span>`;
+                return;
+            }
+
+            const { simulateDossier2027, computeTerritorialHandicapPool } = await import('./modules/enfance/js/admin/simulateur-2027.js');
+            const pool = computeTerritorialHandicapPool([{ services: resAllSrvs.data || [] }], '2027');
+            const bundle = {
+                dossier: resDos.data,
+                services: resSrvs.data || [],
+                charges: resChg.data || [],
+                recettes: resRec.data || [],
+                bilans: resBil.data || []
+            };
+            const sim = simulateDossier2027(bundle, pool, '2027');
+
+            if (!document.getElementById('modal-enfance2027-bareme-box')) return;
+
+            const rowsHtml = (sim.services || []).map(srv => `
+                <tr class="border-b border-slate-100 hover:bg-slate-50/70">
+                    <td class="p-2.5 font-bold text-slate-900">
+                        ${esc(srv.libelle)}
+                        <div class="text-[10px] font-normal text-slate-500">${esc(srv.methode)}</div>
+                    </td>
+                    <td class="p-2.5 text-right font-mono-code text-slate-700">${fin.formatCurrency(srv.sf_total)}</td>
+                    <td class="p-2.5 text-right font-mono-code text-slate-700">${fin.formatCurrency(srv.pv_total)}</td>
+                    <td class="p-2.5 text-right font-mono-code font-semibold text-slate-800">${srv.brut === null ? '—' : fin.formatCurrency(srv.brut)}</td>
+                    <td class="p-2.5 text-right font-mono-code ${(srv.reg_treso + srv.reg_access) < 0 ? 'text-rose-700 font-bold' : 'text-slate-500'}">
+                        ${(srv.reg_treso + srv.reg_access) !== 0 ? fin.formatCurrency(srv.reg_treso + srv.reg_access) : '—'}
+                    </td>
+                    <td class="p-2.5 text-right font-mono-code font-extrabold text-emerald-700">
+                        ${srv.theorique_final === null ? 'Instruction libre' : fin.formatCurrency(srv.theorique_final)}
+                    </td>
+                </tr>
+            `).join('');
+
+            const tresoInfo = sim.joursTreso !== null
+                ? `Trésorerie : <strong>${sim.joursTreso.toFixed(1)} j</strong>${sim.tauxRefactionTreso > 0 ? ` <span class="text-rose-700 font-bold">(Réfaction −${(sim.tauxRefactionTreso * 100).toFixed(1)} % > 150 j)</span>` : ' <span class="text-emerald-700">(≤ 150 j, sans réfaction)</span>'}`
+                : 'Trésorerie : non calculable (bilan N-1 manquant)';
+
+            box.outerHTML = `
+                <div id="modal-enfance2027-bareme-box" class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-indigo-50/70 border border-indigo-200 rounded-lg px-3 py-2 text-indigo-950">
+                        <span>${tresoInfo}</span>
+                        <span>Seuil CAC (74 > 153 k€) : <strong>${sim.cacEligible ? 'Oui (SF-5 actif)' : 'Non'}</strong></span>
+                    </div>
+                    <div class="overflow-x-auto rounded-xl border border-indigo-200 bg-white shadow-2xs">
+                        <table class="w-full text-xs text-left">
+                            <thead class="bg-indigo-50/80 text-indigo-950 font-extrabold uppercase text-[10px] border-b border-indigo-200">
+                                <tr>
+                                    <th class="p-2.5">Service &amp; Référentiel</th>
+                                    <th class="p-2.5 text-right">Socle Fixe (SF)</th>
+                                    <th class="p-2.5 text-right">Part Var. (PV)</th>
+                                    <th class="p-2.5 text-right">Brut</th>
+                                    <th class="p-2.5 text-right">Régulations</th>
+                                    <th class="p-2.5 text-right">Théorique 2027</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rowsHtml || `<tr><td colspan="6" class="p-3 text-center text-slate-400 italic">Aucun service déclaré dans le module Enfance.</td></tr>`}
+                            </tbody>
+                            <tfoot class="bg-slate-900 text-white font-extrabold">
+                                <tr>
+                                    <td class="p-3" colspan="5">TOTAL SUBVENTION THÉORIQUE RÉFÉRENTIEL 2027</td>
+                                    <td class="p-3 text-right font-mono-code text-base text-emerald-400">${fin.formatCurrency(sim.totalTheorique)}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+            `;
+
+            const alignBtn = document.getElementById('btn-align-bareme-calc');
+            if (alignBtn) {
+                alignBtn.classList.remove('hidden');
+                alignBtn.onclick = () => {
+                    const inp = document.getElementById('modal-montant-propose');
+                    if (inp) inp.value = String(sim.totalTheorique);
+                    this.toast(`Montant aligné sur le Référentiel Enfance 2027 : ${fin.formatCurrency(sim.totalTheorique)}`, 'success');
+                };
+            }
+        } catch (err) {
+            if (document.getElementById('modal-enfance2027-bareme-box')) {
+                box.innerHTML = `<span class="text-rose-700">Erreur calcul Référentiel 2027 : ${esc(err.message || err)}</span>`;
+            }
+        }
     },
 };

@@ -5,7 +5,7 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.4.2 — Consolidation Pré-Test (Menu Admin groupé, Hub dépôt Asso, Finition Module Sport 2027, Passerelles, RLS `sql/12` & CI étendue)  
+**Version du document :** 6.4.3 — Retours terrain & Consolidation (Uploads Enfance/Sport, synchro 10 pièces Le Compte Asso, barèmes 2027 réels en audit, clé % recettes, résultats hors 86, RLS `sql/13`)  
 **Date de révision :** 11 décembre 2026  
 
 ---

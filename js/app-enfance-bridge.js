@@ -59,6 +59,17 @@ window.CCMVR.Modules.EnfanceBridge = {
                 return;
             }
 
+            if (msg.type === 'CCMVR_ENFANCE_SCROLL_TOP') {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
+
+            if (msg.type === 'CCMVR_ENFANCE_TOAST') {
+                const kindMap = { ok: 'success', err: 'error', warn: 'warning', info: 'info' };
+                this.toast?.(msg.msg || '', kindMap[msg.kind] || 'info');
+                return;
+            }
+
             if (msg.type === 'CCMVR_ENFANCE_DIRTY') {
                 this._enfanceDirty = Boolean(msg.dirty);
                 return;

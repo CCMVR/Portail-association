@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 11 décembre 2026 (v6.4.2 — Consolidation pré-test : menu Admin groupé, hub de dépôt Asso, correctifs Sport 2027, passerelles, RLS `sql/12` & CI étendue)*
+*Dernière mise à jour : 11 décembre 2026 (v6.4.3 — Retours terrain Pirouette : uploads Enfance & Sport, synchro 10 pièces Le Compte Asso, barèmes 2027 réels en audit, clé % recettes, résultats hors 86, hub épuré & RLS `sql/13`)*
 
 ---
 
@@ -77,7 +77,7 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
     * **Saisie terrain rapide** : Structure & Commune (14 communes CCMVR + équipements ajoutables par Pôles/CDG), Date, Arrivée/Départ, Détail, Achat matériel (€ + détail), Agent(s) présents (1 seule déclaration pour toute l'équipe).
     * **Mode hors-ligne résilient** : file d'attente `localStorage` auto-synchronisée dès le retour réseau.
     * **Agenda partagé bidirectionnel** : les Pôles/CDG/Chef planifient en *Prévisionnel*, l'Agent transforme en 1 clic en *Réalisé*.
-    * **Migration SQL :** déployée via Supabase MCP (`sql/00` → `sql/12_sport_rls_consolidation_v6_4_2.sql`).
+    * **Migration SQL :** déployée via Supabase MCP (`sql/00` → `sql/13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql`).
 
 13. **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`) :**
     * Synchronisation descendante vers un dossier local ou réseau (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association` en 1 clic).
@@ -104,11 +104,11 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
 ├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.4.2)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.4.2)
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.4.3)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.4.3)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 12)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 13)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
 │   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
@@ -121,7 +121,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── 09_rename_structure_usage.sql        # v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
 │   ├── 10_module_sport_2027.sql             # v6.4.0 : tables Sport 2027, vue Élus, simulateur & pont atomique Portail
 │   ├── 11_sport_2027_hotfix.sql             # v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
-│   └── 12_sport_rls_consolidation_v6_4_2.sql # v6.4.2 : consolidation RLS Sport & lecture pièces Élus
+│   ├── 12_sport_rls_consolidation_v6_4_2.sql # v6.4.2 : consolidation RLS Sport & lecture pièces Élus
+│   └── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # v6.4.3 : uploads Enfance Storage RLS, synchro 10 pièces & retour INCOMPLET
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -206,7 +207,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ---
 
-## 🚀 Mise en Production v6.4.2 (Checklist Complète)
+## 🚀 Mise en Production v6.4.3 (Checklist Complète)
 
 1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/12_sport_rls_consolidation_v6_4_2.sql`, scripts idempotents).
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :

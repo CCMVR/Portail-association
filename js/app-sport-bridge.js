@@ -58,6 +58,17 @@ window.CCMVR.Modules.SportBridge = {
                 return;
             }
 
+            if (msg.type === 'CCMVR_SPORT_SCROLL_TOP') {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
+
+            if (msg.type === 'CCMVR_SPORT_TOAST') {
+                const kindMap = { ok: 'success', err: 'error', warn: 'warning', info: 'info' };
+                this.toast?.(msg.msg || '', kindMap[msg.kind] || 'info');
+                return;
+            }
+
             if (msg.type === 'CCMVR_SPORT_DIRTY') {
                 this._sportDirty = Boolean(msg.dirty);
                 return;

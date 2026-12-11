@@ -232,7 +232,11 @@ function renderServiceCard(srv, ro) {
                 </td>
               </tr>
 
-              ${row2Cols('Remarques / précisions sur ce service', 'remarques', 'text')}
+              <tr>
+                <td class="lbl-blue-light">Remarques / précisions sur ce service</td>
+                <td class="cell-green"><textarea rows="4" class="xl-textarea srv-det-inp" style="min-height:86px;width:100%;resize:vertical;" data-key="${esc(srv.client_key)}" data-year="2027" data-field="remarques" placeholder="Précisions, contexte, remarques 2027..." ${dis}>${esc(d27.remarques || '')}</textarea></td>
+                <td class="cell-green"><textarea rows="4" class="xl-textarea srv-det-inp" style="min-height:86px;width:100%;resize:vertical;" data-key="${esc(srv.client_key)}" data-year="2026" data-field="remarques" placeholder="Précisions, contexte, remarques 2026..." ${dis}>${esc(d26.remarques || '')}</textarea></td>
+              </tr>
             </tbody>
           </table>
         </div>

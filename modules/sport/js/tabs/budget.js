@@ -7,6 +7,9 @@ export function renderBudgetTab(container) {
   const dos = state.dossier || {};
   const b = dos.budget_json || (dos.budget_json = {});
   const score = getCurrentScore();
+  if (!ro && (b.montant_demande === undefined || b.montant_demande === null || b.montant_demande === '') && score.montantTotal > 0) {
+    b.montant_demande = score.montantTotal;
+  }
 
   container.innerHTML = `
     <div class="card">

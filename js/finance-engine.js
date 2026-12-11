@@ -203,12 +203,37 @@ window.CCMVR.FinanceEngine = {
         const apiEnt = this.getEnrichedApiEntrepriseData(s);
         const activeYear = window.CCMVR?.Store?.activeMillesime || 2027;
 
-        // Récupération des surcharges et validations manuelles de l'association
+        // Récupération des surcharges et validations manuelles de l'association (localStorage + Supabase justificatifs_dossiers)
         const structKey = s.id || s.siret || 'default';
         let overrides = {};
         try {
             overrides = JSON.parse(localStorage.getItem(`ccmvr_doc_overrides_${structKey}`)) || {};
         } catch (_) {}
+
+        const dbJustifs = (window.CCMVR?.Store?.state?.justificatifs_dossiers || []).filter(
+            j => s.id && j.structure_id === s.id && !j.dossier_id && String(j.volet_id || '').startsWith('COMPTE_ASSO_')
+        );
+        for (const j of dbJustifs) {
+            const docId = String(j.volet_id).replace(/^COMPTE_ASSO_/, '');
+            const isUnchanged = j.storage_type === 'CERTIFIED_UNCHANGED' || String(j.code_variable || '').startsWith('UNCHANGED_');
+            if (isUnchanged) {
+                overrides[docId] = {
+                    ...(overrides[docId] || {}),
+                    validatedUnchanged: true,
+                    validite: `${activeYear} (Inchangé)`,
+                    dateCharge: this.formatDate(j.created_at || j.date_depot)
+                };
+            } else {
+                overrides[docId] = {
+                    ...(overrides[docId] || {}),
+                    uploaded: true,
+                    nomFichier: j.nom_fichier || overrides[docId]?.nomFichier,
+                    storage_path: j.storage_path || overrides[docId]?.storage_path || null,
+                    dateCharge: this.formatDate(j.created_at || j.date_depot),
+                    validite: String(activeYear)
+                };
+            }
+        }
 
         // Tri antéchronologique (du plus récent au plus ancien) des pièces officielles d'État
         const norm = (str) => String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -409,7 +434,7 @@ window.CCMVR.FinanceEngine = {
             let statusLabel = 'À jour';
             let statusReason = '';
 
-            const isMissing = !url && !d._apiPresent && !ov?.uploaded && !ov?.validatedUnchanged;
+            const isMissing = !url && !ov?.storage_path && !d._apiPresent && !ov?.uploaded && !ov?.validatedUnchanged;
 
             if (isMissing) {
                 status = 'RED';
@@ -460,6 +485,7 @@ window.CCMVR.FinanceEngine = {
                 dateCharge,
                 validite,
                 url,
+                storage_path: ov?.storage_path || null,
                 status, // 'RED' | 'YELLOW' | 'GREEN'
                 statusLabel,
                 statusReason,

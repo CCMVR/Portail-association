@@ -882,11 +882,11 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                 `;
                 actionsHtml = `
                     <div class="inline-flex items-center gap-1.5 justify-end">
-                        ${d.url ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url}', date: '${d.dateCharge}', type: '${safeDocType}', source: 'Le Compte Asso', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 shadow-2xs">
+                        ${(d.url || d.storage_path) ? `
+                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 shadow-2xs">
                                 <i data-lucide="eye" class="w-3.5 h-3.5 text-blue-600"></i> Visualiser
                             </button>
-                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url}', date: '${d.dateCharge}', type: '${safeDocType}', source: 'Le Compte Asso', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-xs font-bold inline-flex items-center gap-1 shadow-2xs">
+                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-xs font-bold inline-flex items-center gap-1 shadow-2xs">
                                 <i data-lucide="download" class="w-3 h-3"></i> Télécharger
                             </button>
                         ` : `

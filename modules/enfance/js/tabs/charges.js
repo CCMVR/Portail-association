@@ -3,6 +3,7 @@ import {
   computeChargesSummary,
   fmtEuro,
   fmtPctEvolution,
+  getEvolutionClass,
   parseNum,
 } from '../calcul-compta.js';
 import {
@@ -67,12 +68,18 @@ function refreshChargesCalculatedCells(container, isService, serviceKey) {
       if (k === 'total_60_61_62' && isService) return sumsByYear[y].total60_62;
       return parseNum(rowsByYear[y][k]);
     };
-    const e27 = container.querySelector(`[data-chg-evo="${k}_27_26"]`);
-    const e26 = container.querySelector(`[data-chg-evo="${k}_26_25"]`);
-    const e25 = container.querySelector(`[data-chg-evo="${k}_25_24"]`);
-    if (e27) e27.textContent = fmtPctEvolution(getVal(2027), getVal(2026));
-    if (e26) e26.textContent = fmtPctEvolution(getVal(2026), getVal(2025));
-    if (e25) e25.textContent = fmtPctEvolution(getVal(2025), getVal(2024));
+    const setEvo = (sel, curr, prev) => {
+      const el = container.querySelector(sel);
+      if (!el) return;
+      el.textContent = fmtPctEvolution(curr, prev);
+      el.classList.remove('cell-evo-bad', 'cell-evo-good');
+      const pol = (k === 'val_ben' || k === 'heures_benevolat') ? 'neutral' : 'charges';
+      const cls = getEvolutionClass(curr, prev, pol);
+      if (cls) el.classList.add(cls);
+    };
+    setEvo(`[data-chg-evo="${k}_27_26"]`, getVal(2027), getVal(2026));
+    setEvo(`[data-chg-evo="${k}_26_25"]`, getVal(2026), getVal(2025));
+    setEvo(`[data-chg-evo="${k}_25_24"]`, getVal(2025), getVal(2024));
   }
 
   // Bandeau cohérence services vs global & statut sous-onglets analytiques
@@ -153,6 +160,9 @@ export function renderChargesTab(container) {
     <td class="cell-calc" data-chg-calc="${calcKey}_${y}">—</td>
   `).join('');
 
+  if (services.length === 1 && (services[0].pourcentage_cle === null || services[0].pourcentage_cle === undefined || services[0].pourcentage_cle === '')) {
+    services[0].pourcentage_cle = 100;
+  }
   const sumPctKey = services.reduce((acc, s) => acc + (Number(s.pourcentage_cle) || 0), 0);
 
   container.innerHTML = `
@@ -201,7 +211,7 @@ export function renderChargesTab(container) {
           ${services.map((s) => `
             <div class="form-group" style="margin-bottom:4px;">
               <label>% pour ${esc(s.libelle)}</label>
-              <input type="number" step="0.1" min="0" max="100" class="form-control num cle-pct-inp" data-key="${esc(s.client_key)}" value="${esc(s.pourcentage_cle ?? '')}">
+              <input type="number" step="0.1" min="0" max="100" class="form-control num cle-pct-inp" data-key="${esc(s.client_key)}" value="${esc(s.pourcentage_cle ?? (services.length === 1 ? 100 : ''))}">
             </div>
           `).join('')}
         </div>
@@ -313,7 +323,7 @@ export function renderChargesTab(container) {
 
           <tr class="${isService ? '' : 'row-blue-dark'}">
             <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'}">86</td>
-            <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'}">Contributions volontaires en nature (${BENEVOLAT_TAUX_HORAIRE} €/h)</td>
+            <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'}">Valorisation du bénévolat (${BENEVOLAT_TAUX_HORAIRE} €/h — hors calcul du résultat)</td>
             <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'} text-center">${isService ? esc(activeService.libelle) : 'Tous'}</td>
             ${calcRowCells('val_ben')}
             ${evoCells('val_ben')}
@@ -328,7 +338,7 @@ export function renderChargesTab(container) {
           </tr>
 
           <tr class="${isService ? 'row-total-light' : 'row-total-dark'}">
-            <td colspan="2">TOTAL GÉNÉRAL DES CHARGES (1) + (2)</td>
+            <td colspan="2">TOTAL GÉNÉRAL INFORMATIF (1) + (2) avec bénévolat 86</td>
             <td class="text-center">${isService ? esc(activeService.libelle) : 'Tous'}</td>
             ${calcRowCells('total_gen')}
             ${evoCells('total_gen')}

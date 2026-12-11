@@ -1,7 +1,7 @@
 import { SPORT_DOC_TYPES } from '../config.js';
 import { canSubmit, getCurrentScore, isReadOnly, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
 import { deleteSportDocument, getSportDocumentSignedUrl, uploadSportDocument } from '../supabase-client.js';
-import { closeModal, esc, fmtEuro, fmtNum, openModal, showToast } from '../ui-helpers.js';
+import { esc, fmtEuro, fmtNum, showToast } from '../ui-helpers.js';
 
 export function renderDeclarationTab(container) {
   const ro = isReadOnly();
@@ -11,6 +11,33 @@ export function renderDeclarationTab(container) {
   const att = dos.attestation_json || (dos.attestation_json = {});
   const docs = state.documents || [];
   const score = getCurrentScore();
+
+  if (!ro) {
+    if (!att.signataire_nom && dos.identite_json?.president) {
+      att.signataire_nom = dos.identite_json.president;
+    }
+    if (!att.fait_a && dos.identite_json?.ville) {
+      att.fait_a = dos.identite_json.ville;
+    }
+  }
+
+  const getBlockingIssues = () => {
+    const issues = [];
+    const sig = String(document.getElementById('sport-att-signataire')?.value ?? att.signataire_nom ?? '').trim();
+    const faitA = String(document.getElementById('sport-att-fait-a')?.value ?? att.fait_a ?? '').trim();
+    if (!sig) issues.push('Renseignez le nom et prénom du signataire.');
+    if (!faitA) issues.push('Renseignez la commune (« Fait à »).');
+    if (!att.certifie_regularite || !att.certifie_exactitude || !att.certifie_cer) {
+      issues.push('Cochez les 3 attestations sur l’honneur (régularité, exactitude, CER).');
+    }
+    SPORT_DOC_TYPES.filter((dt) => dt.required).forEach((dt) => {
+      if (!docs.some((d) => d.doc_type === dt.id)) {
+        issues.push(`Pièce requise manquante : ${dt.label}`);
+      }
+    });
+    return issues;
+  };
+  const initialIssues = getBlockingIssues();
 
   container.innerHTML = `
     <div class="card">
@@ -63,17 +90,20 @@ export function renderDeclarationTab(container) {
           </tbody>
         </table>
       </div>
+      <p class="muted mt-1" style="font-size:12px;">
+        ℹ️ Les pièces générales (PV d'AG, Rapport d'activité, Bilan/CR, Budget prévisionnel, Statuts, RIB) sont déjà gérées dans votre fiche <strong>« Mon Identité &amp; Documents (Le Compte Asso) »</strong> — inutile de les redéposer ici.
+      </p>
 
       <h3 class="mt-2">Attestation sur l'honneur & Contrat d'Engagement Républicain</h3>
       <div class="card" style="background:#F8FAFC;">
         <div class="grid-2 mb-1">
           <div class="form-group">
             <label>Je soussigné(e) (Nom & Prénom du signataire) *</label>
-            <input type="text" class="form-control att-inp" data-k="signataire_nom" value="${esc(att.signataire_nom || dos.identite_json?.president || '')}" ${dis}>
+            <input type="text" id="sport-att-signataire" class="form-control att-inp" data-k="signataire_nom" value="${esc(att.signataire_nom || '')}" ${dis}>
           </div>
           <div class="form-group">
             <label>Fait à (Commune) *</label>
-            <input type="text" class="form-control att-inp" data-k="fait_a" value="${esc(att.fait_a || dos.identite_json?.ville || '')}" ${dis}>
+            <input type="text" id="sport-att-fait-a" class="form-control att-inp" data-k="fait_a" value="${esc(att.fait_a || '')}" ${dis}>
           </div>
         </div>
         <label class="flex-gap mb-1"><input type="checkbox" class="att-chk" data-k="certifie_regularite" ${att.certifie_regularite ? 'checked' : ''} ${dis}> Certifie que l'association est régulièrement déclarée, dispose d'une assurance RC et est en règle au regard des obligations fiscales et sociales.</label>
@@ -90,6 +120,31 @@ export function renderDeclarationTab(container) {
       ${!ro && !submittable ? `
         <div class="banner banner-info">
           ℹ️ Compte secondaire : vous pouvez préparer le dossier et déposer des pièces en brouillon, mais seul le compte principal (ou un compte habilité à soumettre) peut transmettre la demande définitive.
+        </div>
+      ` : ''}
+
+      ${!ro ? `
+        <div id="sport-validation-box" class="mt-2">
+          ${initialIssues.length > 0 ? `
+            <div class="banner banner-warn">
+              <strong>Éléments à compléter avant transmission (${initialIssues.length}) :</strong>
+              <ul style="margin:6px 0 0;padding-left:18px;">
+                ${initialIssues.map((m) => `<li>${esc(m)}</li>`).join('')}
+              </ul>
+            </div>
+          ` : `
+            <div class="banner banner-ok">
+              ✓ Tous les éléments obligatoires sont complets. Vous pouvez transmettre votre dossier au Service Sport.
+            </div>
+          `}
+        </div>
+        <div id="sport-confirm-box" class="card mt-1 hidden" style="border:2px solid #059669;background:#ECFDF5;">
+          <p style="margin:0 0 10px;font-weight:700;color:#065F46;">Confirmez-vous la transmission définitive au Service Sport ?</p>
+          <p class="muted" style="margin:0 0 12px;">Une fois transmis, votre dossier Sport 2027 sera verrouillé pour instruction et synchronisé automatiquement dans votre suivi Portail.</p>
+          <div class="flex-between">
+            <button type="button" class="btn btn-outline" id="sport-cancel-confirm">Annuler</button>
+            <button type="button" class="btn btn-green" id="sport-do-confirm">🚀 Confirmer et transmettre définitivement</button>
+          </div>
         </div>
       ` : ''}
 
@@ -112,8 +167,25 @@ export function renderDeclarationTab(container) {
   });
 
   if (!ro) {
-    container.querySelectorAll('.att-inp').forEach((el) => el.addEventListener('input', () => { att[el.dataset.k] = el.value; scheduleAutoSave(); }));
-    container.querySelectorAll('.att-chk').forEach((el) => el.addEventListener('change', () => { att[el.dataset.k] = el.checked; scheduleAutoSave(); }));
+    const refreshValidationBox = () => {
+      const box = document.getElementById('sport-validation-box');
+      if (!box) return;
+      const issues = getBlockingIssues();
+      box.innerHTML = issues.length > 0
+        ? `<div class="banner banner-warn"><strong>Éléments à compléter avant transmission (${issues.length}) :</strong><ul style="margin:6px 0 0;padding-left:18px;">${issues.map((m) => `<li>${esc(m)}</li>`).join('')}</ul></div>`
+        : `<div class="banner banner-ok">✓ Tous les éléments obligatoires sont complets. Vous pouvez transmettre votre dossier au Service Sport.</div>`;
+    };
+
+    container.querySelectorAll('.att-inp').forEach((el) => el.addEventListener('input', () => {
+      att[el.dataset.k] = el.value;
+      scheduleAutoSave();
+      refreshValidationBox();
+    }));
+    container.querySelectorAll('.att-chk').forEach((el) => el.addEventListener('change', () => {
+      att[el.dataset.k] = el.checked;
+      scheduleAutoSave();
+      refreshValidationBox();
+    }));
 
     container.querySelectorAll('.doc-file-inp').forEach((inp) => {
       inp.onchange = async () => {
@@ -144,50 +216,53 @@ export function renderDeclarationTab(container) {
     });
 
     const subBtn = document.getElementById('btn-submit-sport');
+    const confirmBox = document.getElementById('sport-confirm-box');
+    const cancelConfirmBtn = document.getElementById('sport-cancel-confirm');
+    const doConfirmBtn = document.getElementById('sport-do-confirm');
+
+    if (cancelConfirmBtn && confirmBox) {
+      cancelConfirmBtn.onclick = () => confirmBox.classList.add('hidden');
+    }
+
+    if (doConfirmBtn && confirmBox && subBtn) {
+      doConfirmBtn.onclick = async () => {
+        doConfirmBtn.disabled = true;
+        doConfirmBtn.textContent = 'Transmission en cours…';
+        subBtn.disabled = true;
+        try {
+          const res = await submitFinalDossier();
+          showToast('Dossier Sport 2027 transmis et synchronisé sur le Portail !', 'ok');
+          if (window.parent && window.parent !== window && window.location.origin !== 'null') {
+            window.parent.postMessage({ type: 'CCMVR_SPORT_SUBMITTED', portail_dossier_id: res?.portail_dossier_id || null }, window.location.origin);
+          }
+          renderDeclarationTab(container);
+        } catch (err) {
+          showToast(err.message, 'err');
+          doConfirmBtn.disabled = false;
+          doConfirmBtn.textContent = '🚀 Confirmer et transmettre définitivement';
+          subBtn.disabled = false;
+        }
+      };
+    }
+
     if (subBtn && submittable) {
       subBtn.onclick = () => {
-        if (!att.signataire_nom || !att.certifie_regularite || !att.certifie_exactitude || !att.certifie_cer) {
-          showToast('Veuillez compléter le signataire et cocher les 3 attestations sur l’honneur.', 'warn');
+        const sigEl = document.getElementById('sport-att-signataire');
+        const faitEl = document.getElementById('sport-att-fait-a');
+        if (sigEl) att.signataire_nom = sigEl.value.trim();
+        if (faitEl) att.fait_a = faitEl.value.trim();
+        refreshValidationBox();
+
+        const issues = getBlockingIssues();
+        if (issues.length > 0) {
+          showToast(issues[0], 'warn');
+          document.getElementById('sport-validation-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           return;
         }
-        const missingDocs = SPORT_DOC_TYPES
-          .filter((dt) => dt.required && !docs.some((d) => d.doc_type === dt.id))
-          .map((dt) => dt.label);
-        if (missingDocs.length > 0) {
-          showToast(`Pièce(s) requise(s) manquante(s) : ${missingDocs.join(' • ')}`, 'warn');
-          return;
+        if (confirmBox) {
+          confirmBox.classList.remove('hidden');
+          confirmBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
-        openModal({
-          title: 'Confirmer la transmission définitive',
-          htmlContent: `
-            <p class="muted" style="margin-bottom:14px;">
-              Une fois transmis au Service Sport, votre dossier Sport 2027 sera verrouillé pour instruction et synchronisé automatiquement avec votre suivi Portail.
-            </p>
-            <div class="flex-between">
-              <button type="button" class="btn btn-outline" id="mdl-cancel-submit">Annuler</button>
-              <button type="button" class="btn btn-green" id="mdl-confirm-submit">🚀 Confirmer et transmettre</button>
-            </div>
-          `,
-        });
-        document.getElementById('mdl-cancel-submit').onclick = closeModal;
-        document.getElementById('mdl-confirm-submit').onclick = async () => {
-          const cBtn = document.getElementById('mdl-confirm-submit');
-          if (cBtn) cBtn.disabled = true;
-          subBtn.disabled = true;
-          try {
-            const res = await submitFinalDossier();
-            closeModal();
-            showToast('Dossier Sport 2027 transmis et synchronisé sur le Portail !', 'ok');
-            if (window.parent && window.parent !== window && window.location.origin !== 'null') {
-              window.parent.postMessage({ type: 'CCMVR_SPORT_SUBMITTED', portail_dossier_id: res?.portail_dossier_id || null }, window.location.origin);
-            }
-            renderDeclarationTab(container);
-          } catch (err) {
-            showToast(err.message, 'err');
-            if (cBtn) cBtn.disabled = false;
-            subBtn.disabled = false;
-          }
-        };
       };
     }
   }

@@ -361,8 +361,20 @@
                 const mod = await import('../modules/enfance/js/calcul-compta.js');
                 const c = mod.computeChargesSummary({ total_60_61_62: 1000, c64_personnel: 9000 }, false);
                 const r = mod.computeRecettesSummary({ r70_familles: 2000, r70_73_ps_caf: 3000, r74_ccmvr: 5000 }, null, false);
-                if (c.sousTotal1 !== 10000 || r.sousTotal1 !== 10000) {
-                    throw new Error(`Totals invalides: C=${c.sousTotal1}, R=${r.sousTotal1}`);
+                const srvRec = mod.computeRecettesSummary({ r70_familles: 2000, r70_73_ps_caf: 3000, r74_ccmvr: 5000 }, null, true);
+                const appliedRec = mod.applyRecettesPercentKey({ total_70_73: 8000, r70_familles: 2000, r70_73_ps_caf: 3000, total_74: 5000, r74_ccmvr: 5000 }, 100);
+                const evoChgBad = mod.getEvolutionClass(110, 100, 'charges');
+                const evoChgGood = mod.getEvolutionClass(90, 100, 'charges');
+                const evoRecGood = mod.getEvolutionClass(110, 100, 'recettes');
+                const evoRecBad = mod.getEvolutionClass(90, 100, 'recettes');
+                if (
+                    c.sousTotal1 !== 10000 || r.sousTotal1 !== 10000 ||
+                    srvRec.total70_73 !== 5000 || srvRec.total74 !== 5000 || srvRec.sousTotal1 !== 10000 ||
+                    appliedRec.autres_recettes_service !== 3000 ||
+                    evoChgBad !== 'cell-evo-bad' || evoChgGood !== 'cell-evo-good' ||
+                    evoRecGood !== 'cell-evo-good' || evoRecBad !== 'cell-evo-bad'
+                ) {
+                    throw new Error(`Totals/Evo invalides: C=${c.sousTotal1}, R=${r.sousTotal1}, srv=${JSON.stringify(srvRec)}, app=${JSON.stringify(appliedRec)}`);
                 }
                 assert('calcul-compta.js', true);
             });
@@ -447,7 +459,17 @@
                 };
                 const base = mod.computeSportScore(grille, { valeur_point: 5.25 });
                 const nm = mod.computeSportScore(grille, { valeur_point: 5.25, bareme_json: { activer_seniors_60_plus: true, pts_seniors_60_plus: 4, plafond_interventions_ecole: 2 } });
-                assert('calcul-sport.js', base.volets.v1 === 58 && base.volets.v2 === 270 && base.aides.aide2a === 50 && base.aides.aide2e === 1920 && base.aides.aide3b === 1000 && base.volets.v4 === 45 && base.volets.v5 === 80 && base.volets.v6 === 65 && base.volets.v7 === 10 && nm.volets.v1 === 78 && nm.volets.v5 === 60, `Sport score inattendu: ${JSON.stringify({ base, nm })}`);
+                const modCfg = await import('../modules/sport/js/config.js');
+                const docIds = modCfg.SPORT_DOC_TYPES.map((x) => x.id);
+                const noCompteAssoOverlap = ['pv_ag', 'rapport_activite', 'bilan_cr', 'budget_prev'].every((id) => !docIds.includes(id));
+
+                store.state.justificatifs_dossiers = [
+                    { structure_id: 's-doc-test', dossier_id: null, volet_id: 'COMPTE_ASSO_STATUTS', storage_type: 'CERTIFIED_UNCHANGED', code_variable: 'UNCHANGED_2027', created_at: '2026-12-11T15:00:00Z' }
+                ];
+                const checklistSync = fin.getLeCompteAssoChecklist({ id: 's-doc-test', siret: '48353460800011' });
+                const statutsSynced = checklistSync.find((x) => x.id === 'STATUTS')?.status === 'GREEN';
+
+                assert('calcul-sport.js', noCompteAssoOverlap && statutsSynced && base.volets.v1 === 58 && base.volets.v2 === 270 && base.aides.aide2a === 50 && base.aides.aide2e === 1920 && base.aides.aide3b === 1000 && base.volets.v4 === 45 && base.volets.v5 === 80 && base.volets.v6 === 65 && base.volets.v7 === 10 && nm.volets.v1 === 78 && nm.volets.v5 === 60, `Sport score/docs inattendus: ${JSON.stringify({ base, nm, docIds, statutsSynced })}`);
             });
 
             await runTest('23. Zéro erreur runtime JS capturée pendant toute la suite', () => {

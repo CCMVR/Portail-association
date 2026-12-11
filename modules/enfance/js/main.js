@@ -174,6 +174,9 @@ function renderAssociationWorkspace() {
       state.activeTab = btn.dataset.tab;
       renderAssociationWorkspace();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (isEmbedded && window.parent && window.parent !== window && window.location.origin !== 'null') {
+        window.parent.postMessage({ type: 'CCMVR_ENFANCE_SCROLL_TOP' }, window.location.origin);
+      }
     };
   });
 
@@ -196,6 +199,9 @@ subscribe((_st, reason) => {
   if (reason === 'loaded' || reason === 'tab' || reason === 'submitted') {
     renderAssociationWorkspace();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (reason === 'tab' && isEmbedded && window.parent && window.parent !== window && window.location.origin !== 'null') {
+      window.parent.postMessage({ type: 'CCMVR_ENFANCE_SCROLL_TOP' }, window.location.origin);
+    }
   }
 });
 

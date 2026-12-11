@@ -1,8 +1,10 @@
 import {
+  applyRecettesPercentKey,
   computeChargesSummary,
   computeRecettesSummary,
   fmtEuro,
   fmtPctEvolution,
+  getEvolutionClass,
   parseNum,
 } from '../calcul-compta.js';
 import { BENEVOLAT_TAUX_HORAIRE } from '../config.js';
@@ -14,7 +16,7 @@ import {
   scheduleAutoSave,
   state,
 } from '../state.js';
-import { esc, promptHistoCorrectionModal } from '../ui-helpers.js';
+import { esc, promptHistoCorrectionModal, showToast } from '../ui-helpers.js';
 
 const YEARS = [2027, 2026, 2025, 2024];
 
@@ -41,6 +43,9 @@ function refreshRecettesCalculatedCells(container, isService, serviceKey) {
     if (!isService) {
       setCell('autres_70_73', rSum.autres70_73);
       setCell('autres_74', rSum.autres74);
+    } else {
+      setCell('total_70_73_srv', rSum.total70_73);
+      setCell('total_74_srv', rSum.total74);
     }
     setCell('sous_total_1', rSum.sousTotal1);
     setCell('val_ben', rSum.valBen);
@@ -66,6 +71,8 @@ function refreshRecettesCalculatedCells(container, isService, serviceKey) {
   ];
   for (const k of allKeys) {
     const getVal = (y) => {
+      if (k === 'total_70_73' && isService) return sumRecByYear[y].total70_73;
+      if (k === 'total_74' && isService) return sumRecByYear[y].total74;
       if (k === 'autres_70_73') return sumRecByYear[y].autres70_73;
       if (k === 'autres_74') return sumRecByYear[y].autres74;
       if (k === 'sous_total_1') return sumRecByYear[y].sousTotal1;
@@ -78,12 +85,18 @@ function refreshRecettesCalculatedCells(container, isService, serviceKey) {
       }
       return parseNum(recByYear[y][k]);
     };
-    const e27 = container.querySelector(`[data-rec-evo="${k}_27_26"]`);
-    const e26 = container.querySelector(`[data-rec-evo="${k}_26_25"]`);
-    const e25 = container.querySelector(`[data-rec-evo="${k}_25_24"]`);
-    if (e27) e27.textContent = fmtPctEvolution(getVal(2027), getVal(2026));
-    if (e26) e26.textContent = fmtPctEvolution(getVal(2026), getVal(2025));
-    if (e25) e25.textContent = fmtPctEvolution(getVal(2025), getVal(2024));
+    const setEvo = (sel, curr, prev) => {
+      const el = container.querySelector(sel);
+      if (!el) return;
+      el.textContent = fmtPctEvolution(curr, prev);
+      el.classList.remove('cell-evo-bad', 'cell-evo-good');
+      const pol = (k === 'val_ben') ? 'neutral' : 'recettes';
+      const cls = getEvolutionClass(curr, prev, pol);
+      if (cls) el.classList.add(cls);
+    };
+    setEvo(`[data-rec-evo="${k}_27_26"]`, getVal(2027), getVal(2026));
+    setEvo(`[data-rec-evo="${k}_26_25"]`, getVal(2026), getVal(2025));
+    setEvo(`[data-rec-evo="${k}_25_24"]`, getVal(2025), getVal(2024));
   }
 
   const dos = state.data.dossier || {};
@@ -160,6 +173,11 @@ export function renderRecettesTab(container) {
     <td class="cell-calc" data-rec-calc="${calcKey}_${y}">—</td>
   `).join('');
 
+  if (services.length === 1 && (services[0].pourcentage_cle === null || services[0].pourcentage_cle === undefined || services[0].pourcentage_cle === '')) {
+    services[0].pourcentage_cle = 100;
+  }
+  const sumPctKeyRec = services.reduce((acc, s) => acc + (Number(s.pourcentage_cle) || 0), 0);
+
   container.innerHTML = `
     <div class="subtabs-bar">
       <button type="button" class="subtab-btn is-global ${!isService ? 'active' : ''}" data-subtab="global">
@@ -191,6 +209,29 @@ export function renderRecettesTab(container) {
       ` : ''}
     </div>
 
+    ${!ro && services.length > 0 ? `
+      <details class="card mb-2" style="padding:12px 16px;background:#FAFBFD;" ${services.length === 1 ? 'open' : ''}>
+        <summary style="cursor:pointer;font-weight:700;color:var(--ccmvr-violet);">
+          Assistant clé de répartition : ventiler automatiquement les recettes par % depuis le Global Association
+        </summary>
+        <p class="muted mt-1">
+          Indiquez un pourcentage par service (total ≤ 100 %) pour pré-remplir automatiquement les onglets services à partir du Global (2027 & 2026). Les montants restent modifiables ligne par ligne.
+        </p>
+        <div class="grid-3 mt-1">
+          ${services.map((s) => `
+            <div class="form-group" style="margin-bottom:4px;">
+              <label>% pour ${esc(s.libelle)}</label>
+              <input type="number" step="0.1" min="0" max="100" class="form-control num cle-pct-rec-inp" data-key="${esc(s.client_key)}" value="${esc(s.pourcentage_cle ?? (services.length === 1 ? 100 : ''))}">
+            </div>
+          `).join('')}
+        </div>
+        <div class="flex-between mt-1">
+          <span class="muted">Total réparti : <strong id="cle-pct-rec-sum">${sumPctKeyRec.toFixed(1)} %</strong> (Reste non ventilé : <strong id="cle-pct-rec-rest">${Math.max(0, 100 - sumPctKeyRec).toFixed(1)} %</strong>)</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-apply-cle-pct-rec">${services.length === 1 ? 'Pré-remplir le service à 100 % depuis le Global (2027 & 2026)' : 'Appliquer la clé % aux services (2027 & 2026)'}</button>
+        </div>
+      </details>
+    ` : ''}
+
     <div class="scope-rail-layout">
       <div class="scope-rail ${isService ? 'is-service' : 'is-global'}">
         <div class="scope-rail-sticky">${isService ? `SERVICE • ${esc(activeService.libelle)}` : 'GLOBAL ASSOCIATION (TOUS SERVICES)'}</div>
@@ -221,7 +262,15 @@ export function renderRecettesTab(container) {
               ${rowInputs('total_70_73')}
               ${evoCells('total_70_73')}
             </tr>
-          ` : ''}
+          ` : `
+            <tr class="row-total-light">
+              <td>70 à 73</td>
+              <td>Produits des services — Sous-total service</td>
+              <td class="text-center">${esc(activeService.libelle)}</td>
+              ${calcRowCells('total_70_73_srv')}
+              ${evoCells('total_70_73')}
+            </tr>
+          `}
 
           <tr>
             <td class="lbl-blue-light text-center">70</td>
@@ -274,7 +323,15 @@ export function renderRecettesTab(container) {
               ${rowInputs('total_74')}
               ${evoCells('total_74')}
             </tr>
-          ` : ''}
+          ` : `
+            <tr class="row-total-light">
+              <td>74</td>
+              <td>Subventions d'exploitation — Sous-total service</td>
+              <td class="text-center">${esc(activeService.libelle)}</td>
+              ${calcRowCells('total_74_srv')}
+              ${evoCells('total_74')}
+            </tr>
+          `}
 
           <tr>
             <td class="lbl-blue-light text-center">74</td>
@@ -351,9 +408,16 @@ export function renderRecettesTab(container) {
             ${evoCells('sous_total_1')}
           </tr>
 
+          <tr class="row-result">
+            <td colspan="2">RÉSULTAT HORS BÉNÉVOLAT (Recettes (1) − Charges (1), hors compte 86)</td>
+            <td class="text-center">${isService ? esc(activeService.libelle) : 'Tous'}</td>
+            ${calcRowCells('resultat')}
+            ${evoCells('resultat')}
+          </tr>
+
           <tr class="${isService ? '' : 'row-blue-dark'}">
             <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'}">86</td>
-            <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'}">Contributions volontaires en nature (${BENEVOLAT_TAUX_HORAIRE} €/h — repris de Charges)</td>
+            <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'}">Valorisation du bénévolat (${BENEVOLAT_TAUX_HORAIRE} €/h — repris de Charges, hors résultat)</td>
             <td class="${isService ? 'lbl-blue-light' : 'lbl-cell'} text-center">${isService ? esc(activeService.libelle) : 'Tous'}</td>
             ${calcRowCells('val_ben')}
             ${evoCells('val_ben')}
@@ -368,17 +432,10 @@ export function renderRecettesTab(container) {
           </tr>
 
           <tr class="${isService ? 'row-total-light' : 'row-total-dark'}">
-            <td colspan="2">TOTAL GÉNÉRAL DES RECETTES (1) + (2)</td>
+            <td colspan="2">TOTAL GÉNÉRAL INFORMATIF (1) + (2) avec bénévolat 86</td>
             <td class="text-center">${isService ? esc(activeService.libelle) : 'Tous'}</td>
             ${calcRowCells('total_gen')}
             ${evoCells('total_gen')}
-          </tr>
-
-          <tr class="row-result">
-            <td colspan="2">RÉSULTAT (Recettes (1) − Charges (1))</td>
-            <td class="text-center">${isService ? esc(activeService.libelle) : 'Tous'}</td>
-            ${calcRowCells('resultat')}
-            ${evoCells('resultat')}
           </tr>
         </tbody>
       </table>
@@ -455,6 +512,42 @@ export function renderRecettesTab(container) {
       dos.commentaire_recettes = e.target.value;
       scheduleAutoSave();
     });
+
+    container.querySelectorAll('.cle-pct-rec-inp').forEach((inp) => {
+      inp.addEventListener('input', (e) => {
+        const srv = services.find((s) => s.client_key === e.target.dataset.key);
+        if (srv) srv.pourcentage_cle = parseNum(e.target.value);
+        const tot = services.reduce((acc, s) => acc + (Number(s.pourcentage_cle) || 0), 0);
+        const sumEl = document.getElementById('cle-pct-rec-sum');
+        const restEl = document.getElementById('cle-pct-rec-rest');
+        if (sumEl) sumEl.textContent = `${tot.toFixed(1)} %`;
+        if (restEl) restEl.textContent = `${Math.max(0, 100 - tot).toFixed(1)} %`;
+      });
+    });
+
+    const btnApplyPctRec = document.getElementById('btn-apply-cle-pct-rec');
+    if (btnApplyPctRec) {
+      btnApplyPctRec.onclick = () => {
+        const tot = services.reduce((acc, s) => acc + (Number(s.pourcentage_cle) || 0), 0);
+        if (tot <= 0 || tot > 100.01) {
+          showToast('La somme des pourcentages doit être comprise entre 1 % et 100 %.', 'err');
+          return;
+        }
+        for (const s of services) {
+          const pct = Number(s.pourcentage_cle) || 0;
+          if (pct <= 0) continue;
+          for (const y of [2027, 2026]) {
+            const gRow = getOrCreateRow('recettes', y, null);
+            const sRow = getOrCreateRow('recettes', y, s.client_key);
+            Object.assign(sRow, applyRecettesPercentKey(gRow, pct));
+          }
+          s.mode_ventilation = 'cle_pourcentage';
+        }
+        scheduleAutoSave();
+        renderRecettesTab(container);
+        showToast('Ventilation par % appliquée sur les recettes des services.', 'ok');
+      };
+    }
   }
 
   document.getElementById('btn-rec-prev').onclick = () => { state.activeTab = 'charges'; notify('tab'); };

@@ -1022,3 +1022,18 @@ html.is-embedded-boot #embedded-boot-loader {
     border-top-right-radius: 0 !important;
   }
 }
+
+/* ---------- Coloration des évolutions % (Charges / Recettes) ---------- */
+.xl-table td.cell-evo-bad {
+  background: #FEE2E2 !important;
+  color: #991B1B !important;
+  font-weight: 700;
+  text-align: right;
+}
+
+.xl-table td.cell-evo-good {
+  background: #DCFCE7 !important;
+  color: #166534 !important;
+  font-weight: 700;
+  text-align: right;
+}

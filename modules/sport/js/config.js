@@ -69,8 +69,4 @@ export const SPORT_DOC_TYPES = [
   { id: 'factures_formation_handicap', label: 'Factures formations initiateurs/arbitres & matériel handicap (Volets 2a / 3b)', required: false },
   { id: 'convocations_stages', label: 'Convocations officielles sélections & attestations interventions/compétitions (Volets 4–6)', required: false },
   { id: 'courrier_demande', label: 'Courrier officiel de demande de subvention 2027', required: true },
-  { id: 'pv_ag', label: 'Compte-rendu / PV de la dernière Assemblée Générale', required: true },
-  { id: 'rapport_activite', label: 'Rapport d’activités 2026 & perspectives 2027', required: true },
-  { id: 'bilan_cr', label: 'Bilan et Compte de Résultat du dernier exercice clos', required: true },
-  { id: 'budget_prev', label: 'Budget Prévisionnel 2027', required: true },
 ];

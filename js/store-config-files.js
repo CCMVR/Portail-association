@@ -314,13 +314,26 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
         };
 
         const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-        if (storageSuccess && this.supabase && isUuid(dossierId) && isUuid(structureId)) {
+        const isCompteAssoDoc = dossierId === 'compte_asso' || !dossierId;
+        if (storageSuccess && this.supabase && isUuid(structureId) && (isUuid(dossierId) || isCompteAssoDoc)) {
+            const resolvedVoletId = isCompteAssoDoc ? `COMPTE_ASSO_${voletId}` : voletId;
+            const resolvedCodeVar = isCompteAssoDoc
+                ? `UPLOADED_${this.activeMillesime || 2027}`
+                : docRecord.code_variable;
+            if (isCompteAssoDoc) {
+                await this.supabase
+                    .from('justificatifs_dossiers')
+                    .delete()
+                    .eq('structure_id', structureId)
+                    .is('dossier_id', null)
+                    .eq('volet_id', resolvedVoletId);
+            }
             const dbRow = {
                 id: docRecord.id,
-                dossier_id: dossierId,
+                dossier_id: isCompteAssoDoc ? null : dossierId,
                 structure_id: structureId,
-                volet_id: voletId,
-                code_variable: docRecord.code_variable,
+                volet_id: resolvedVoletId,
+                code_variable: resolvedCodeVar,
                 nom_fichier: docRecord.nom_fichier,
                 taille_octets: docRecord.taille_octets,
                 type_mime: docRecord.type_mime,
@@ -336,7 +349,9 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
                 Object.assign(docRecord, savedMeta);
                 if (!this.state.justificatifs_dossiers) this.state.justificatifs_dossiers = [];
                 this.state.justificatifs_dossiers = this.state.justificatifs_dossiers.filter(
-                    j => !(j.dossier_id === dossierId && j.volet_id === voletId && j.code_variable === docRecord.code_variable && j.id !== docRecord.id)
+                    j => isCompteAssoDoc
+                        ? !(j.structure_id === structureId && !j.dossier_id && j.volet_id === resolvedVoletId && j.id !== docRecord.id)
+                        : !(j.dossier_id === dossierId && j.volet_id === voletId && j.code_variable === docRecord.code_variable && j.id !== docRecord.id)
                 );
                 this.state.justificatifs_dossiers.push(docRecord);
             } else if (metaErr) {
@@ -354,6 +369,46 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
         }
 
         return docRecord;
+    },
+
+    async saveCompteAssoDocUnchanged(structureId, docId, activeYear = null) {
+        const year = activeYear || this.activeMillesime || 2027;
+        const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+        if (!this.supabase || !isUuid(structureId) || !docId) return null;
+
+        const voletId = `COMPTE_ASSO_${docId}`;
+        await this.supabase
+            .from('justificatifs_dossiers')
+            .delete()
+            .eq('structure_id', structureId)
+            .is('dossier_id', null)
+            .eq('volet_id', voletId);
+
+        const dbRow = {
+            id: this._genUuid(),
+            dossier_id: null,
+            structure_id: structureId,
+            volet_id: voletId,
+            code_variable: `UNCHANGED_${year}`,
+            nom_fichier: `Certifié inchangé (${year})`,
+            taille_octets: 0,
+            type_mime: 'text/plain',
+            storage_path: `unchanged://${structureId}/${docId}`,
+            storage_type: 'CERTIFIED_UNCHANGED'
+        };
+        const { data, error } = await this.supabase
+            .from('justificatifs_dossiers')
+            .insert(dbRow)
+            .select()
+            .single();
+        if (error) throw new Error(error.message || 'Échec de validation du document.');
+
+        if (!this.state.justificatifs_dossiers) this.state.justificatifs_dossiers = [];
+        this.state.justificatifs_dossiers = this.state.justificatifs_dossiers.filter(
+            j => !(j.structure_id === structureId && !j.dossier_id && j.volet_id === voletId)
+        );
+        this.state.justificatifs_dossiers.push(data);
+        return data;
     },
 
     async bindDraftJustificatifsToDossier(dossierId, structureId) {

@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.4.2 — Consolidation pré-test : menu Admin groupé, hub de dépôt unifié Asso, 6 correctifs Sport 2027, passerelles Sport, RLS consolidé `sql/12` & CI étendue)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.4.3 — Retours terrain : uploads Enfance & Sport, synchro 10 pièces, barèmes réels 2027 en audit, clé % recettes, résultats hors 86 & RLS `sql/13`)*
 
 ---
 
@@ -22,11 +22,11 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.4.2)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.4.2)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.4.2)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.4.3)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.4.3)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.4.3)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 12)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 13)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -39,7 +39,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 09_rename_structure_usage.sql            # Migration v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
 │   ├── 10_module_sport_2027.sql                 # Migration v6.4.0 : tables sport_campagnes_config, sport_dossiers_2027, sport_documents_2027, vue Élus & RPCs atomiques
 │   ├── 11_sport_2027_hotfix.sql                 # Migration v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
-│   └── 12_sport_rls_consolidation_v6_4_2.sql    # Migration v6.4.2 : consolidation RLS Sport (suppression policies permissives multiples) & lecture pièces Élus
+│   ├── 12_sport_rls_consolidation_v6_4_2.sql    # Migration v6.4.2 : consolidation RLS Sport (suppression policies permissives multiples) & lecture pièces Élus
+│   └── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # Migration v6.4.3 : uploads Enfance Storage RLS, visibilité 10 pièces pôles & Supervision INCOMPLET
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -297,4 +298,7 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 22. **Consolidation Pré-Test (`v6.4.2` — 11 décembre 2026) :**
     - **Ergonomie Admin & Parcours Associatif :** regroupement du menu latéral Admin en 4 rubriques, écran d'aiguillage unique « Déposer une Demande » côté Association (Sport 2027, Enfance 2027, Concours en Nature, Autres Demandes) et bannière de réorientation Sport 2027.
     - **Finition Module Sport 2027 & Passerelles :** focus clavier préservé dans le simulateur, modale Détail complète (7 volets, budget, pièces signées), suppression des `window.prompt()`, contrôle pièces requises + permission `edit_dossiers`/`submit_dossiers`, relayage JWT/déconnexion + `_sportDirty`, passerelles dans `modals-dossier.js` & `app-elu.js`, fallback `sw.js` et consolidation RLS `sql/12_sport_rls_consolidation_v6_4_2.sql`.
-    - **CI étendue :** `scripts/verify_unification.py` couvre désormais `modules/sport/` (HTML, ES6, délimiteurs, secrets) et `sql/09→12`.
+    - **CI étendue :** `scripts/verify_unification.py` couvre désormais `modules/sport/` (HTML, ES6, délimiteurs, secrets) et `sql/09→13`.
+23. **Correctifs Retours Terrain (`v6.4.3` — 11 décembre 2026) :**
+    - **Uploads, Checklist 10 Pièces & Retour Incomplet (`sql/13`) :** fonction `demandesub2027_asso_can_upload_2027()` pour débloquer l'upload RIB/Plaquette Enfance, persistance Supabase des 10 pièces Le Compte Asso dans `justificatifs_dossiers` (`dossier_id IS NULL`) visibles par les Pôles/CdG, filtre par défaut sur `Tous (10)`, et support du mode Supervision Admin dans `ccmvr_asso_update_dossier`.
+    - **Enfance 2027 & Sport 2027 :** hub « Déposer une demande » épuré, zone « Remarques » agrandie, résultat hors compte 86, coloration des évolutions %, clé de répartition % recettes, sous-totaux 70–73/74 par service, autosave Sport sans écrasement de référence (`flushSave`), suppression des 4 pièces Compte Asso en doublon dans Sport, scroll top & confirmation inline, et calcul réel des barèmes Enfance 2027 / Sport 2027 dans `modals-dossier.js`.

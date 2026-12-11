@@ -247,49 +247,38 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                                     </span>
                                 </div>
 
-                                <!-- Fiche d'identification légale et traçabilité -->
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                                        <div class="font-extrabold uppercase text-[10px] tracking-wider text-slate-700">1. Identification de l'Association</div>
-                                        <div class="flex justify-between py-1 border-b border-slate-200/60 gap-2"><span class="text-slate-500">Association :</span><strong class="text-slate-900 font-bold text-right">${esc(meta.structure_nom)}</strong></div>
-                                        <div class="flex justify-between py-1 border-b border-slate-200/60 gap-2"><span class="text-slate-500">N° SIREN / SIRET :</span><strong class="text-slate-900 font-mono-code">${esc(meta.siren || '—')} / ${esc(meta.siret || '—')}</strong></div>
-                                        <div class="flex justify-between py-1 gap-2"><span class="text-slate-500">N° d'enregistrement RNA :</span><strong class="text-indigo-900 font-mono-code font-bold">${esc(meta.rna || 'Non renseigné')}</strong></div>
-                                    </div>
-
-                                    <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                                        <div class="font-extrabold uppercase text-[10px] tracking-wider text-slate-700">2. Enregistrement Déclaré au Greffe</div>
-                                        <div class="flex justify-between py-1 border-b border-slate-200/60 gap-2"><span class="text-slate-500">Intitulé de la pièce :</span><strong class="text-slate-900 font-bold text-right">${esc(title)}</strong></div>
-                                        <div class="flex justify-between py-1 border-b border-slate-200/60 gap-2"><span class="text-slate-500">Date de dépôt déclarée :</span><strong class="text-slate-900 font-bold">${esc(meta.date_depot)}</strong></div>
-                                        <div class="flex justify-between py-1 gap-2"><span class="text-slate-500">Identifiant technique :</span><span class="text-slate-600 font-mono-code text-[11px] truncate max-w-[180px]" title="${esc(meta.file_uuid)}">${esc(meta.file_uuid || 'Non transmis')}</span></div>
-                                    </div>
-                                </div>
-
-                                <!-- Notice explicative transparente -->
-                                <div class="p-4 rounded-xl bg-slate-100 border border-slate-300 text-xs text-slate-700 space-y-2">
+                                <!-- Notice explicative transparente + liens directs -->
+                                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-2">
                                     <div class="font-bold flex items-center gap-2 text-slate-900">
                                         <i data-lucide="info" class="w-4 h-4 text-slate-600"></i>
-                                        <span>Explication technique :</span>
+                                        <span>Document hébergé sur les plateformes de l'État :</span>
                                     </div>
                                     <p class="leading-relaxed">
                                         ${isInseeLink
-                                            ? "Le serveur officiel de l'INSEE interdit l'intégration en iframe/CORS dans un portail tiers, mais permet l'ouverture et le téléchargement direct du PDF officiel dans un nouvel onglet."
-                                            : "L'API Entreprise (DINUM) signale l'existence de ce document, mais le fichier binaire n'a pas pu être récupéré à cet instant (lien temporaire expiré, document papier non numérisé ou indisponibilité DINUM). Aucun document factice n'est substitué."}
+                                            ? "Le serveur officiel de l'INSEE interdit l'intégration directe dans un portail tiers, mais permet l'ouverture immédiate du PDF officiel dans un nouvel onglet."
+                                            : "La pièce originale n'est pas restituée en aperçu intégré par l'API de l'État (document déposé sur Le Compte Asso, format bureautique non PDF, ou lien temporaire expiré). Consultez directement votre espace Le Compte Asso ou l'Annuaire des Entreprises."}
                                     </p>
+                                    <div class="text-[11px] text-slate-500 pt-1">
+                                        Pièce : <strong class="text-slate-800">${esc(title)}</strong> • Dépôt : <strong>${esc(meta.date_depot || '—')}</strong>
+                                    </div>
                                 </div>
                             </div>
 
                             <!-- Actions alternatives -->
                             <div class="pt-6 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                                <span class="text-xs text-slate-500">Actions disponibles :</span>
+                                <span class="text-xs text-slate-500">Accès direct aux plateformes officielles :</span>
                                 <div class="flex flex-wrap items-center gap-2.5">
                                     ${isInseeLink ? `
                                         <a href="${esc(res.directExternalUrl)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold inline-flex items-center gap-2 shadow-sm transition">
                                             <i data-lucide="file-text" class="w-4 h-4"></i> Ouvrir l'Avis Sirene INSEE (PDF) ↗
                                         </a>
                                     ` : ''}
+                                    <a href="https://lecompteasso.associations.gouv.fr/" target="_blank" rel="noopener noreferrer" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold inline-flex items-center gap-2 shadow-sm transition">
+                                        <i data-lucide="external-link" class="w-4 h-4"></i> Ouvrir Le Compte Asso ↗
+                                    </a>
                                     ${meta.siren ? `
                                         <a href="https://annuaire-entreprises.data.gouv.fr/documents/${encodeURIComponent(meta.siren)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-extrabold inline-flex items-center gap-2 shadow-sm transition">
-                                            <i data-lucide="external-link" class="w-4 h-4"></i> Consulter sur Annuaire Entreprises (Gouv.fr) ↗
+                                            <i data-lucide="external-link" class="w-4 h-4"></i> Annuaire des Entreprises ↗
                                         </a>
                                     ` : ''}
                                     ${isReadOnly ? '' : `

@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.3.0 — Découpage Modulaire `js/store.js` en `store.js`, `store-dossiers.js`, `store-conventions.js`, `store-config-files.js`, `store-tech.js`, Durcissement SQL `08_cleanup_and_hardening.sql` & Suite Anti-Régression Python + V8)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.4.0 — Module Sport 2027 complet `modules/sport/`, Simulateur Commission & Options Nouveau mandat, Pont `app-sport-bridge.js`, Migration `10_module_sport_2027.sql` & Import 6 clubs 2026)*
 
 ---
 
@@ -22,11 +22,11 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.3.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.3.0)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.3.0)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.4.0)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.4.0)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.4.0)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 09)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 10)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -36,7 +36,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 06_multi_comptes_et_recettes_caf.sql     # Migration v6.1 : multi-comptes Principal/Secondaire, pré-autorisations & colonnes recettes CAF
 │   ├── 07_audit_hardening_v6_2_0.sql            # Migration v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrou VALIDE, vues Élus & Storage durcis
 │   ├── 08_cleanup_and_hardening.sql             # Migration v6.2.1 : suppression 20 tables V1/projet_*, purge Storage public, lock anon complet, initplan & index FK
-│   └── 09_rename_structure_usage.sql            # Migration v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
+│   ├── 09_rename_structure_usage.sql            # Migration v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
+│   └── 10_module_sport_2027.sql                 # Migration v6.4.0 : tables sport_campagnes_config, sport_dossiers_2027, sport_documents_2027, vue Élus & RPCs atomiques
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -47,11 +48,10 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   └── enfance/                                 # Module autonome Enfance-Jeunesse & Solidarités 2027 (ES6 embarqué via iframe + postMessage)
 │       ├── index.html                           # Point d'entrée module (mode embarqué ?embedded=1 ou autonome)
 │       ├── css/                                 # Charte visuelle Excel fidèle (theme-excel.css, print.css)
-│       └── js/
-│           ├── config.js, state.js, supabase-client.js, main.js, validation.js
-│           ├── calcul-compta.js, calcul-heures.js, ui-helpers.js
-│           ├── tabs/                            # 8 onglets (Notice..Déclaration) + parcours CERFA
-│           └── admin/                           # Simulateur 2027, Ratios 150j, Exports .xlsx, commission-view.js & admin-dashboard.js
+│       └── js/                                  # 8 onglets + Simulateur 2027 + Ratios 150j + Commission
+│   └── sport/                                   # Module autonome Sport 2027 (ES6 embarqué via iframe + postMessage)
+│       ├── index.html, css/sport.css            # Point d'entrée & charte Sport 2027
+│       └── js/                                  # calcul-sport.js (7 volets + Nouveau mandat), 5 onglets, sport-dashboard.js (Simulateur & Export .xlsx)
 ├── tests/
 │   └── smoke_and_unit_tests.html                # Suite de 22 tests unitaires & smoke exécutée dans V8 réel (JS global + ES6 Enfance)
 ├── scripts/
@@ -60,7 +60,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── run_browser_checks.py                    # Lanceur Python headless de tests/smoke_and_unit_tests.html
 │   ├── .env.example                             # Modèle variables locales pour import unifié
 │   ├── import_2026_legacy.py                    # Copie autonome en lecture seule des helpers d'extraction 2026 (sans modifier ANNEXES/)
-│   └── import_unifie_enfance_2027.py            # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
+│   ├── import_unifie_enfance_2027.py            # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
+│   └── import_sport_2026.py                     # Import 2026 des 6 clubs pilotes Sport (lecture seule sur module sport/) vers sport_dossiers_2027
 ├── desktop/                                     # Logiciel Desktop Windows & moteur de synchronisation automatique
 │   ├── sync_engine.py                           # Moteur anti-conflits (.ccmvr-sync.lock, SHA-256, manifeste, ANNEE_POLE / POLE_ANNEE)
 │   ├── ccmvr_desktop.py                         # Fenêtre Edge WebView2 + serveur local + synchro auto en arrière-plan
@@ -95,6 +96,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
     ├── app-asso-suivi.js                        # Suivi association : minibus, état des lieux, conventions actives & compléments
     ├── app-asso-parametres.js                   # Paramètres compte asso, mot de passe, délégation Principal/Secondaire & retour CdG
     ├── app-enfance-bridge.js                    # Pont postMessage & iframe vers modules/enfance/ (Asso, CdG, Pôle Enfance, Élus)
+    ├── app-sport-bridge.js                      # Pont postMessage & iframe vers modules/sport/ (Asso, CdG, Pôle Sport, Élus)
     ├── app-elu.js                               # Synthèse multi-pôles 100 % lecture seule pour Élus & Commission
     ├── modals-dossier.js                        # Modales d'instruction 360°, passerelle Enfance 2027, retour CdG->Pôle & mode lecture seule Élu
     ├── modals-convention.js                     # Modales de conventions, avenants (max 3), scan PDF-Lib dernière page & signature OTP SES (Art. 1367 C. civ.)
@@ -283,3 +285,7 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 20. **Découpage Modulaire du Store (`v6.3.0` — 11 décembre 2026) :**
     - Scission de `js/store.js` (3 141 lignes → 1 099 lignes) en 4 modules ciblés via le patron `Object.assign(window.CCMVR.Store || {}, ...)` : `js/store.js` (Auth, session, cache, hydratation Supabase, personas, badges), `js/store-dossiers.js` (structures, dossiers, workflow, cumul 23 k€, suppressions en cascade), `js/store-conventions.js` (conventions, avenants, visas, signatures SES, socles & annexes), `js/store-config-files.js` (critères/grilles pôles, pièces justificatives & Storage privé), en complément de `js/store-tech.js`.
     - Synchronisation de `index.html`, `tests/smoke_and_unit_tests.html`, `sw.js` (`ccmvr-portal-v6-3-0`) et `scripts/verify_unification.py`.
+21. **Module Sport 2027 & Correctif Aperçu Le Compte Asso (`v6.4.0` — 11 décembre 2026) :**
+    - Création du module autonome `modules/sport/` (5 onglets guidés, grille 7 volets fidèle à 2025–2026 + options « Nouveau mandat » activables, simulateur valeur du point / enveloppe cible, export Excel Commission, pont atomique `sport2027_submit_my_dossier_auth` → `dossiers_subventions` + `sport2027_apply_proposition_to_portail`).
+    - Migration `sql/10_module_sport_2027.sql` appliquée sur Supabase + import des 6 clubs pilotes 2026 via `scripts/import_sport_2026.py`.
+    - Suppression de la fiche synthétique « réplique » dans `openDocumentPreviewModal` au profit des liens directs vers **Le Compte Asso** et **Annuaire des Entreprises**.

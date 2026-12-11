@@ -21,6 +21,7 @@ window.CCMVR.App = Object.assign(
     window.CCMVR.Modules.AssoSuivi || {},
     window.CCMVR.Modules.AssoParametres || {},
     window.CCMVR.Modules.EnfanceBridge || {},
+    window.CCMVR.Modules.SportBridge || {},
     window.CCMVR.Modules.Elu || {},
     window.CCMVR.Modules.ModalsDossier || {},
     window.CCMVR.Modules.ModalsConvention || {},

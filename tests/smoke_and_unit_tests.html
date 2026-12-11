@@ -117,6 +117,7 @@
     <script src="../js/app-asso-suivi.js"></script>
     <script src="../js/app-asso-parametres.js"></script>
     <script src="../js/app-enfance-bridge.js"></script>
+    <script src="../js/app-sport-bridge.js"></script>
     <script src="../js/app-elu.js"></script>
     <script src="../js/modals-dossier.js"></script>
     <script src="../js/modals-convention.js"></script>
@@ -428,7 +429,28 @@
                 assert('updateProfileRole', !failed && updated.role === 'pole_metier' && updated.pole_code === 'SPORT', 'updateProfileRole incorrect');
             });
 
-            await runTest('22. Zéro erreur runtime JS capturée pendant toute la suite', () => {
+            await runTest('22. Module Sport 2027 (calcul-sport.js) : 7 volets, plafonds & option Nouveau mandat', async () => {
+                const mod = await import('../modules/sport/js/calcul-sport.js');
+                const grille = {
+                    volet1: { seniors_26_59: 10, seniors_60_plus: 5, adultes_18_25: 2, jeunes_7_17: 3, enfants_6_moins: 1, sport_adapte: 1, hors_competition: 4 },
+                    volet2: {
+                        initiateurs_2a: [{ montant_ttc: 200 }],
+                        be_alternance_2d: [{ heures_hebdo: 30 }], // plafonné à 25h
+                        be_salaries_2e: [{ heures_mensuelles: 100 }], // plafonné à 80h/mois -> 80*12*2 = 1920 €
+                        formations_2f: [{ nom_prenom: 'A' }, { nom_prenom: 'A' }, { nom_prenom: 'B' }, { nom_prenom: 'C' }] // max 2 et 1/pers -> 20 pts
+                    },
+                    volet3: { materiel_handicap_3b: [{ montant_ttc: 10000 }] }, // 20% plafonné à 1000 €
+                    volet4: { label_4a: 'or', selections_4b: [{ niveau: 'dep', nom_prenom: 'X' }, { niveau: 'dep', nom_prenom: 'X' }] },
+                    volet5: { forum: true, alsh_nb: 1, ecoles_nb: 3 }, // alsh < 2 => 0, ecoles 3 => 60
+                    volet6: { stages_nb: 1, comp_reg: true },
+                    volet7: { bureau_femmes: 5, bureau_hommes: 7, enc_femmes: 1, enc_hommes: 9 } // 41.6% OK (10), 10% KO (0)
+                };
+                const base = mod.computeSportScore(grille, { valeur_point: 5.25 });
+                const nm = mod.computeSportScore(grille, { valeur_point: 5.25, bareme_json: { activer_seniors_60_plus: true, pts_seniors_60_plus: 4, plafond_interventions_ecole: 2 } });
+                assert('calcul-sport.js', base.volets.v1 === 58 && base.volets.v2 === 270 && base.aides.aide2a === 50 && base.aides.aide2e === 1920 && base.aides.aide3b === 1000 && base.volets.v4 === 45 && base.volets.v5 === 80 && base.volets.v6 === 65 && base.volets.v7 === 10 && nm.volets.v1 === 78 && nm.volets.v5 === 60, `Sport score inattendu: ${JSON.stringify({ base, nm })}`);
+            });
+
+            await runTest('23. Zéro erreur runtime JS capturée pendant toute la suite', () => {
                 if (window.__testRuntimeErrors.length > 0) {
                     throw new Error(JSON.stringify(window.__testRuntimeErrors));
                 }

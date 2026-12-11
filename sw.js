@@ -1,10 +1,10 @@
 // ==============================================================================
-// SERVICE WORKER PWA — PORTAIL CCMVR v6.3.1
+// SERVICE WORKER PWA — PORTAIL CCMVR v6.4.0
 // Assure l'installation sur Android/iOS et l'ouverture même hors connexion réseau
 // ==============================================================================
 
-const CACHE_NAME = 'ccmvr-portal-v6-3-1';
-const CDN_CACHE_NAME = 'ccmvr-cdn-v6-3-1';
+const CACHE_NAME = 'ccmvr-portal-v6-4-0';
+const CDN_CACHE_NAME = 'ccmvr-cdn-v6-4-0';
 const TRUSTED_CDN_HOSTS = new Set([
     'cdn.tailwindcss.com',
     'unpkg.com',
@@ -40,6 +40,7 @@ const APP_SHELL_ASSETS = [
     './js/app-asso-suivi.js',
     './js/app-asso-parametres.js',
     './js/app-enfance-bridge.js',
+    './js/app-sport-bridge.js',
     './js/app-elu.js',
     './js/modals-dossier.js',
     './js/modals-convention.js',
@@ -70,7 +71,21 @@ const APP_SHELL_ASSETS = [
     './modules/enfance/js/admin/commission-view.js',
     './modules/enfance/js/admin/export-excel.js',
     './modules/enfance/js/admin/ratios-officiels.js',
-    './modules/enfance/js/admin/simulateur-2027.js'
+    './modules/enfance/js/admin/simulateur-2027.js',
+    './modules/sport/index.html',
+    './modules/sport/css/sport.css',
+    './modules/sport/js/config.js',
+    './modules/sport/js/calcul-sport.js',
+    './modules/sport/js/supabase-client.js',
+    './modules/sport/js/state.js',
+    './modules/sport/js/ui-helpers.js',
+    './modules/sport/js/main.js',
+    './modules/sport/js/tabs/notice.js',
+    './modules/sport/js/tabs/identite.js',
+    './modules/sport/js/tabs/grille.js',
+    './modules/sport/js/tabs/budget.js',
+    './modules/sport/js/tabs/declaration.js',
+    './modules/sport/js/admin/sport-dashboard.js'
 ];
 
 self.addEventListener('install', (event) => {

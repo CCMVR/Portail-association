@@ -211,6 +211,7 @@ window.CCMVR.FinanceEngine = {
         } catch (_) {}
 
         // Tri antéchronologique (du plus récent au plus ancien) des pièces officielles d'État
+        const norm = (str) => String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
         const sortedRna = [...(apiEnt.documents_rna || [])].sort((a, b) => {
             const da = a.date || a.date_depot || '';
             const db = b.date || b.date_depot || '';
@@ -222,34 +223,40 @@ window.CCMVR.FinanceEngine = {
             return db.localeCompare(da);
         });
 
-        const docStatuts = sortedRna.find(d => d.code === 'STC' || d.type_code === 'STC' || (d.libelle || '').toLowerCase().includes('statut')) || sortedDac.find(d => (d.nom || '').toLowerCase().includes('statut'));
-        const docDirigeants = sortedRna.find(d => d.code === 'LDC' || d.type_code === 'LDC' || (d.libelle || '').toLowerCase().includes('dirigeant'));
-        const docRecepisse = sortedRna.find(d => d.code === 'MD' || d.code === 'CR' || (d.libelle || '').toLowerCase().includes('récépissé') || (d.libelle || '').toLowerCase().includes('recepisse'));
+        const docStatuts = sortedRna.find(d => d.code === 'STC' || d.type_code === 'STC' || norm(d.libelle).includes('statut')) || sortedDac.find(d => norm(d.nom).includes('statut'));
+        const docDirigeants = sortedRna.find(d => d.code === 'LDC' || d.type_code === 'LDC' || norm(d.libelle).includes('dirigeant'));
+        const docRecepisse = sortedRna.find(d => d.code === 'MD' || d.code === 'CR' || norm(d.libelle).includes('recepisse'));
 
         // 1. Budget Prévisionnel (Annuel obligatoire)
         const docBudget = sortedDac.find(d => {
-            const nom = (d.nom || '').toLowerCase();
-            return nom.includes('budget') || nom.includes('bp') || nom.includes('prev');
+            const nom = norm(d.nom);
+            return nom.includes('budget') || nom.includes('bp') || nom.includes('prev') || nom.includes('perspective');
         });
 
         // 2. Dernier Compte de Résultat Clos (Annuel obligatoire)
         const docBilan = sortedDac.find(d => {
-            const nom = (d.nom || '').toLowerCase();
-            return nom.includes('bilan') || nom.includes('cr20') || nom.includes('cr2') || nom.includes('resultat') || nom.includes('compte');
+            const nom = norm(d.nom);
+            return (nom.includes('bilan') && !nom.includes('activit') && !nom.includes('ag')) || nom.includes('cr20') || nom.includes('cr2') || nom.includes('resultat') || nom.includes('compte');
         });
 
         // 3. Dernier Procès-Verbal d'AG (Annuel obligatoire)
-        const docPv = sortedRna.find(d => d.code === 'PV' || d.type_code === 'PV' || (d.libelle || '').toLowerCase().includes('procès verbal') || (d.libelle || '').toLowerCase().includes('proces verbal')) ||
-                      sortedDac.find(d => (d.nom || '').toLowerCase().includes('pv') || (d.nom || '').toLowerCase().includes('ag'));
+        const docPv = sortedRna.find(d => d.code === 'PV' || d.type_code === 'PV' || norm(d.libelle).includes('proces verbal')) ||
+                      sortedDac.find(d => {
+                          const nom = norm(d.nom);
+                          return nom.includes('pv') || /\bag\b/.test(nom) || nom.includes('assemblee');
+                      });
 
         // Avant-dernier CR (pluriannuel informatif)
         const docCrNMinus2 = (apiEnt.documents_dac || []).find(d => {
-            const nom = (d.nom || '').toLowerCase();
-            return (nom.includes('bilan') || nom.includes('cr')) && (nom.includes('2022') || nom.includes('2023') || (d.annee_validite && parseInt(d.annee_validite) <= 2023));
+            const nom = norm(d.nom);
+            return (nom.includes('bilan') && !nom.includes('activit')) && (nom.includes('2022') || nom.includes('2023') || (d.annee_validite && parseInt(d.annee_validite) <= 2023));
         });
 
         // Rapport d'activité
-        const docRapport = (apiEnt.documents_dac || []).find(d => (d.nom || '').toLowerCase().includes('rapport'));
+        const docRapport = sortedDac.find(d => {
+            const nom = norm(d.nom);
+            return nom.includes('rapport') || nom.includes('activit');
+        });
 
         const cleanSiret = (s.siret || apiEnt.siret_siege || '').replace(/\s+/g, '');
         const cleanSiren = cleanSiret.slice(0, 9);

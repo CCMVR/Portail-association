@@ -827,4 +827,29 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
 
         return true;
     },
+
+    async renameStructureUsage(structId, nomDusage) {
+        const cleanName = (nomDusage || '').trim();
+        if (!structId) throw new Error('Identifiant de structure manquant.');
+        if (!cleanName) throw new Error('Le nom d\'usage ne peut pas être vide.');
+
+        let finalName = cleanName.slice(0, 180);
+        if (this.supabase) {
+            const { data, error } = await this.supabase.rpc('ccmvr_staff_rename_structure_usage', {
+                p_structure_id: structId,
+                p_nom_dusage: finalName
+            });
+            if (error) {
+                throw new Error(error.message || 'Impossible de renommer la structure.');
+            }
+            if (data?.nom_dusage) finalName = data.nom_dusage;
+        }
+
+        const idx = this.state.structures.findIndex(x => x.id === structId);
+        if (idx >= 0) {
+            this.state.structures[idx] = { ...this.state.structures[idx], nom_dusage: finalName };
+            this.persistCustomStructures();
+        }
+        return finalName;
+    },
 });

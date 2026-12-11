@@ -13,6 +13,74 @@ window.CCMVR.Modules.Asso = {
         if (c) this.renderAssoProfil(c);
     },
 
+    async refreshAssoApiEntreprise(manual = false) {
+        const store = window.CCMVR.Store;
+        const fin = window.CCMVR.FinanceEngine;
+        const s = store.getCurrentStructure();
+        if (!s) return;
+        const siren = (s.siret || '').replace(/\s+/g, '').slice(0, 9);
+        const query = /^\d{9}$/.test(siren) ? siren : (s.rna || '').trim();
+        if (!query) return;
+
+        if (!this._assoApiSyncedSirens) this._assoApiSyncedSirens = new Set();
+        if (!manual && this._assoApiSyncedSirens.has(query)) return;
+        this._assoApiSyncedSirens.add(query);
+
+        if (manual) this.showLoader(true);
+        try {
+            const fresh = await fin.fetchLiveApiEntrepriseData(query);
+            if (fresh && (fresh._liveSource === 'LIVE_DJEPVA' || (fresh.documents_rna?.length || 0) > 0 || (fresh.documents_dac?.length || 0) > 0)) {
+                s.api_entreprise_data = fresh;
+                if (manual) {
+                    this.toast(`Documents API État / Le Compte Asso actualisés (${(fresh.documents_rna?.length || 0) + (fresh.documents_dac?.length || 0)} pièce(s) trouvée(s)).`, 'success');
+                }
+                const c = document.getElementById('app-main');
+                if (c && this.currentTab === 'asso_profil') {
+                    this.renderAssoProfil(c);
+                }
+            } else if (manual) {
+                this.toast('Synchronisation API État terminée : aucune pièce complémentaire publiée.', 'info');
+            }
+        } catch (err) {
+            if (manual) {
+                this.toast(`Synchronisation API État impossible : ${err.message}`, 'warning');
+            }
+        } finally {
+            if (manual) this.showLoader(false);
+        }
+    },
+
+    openAssoOfficialDoc(docId) {
+        const store = window.CCMVR.Store;
+        const fin = window.CCMVR.FinanceEngine;
+        const s = store.getCurrentStructure() || {};
+        const apiEnt = fin.getEnrichedApiEntrepriseData(s);
+        const docs = fin.getLeCompteAssoChecklist(s);
+        const item = docs.find(x => x.id === docId);
+        const fallbackMap = {
+            STATUTS: (apiEnt.documents_rna || []).find(d => d.code === 'STC' || d.type_code === 'STC'),
+            DIRIGEANTS: (apiEnt.documents_rna || []).find(d => d.code === 'LDC' || d.type_code === 'LDC'),
+            PV_AG: (apiEnt.documents_rna || []).find(d => d.code === 'PV' || d.type_code === 'PV'),
+            CR_DERNIER: (apiEnt.documents_dac || []).find(d => (d.nom || '').toLowerCase().includes('bilan') || (d.nom || '').toLowerCase().includes('cr2')),
+            BUDGET_PREV: (apiEnt.documents_dac || []).find(d => (d.nom || '').toLowerCase().includes('budget') || (d.nom || '').toLowerCase().includes('bp'))
+        };
+        const doc = (item && item.url) ? item : fallbackMap[docId];
+        if (!doc || !doc.url) {
+            this.toast('Document officiel indisponible ou non encore synchronisé.', 'warning');
+            return;
+        }
+        const isDac = docId === 'CR_DERNIER' || docId === 'BUDGET_PREV';
+        this.openDocumentPreviewModal({
+            title: doc.nomFichier || doc.nom || doc.libelle || 'Document Officiel',
+            url: doc.url,
+            date: doc.dateCharge || doc.date_depot || doc.date || '',
+            type: isDac ? 'Document DAC' : 'Pièce RNA Officielle',
+            source: isDac ? 'DJEPVA — Le Compte Asso' : "Ministère de l'Intérieur",
+            docId,
+            structKey: s.id || s.siret || 'default'
+        });
+    },
+
     renderAssoProfil(container) {
         const store = window.CCMVR.Store;
         const fin = window.CCMVR.FinanceEngine;
@@ -66,12 +134,17 @@ window.CCMVR.Modules.Asso = {
         const bilanDocItem = leCompteAssoDocs.find(x => x.id === 'CR_DERNIER');
         const budgetDocItem = leCompteAssoDocs.find(x => x.id === 'BUDGET_PREV');
 
-        // Sélection prioritaire du document officiel le plus récent
-        const docStatuts = statutsDocItem || (apiEnt.documents_rna || []).find(d => d.code === 'STC' || d.type_code === 'STC');
-        const docDirigeants = dirigeantsDocItem || (apiEnt.documents_rna || []).find(d => d.code === 'LDC' || d.type_code === 'LDC');
-        const docPv = pvDocItem || (apiEnt.documents_rna || []).find(d => d.code === 'PV' || d.type_code === 'PV');
-        const docBilan = bilanDocItem || (apiEnt.documents_dac || []).find(d => (d.nom || '').toLowerCase().includes('bilan') || (d.nom || '').toLowerCase().includes('cr2'));
-        const docBudget = budgetDocItem || (apiEnt.documents_dac || []).find(d => (d.nom || '').toLowerCase().includes('budget') || (d.nom || '').toLowerCase().includes('bp'));
+        // Sélection prioritaire du document officiel le plus récent (uniquement si URL réelle disponible)
+        const docStatuts = (statutsDocItem?.url ? statutsDocItem : null) || (apiEnt.documents_rna || []).find(d => (d.code === 'STC' || d.type_code === 'STC') && d.url);
+        const docDirigeants = (dirigeantsDocItem?.url ? dirigeantsDocItem : null) || (apiEnt.documents_rna || []).find(d => (d.code === 'LDC' || d.type_code === 'LDC') && d.url);
+        const docPv = (pvDocItem?.url ? pvDocItem : null) || (apiEnt.documents_rna || []).find(d => (d.code === 'PV' || d.type_code === 'PV') && d.url);
+        const docBilan = (bilanDocItem?.url ? bilanDocItem : null) || (apiEnt.documents_dac || []).find(d => d.url && ((d.nom || '').toLowerCase().includes('bilan') || (d.nom || '').toLowerCase().includes('cr2')));
+        const docBudget = (budgetDocItem?.url ? budgetDocItem : null) || (apiEnt.documents_dac || []).find(d => d.url && ((d.nom || '').toLowerCase().includes('budget') || (d.nom || '').toLowerCase().includes('bp')));
+
+        // Déclenchement automatique unique de la synchro API Entreprise si non encore chargée
+        if ((apiEnt.source_api || '').startsWith('Non synchronisé') && (s.siret || s.rna)) {
+            setTimeout(() => this.refreshAssoApiEntreprise(false), 50);
+        }
 
         const ibanRedirectAlertHtml = '';
 
@@ -330,12 +403,6 @@ window.CCMVR.Modules.Asso = {
                                     </div>
                                 </div>
 
-                                <!-- Sigle ou Nom d'usage courant (Éditable) -->
-                                <div class="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200">
-                                    <label class="block font-bold text-indigo-950 mb-1">Sigle ou Nom d'usage courant (Affichage convivial extranet)</label>
-                                    <input type="text" id="asso-nom-dusage" value="${esc(s.nom_dusage || s.nom_officiel || '')}" placeholder="Ex: USM Foot, Planet'Air, MV Natation..." class="input-clean bg-white font-semibold"/>
-                                </div>
-
                                 <!-- Organisation de la Gouvernance & Bureau de l'Association -->
                                 <div class="border-t border-slate-100 pt-3 space-y-3">
                                     <div class="flex items-center justify-between">
@@ -462,28 +529,28 @@ window.CCMVR.Modules.Asso = {
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2">
                                     ${docStatuts ? `
-                                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: 'Statuts Officiels Déposés', url: '${docStatuts.url}', date: '${docStatuts.date || docStatuts.dateCharge || '01/10/2024'}', type: 'Statuts RNA', source: 'Ministère de l\'Intérieur', docId: 'STATUTS', structKey: '${s.id || s.siret}' })" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-2xs transition">
+                                        <button type="button" onclick="CCMVR.App.openAssoOfficialDoc('STATUTS')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-2xs transition">
                                             <i data-lucide="eye" class="w-3.5 h-3.5"></i> Statuts PDF (API État)
                                         </button>
                                     ` : ''}
                                     ${docDirigeants ? `
-                                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: 'Liste Officielle des Dirigeants', url: '${docDirigeants.url}', date: '${docDirigeants.date || docDirigeants.dateCharge || '06/11/2025'}', type: 'Dirigeants RNA', source: 'Ministère de l\'Intérieur', docId: 'DIRIGEANTS', structKey: '${s.id || s.siret}' })" class="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition">
+                                        <button type="button" onclick="CCMVR.App.openAssoOfficialDoc('DIRIGEANTS')" class="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition">
                                             <i data-lucide="eye" class="w-3.5 h-3.5"></i> Dirigeants PDF
                                         </button>
                                     ` : ''}
                                     ${docPv ? `
-                                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: 'Procès-Verbal AG Déposé', url: '${docPv.url}', date: '${docPv.date || docPv.dateCharge || '06/11/2025'}', type: 'PV AG RNA', source: 'Ministère de l\'Intérieur', docId: 'PV_AG', structKey: '${s.id || s.siret}' })" class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition">
+                                        <button type="button" onclick="CCMVR.App.openAssoOfficialDoc('PV_AG')" class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition">
                                             <i data-lucide="eye" class="w-3.5 h-3.5"></i> PV AG PDF
                                         </button>
                                     ` : ''}
                                     ${docBilan ? `
-                                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${(docBilan.nom || docBilan.nomFichier || 'Bilan Déposé').replace(/'/g, "\\'")}', url: '${docBilan.url}', date: '${docBilan.date_depot || docBilan.dateCharge || '29/09/2024'}', type: 'Bilan DAC', source: 'DJEPVA — Le Compte Asso', docId: 'CR_DERNIER', structKey: '${s.id || s.siret}' })" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-2xs transition">
-                                            <i data-lucide="eye" class="w-3.5 h-3.5"></i> Bilan (${docBilan.annee_validite || docBilan.validite || 'Clos'})
+                                        <button type="button" onclick="CCMVR.App.openAssoOfficialDoc('CR_DERNIER')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-2xs transition">
+                                            <i data-lucide="eye" class="w-3.5 h-3.5"></i> Bilan (${esc(docBilan.annee_validite || docBilan.validite || 'Clos')})
                                         </button>
                                     ` : ''}
                                     ${docBudget ? `
-                                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${(docBudget.nom || docBudget.nomFichier || 'Budget Prévisionnel').replace(/'/g, "\\'")}', url: '${docBudget.url}', date: '${docBudget.date_depot || docBudget.dateCharge || '29/09/2024'}', type: 'Budget DAC', source: 'DJEPVA — Le Compte Asso', docId: 'BUDGET_PREV', structKey: '${s.id || s.siret}' })" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-2xs transition">
-                                            <i data-lucide="eye" class="w-3.5 h-3.5"></i> Budget (${docBudget.annee_validite || docBudget.validite || 'En cours'})
+                                        <button type="button" onclick="CCMVR.App.openAssoOfficialDoc('BUDGET_PREV')" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-2xs transition">
+                                            <i data-lucide="eye" class="w-3.5 h-3.5"></i> Budget (${esc(docBudget.annee_validite || docBudget.validite || 'En cours')})
                                         </button>
                                     ` : ''}
                                     <a id="asso-link-joafe" href="${joafeUrl}" target="_blank" rel="noopener" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition">
@@ -587,7 +654,10 @@ window.CCMVR.Modules.Asso = {
                                 <span class="text-[10px] text-slate-500 font-medium">(Flux Ministère de l'Intérieur / RNA + DJEPVA)</span>
                             </div>
                             <div class="flex items-center gap-1.5 text-xs">
-                                <span class="text-slate-500 text-[11px]">Afficher les documents :</span>
+                                <button type="button" onclick="CCMVR.App.refreshAssoApiEntreprise(true)" class="px-2.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition" title="Synchroniser les pièces déposées sur Le Compte Asso / RNA">
+                                    🔄 Actualiser (API État)
+                                </button>
+                                <span class="text-slate-500 text-[11px] ml-1">Afficher les documents :</span>
                                 <button type="button" onclick="CCMVR.App.setAssoDocFilter('courants')" class="px-2.5 py-0.5 rounded text-[10px] font-bold transition ${(this.assoDocFilter || 'courants') === 'courants' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">Courants (${leCompteAssoDocs.filter(x => x.status !== 'RED').length})</button>
                                 <button type="button" onclick="CCMVR.App.setAssoDocFilter('tous')" class="px-2.5 py-0.5 rounded text-[10px] font-bold transition ${(this.assoDocFilter || 'courants') === 'tous' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">Tous (${leCompteAssoDocs.length})</button>
                             </div>
@@ -798,7 +868,7 @@ window.CCMVR.Modules.Asso = {
             id: structId || null,
             siret: document.getElementById('asso-siret').value,
             nom_officiel: document.getElementById('asso-nom').value,
-            nom_dusage: document.getElementById('asso-nom-dusage')?.value?.trim() || document.getElementById('asso-nom').value,
+            nom_dusage: (store.getCurrentStructure()?.nom_dusage || document.getElementById('asso-nom').value),
             rna: document.getElementById('asso-rna').value,
             adresse_siege: document.getElementById('asso-adresse').value,
             code_postal: document.getElementById('asso-cp').value,

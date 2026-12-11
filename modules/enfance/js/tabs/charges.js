@@ -219,6 +219,11 @@ export function renderChargesTab(container) {
       </label>
     </div>
 
+    <div class="scope-rail-layout">
+      <div class="scope-rail ${isService ? 'is-service' : 'is-global'}">
+        <div class="scope-rail-sticky">${isService ? `SERVICE • ${esc(activeService.libelle)}` : 'GLOBAL ASSOCIATION (TOUS SERVICES)'}</div>
+      </div>
+      <div class="scope-rail-content">
     <div class="xl-table-wrap">
       <table class="xl-table">
         <thead>
@@ -330,6 +335,8 @@ export function renderChargesTab(container) {
           </tr>
         </tbody>
       </table>
+    </div>
+      </div>
     </div>
 
     <div class="form-group mt-2">

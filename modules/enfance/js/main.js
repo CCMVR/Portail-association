@@ -77,6 +77,7 @@ function configureEmbeddedChrome() {
 }
 
 function showView(which) {
+  document.documentElement.classList.remove('is-embedded-boot');
   viewLanding.classList.toggle('hidden', which !== 'landing');
   viewAsso.classList.toggle('hidden', which !== 'association');
   viewAdmin.classList.toggle('hidden', which !== 'admin');

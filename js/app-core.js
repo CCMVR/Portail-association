@@ -777,17 +777,6 @@ window.CCMVR.Modules.Core = {
                         </div>
                     </div>
 
-                    <!-- Champ libre d'usage : Sigle / Nom d'usage (FACULTATIF) -->
-                    <div class="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-200">
-                        <label class="block text-xs font-bold text-indigo-950 mb-1">
-                            Sigle ou Nom d'usage courant (Optionnel mais recommandé)
-                        </label>
-                        <input type="text" id="signup-sigle" placeholder="Ex: USM Foot, Planet'Air, MV Natation, ESCV..." class="input-clean bg-white font-semibold"/>
-                        <p class="text-[11px] text-indigo-800 mt-1">
-                            Ce nom d'usage court sera utilisé pour l'affichage convivial sur l'extranet et vos échanges quotidiens, tout en préservant la dénomination officielle sur les conventions juridiques.
-                        </p>
-                    </div>
-
                     <!-- Étape 3 : Représentant légal habilité & Identifiants du compte (CHAMPS LIBRES) -->
                     <div class="space-y-4 pt-2 border-t border-slate-200">
                         <div class="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
@@ -954,7 +943,6 @@ window.CCMVR.Modules.Core = {
 
             setManualSignupFields(false);
             if (document.getElementById('signup-nom')) document.getElementById('signup-nom').value = res.nom_officiel || '';
-            if (document.getElementById('signup-sigle') && !document.getElementById('signup-sigle').value) document.getElementById('signup-sigle').value = res.sigle || '';
             if (document.getElementById('signup-siret')) document.getElementById('signup-siret').value = res.siret || query;
             if (document.getElementById('signup-siret-display')) document.getElementById('signup-siret-display').value = res.siret || query;
             if (document.getElementById('signup-rna')) document.getElementById('signup-rna').value = res.rna || '';
@@ -1027,7 +1015,7 @@ window.CCMVR.Modules.Core = {
             document.getElementById('signup-siret')?.focus();
             return;
         }
-        const nom_dusage = document.getElementById('signup-sigle')?.value?.trim() || nom_officiel;
+        const nom_dusage = nom_officiel;
         const siret = document.getElementById('signup-siret')?.value?.trim();
         const rna = document.getElementById('signup-rna')?.value?.trim();
         const adresse_siege = document.getElementById('signup-adresse')?.value?.trim();

@@ -155,7 +155,12 @@ function renderServiceCard(srv, ro) {
   const mmsSlots = srv.sous_options?.creneaux_mms || {};
 
   return `
-    <div class="service-detail-card">
+    <div class="scope-rail-layout">
+      <div class="scope-rail is-service" title="Service : ${esc(srv.libelle)}">
+        <div class="scope-rail-sticky">SERVICE • ${esc(srv.libelle)}</div>
+      </div>
+      <div class="scope-rail-content">
+        <div class="service-detail-card">
       <div class="service-detail-header">
         <div>
           <h3>${esc(srv.libelle)}</h3>
@@ -236,6 +241,8 @@ function renderServiceCard(srv, ro) {
         ${renderHoursCalculator(srv, 2026, ro)}
       </div>
     </div>
+      </div>
+    </div>
   `;
 }
 
@@ -247,7 +254,12 @@ export function renderDetailsTab(container) {
   const rh = dos.rh_globales || {};
 
   container.innerHTML = `
-    <div class="card mb-2" style="background:#F7F9FD;border-color:var(--xl-blue-strong);">
+    <div class="scope-rail-layout">
+      <div class="scope-rail is-global" title="Périmètre global de toute l'association">
+        <div class="scope-rail-sticky">GLOBAL • TOUS SERVICES</div>
+      </div>
+      <div class="scope-rail-content">
+        <div class="card mb-2" style="background:#F7F9FD;border-color:var(--xl-blue-strong);">
       <div class="flex-between">
         <h3 style="margin:0;">1. Informations générales de l'association (Tous services)</h3>
         <div><strong>Total subvention demandée en 2027 : <span id="det-global-subv">${fmtEuro(Number(dos.subvention_demandee_total) || 0)}</span></strong></div>
@@ -286,6 +298,8 @@ export function renderDetailsTab(container) {
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
       </div>
     </div>
 

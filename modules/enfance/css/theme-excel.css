@@ -728,7 +728,7 @@ body {
   border: 2px solid var(--xl-blue-border);
   border-radius: 8px;
   margin-bottom: 18px;
-  overflow: hidden;
+  overflow: visible;
   background: #FFFFFF;
 }
 
@@ -900,4 +900,125 @@ body {
 /* ---------- Zone d'impression cachée à l'écran ---------- */
 #print-receipt-area {
   display: none;
+}
+
+/* ---------- Loader anti-flash mode embarqué (?embedded=1) ---------- */
+.embedded-boot-loader {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 240px;
+  color: #1F3A68;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.embedded-boot-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid #D6E1F5;
+  border-top-color: #1F4E79;
+  border-radius: 50%;
+  animation: enfSpin 0.8s linear infinite;
+}
+
+@keyframes enfSpin {
+  to { transform: rotate(360deg); }
+}
+
+html.is-embedded-boot #view-landing,
+html.is-embedded-boot #enfance-app-header {
+  display: none !important;
+}
+
+html.is-embedded-boot #embedded-boot-loader {
+  display: flex;
+}
+
+/* ---------- Bandeau latéral sticky Périmètre (Détails / Charges / Recettes) ---------- */
+.scope-rail-layout {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin-bottom: 16px;
+}
+
+.scope-rail {
+  width: 42px;
+  flex: 0 0 42px;
+  position: relative;
+  border-radius: 8px 0 0 8px;
+  display: flex;
+  justify-content: center;
+  user-select: none;
+}
+
+.scope-rail.is-global {
+  background: #10203E;
+  color: #FFFFFF;
+  border: 1px solid #10203E;
+}
+
+.scope-rail.is-service {
+  background: #E8F1FC;
+  color: #142A54;
+  border: 1px solid #9DB9E8;
+  border-left: 4px solid #1F4E79;
+}
+
+.scope-rail-sticky {
+  position: sticky;
+  top: 14px;
+  align-self: flex-start;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 14px 6px;
+  white-space: nowrap;
+  max-height: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scope-rail-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.scope-rail-content > .card,
+.scope-rail-content > .service-detail-card,
+.scope-rail-content > .xl-table-wrap {
+  margin-bottom: 0 !important;
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+}
+
+@media (max-width: 768px) {
+  .scope-rail-layout {
+    flex-direction: column;
+  }
+  .scope-rail {
+    width: 100%;
+    flex: 0 0 auto;
+    border-radius: 8px 8px 0 0;
+    justify-content: flex-start;
+  }
+  .scope-rail-sticky {
+    position: static;
+    writing-mode: horizontal-tb;
+    transform: none;
+    padding: 8px 12px;
+    max-height: none;
+  }
+  .scope-rail-content > .card,
+  .scope-rail-content > .service-detail-card,
+  .scope-rail-content > .xl-table-wrap {
+    border-top-left-radius: 0 !important;
+    border-top-right-radius: 0 !important;
+  }
 }

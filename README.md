@@ -104,7 +104,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.3.0)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 08)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 09)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
 │   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
@@ -113,7 +113,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── 05_hardening_v6_0_2.sql     # Durcissement v6.0.2 (OTPs serveur, justificatifs DB, vues Elu sans token, triggers RLS, Storage privé)
 │   ├── 06_multi_comptes_et_recettes_caf.sql # v6.1 : multi-comptes associatifs, pré-autorisations & recettes CAF détaillées
 │   ├── 07_audit_hardening_v6_2_0.sql        # v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrouillage conventions VALIDE, RLS Élus & Storage durcis
-│   └── 08_cleanup_and_hardening.sql         # v6.2.1 : purge 20 tables obsolètes/prototypes, suppression policies Storage publiques, verrouillage anon & index FK
+│   ├── 08_cleanup_and_hardening.sql         # v6.2.1 : purge 20 tables obsolètes/prototypes, suppression policies Storage publiques, verrouillage anon & index FK
+│   └── 09_rename_structure_usage.sql        # v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -197,7 +198,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ## 🚀 Mise en Production v6.3.0 (Checklist Complète)
 
-1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/08_cleanup_and_hardening.sql`, scripts idempotents).
+1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/09_rename_structure_usage.sql`, scripts idempotents).
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :
    ```powershell
    supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_PORTAL_ORIGINS=https://ccmvr.github.io,http://127.0.0.1
@@ -213,7 +214,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
    python scripts/import_unifie_enfance_2027.py --apply --provision-accounts
    ```
    *(Génère `scripts/publipostage_portail_2027.csv` localement, ignoré par Git).*
-5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-3-0` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
+5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-3-1` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
 
 ---
 

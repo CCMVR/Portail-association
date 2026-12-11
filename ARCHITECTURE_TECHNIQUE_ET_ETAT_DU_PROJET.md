@@ -26,7 +26,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.3.0)
 ├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.3.0)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 08)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 09)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -35,7 +35,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 05_hardening_v6_0_2.sql                  # Migration v6.0.2 : ccmvr_otps serveur, justificatifs_dossiers, triggers RBAC, vues v_demandesub2027_*_elu, Storage privé
 │   ├── 06_multi_comptes_et_recettes_caf.sql     # Migration v6.1 : multi-comptes Principal/Secondaire, pré-autorisations & colonnes recettes CAF
 │   ├── 07_audit_hardening_v6_2_0.sql            # Migration v6.2.0 : colonne metadata JSONB, RPC ccmvr_asso_update_dossier, verrou VALIDE, vues Élus & Storage durcis
-│   └── 08_cleanup_and_hardening.sql             # Migration v6.2.1 : suppression 20 tables V1/projet_*, purge Storage public, lock anon complet, initplan & index FK
+│   ├── 08_cleanup_and_hardening.sql             # Migration v6.2.1 : suppression 20 tables V1/projet_*, purge Storage public, lock anon complet, initplan & index FK
+│   └── 09_rename_structure_usage.sql            # Migration v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4

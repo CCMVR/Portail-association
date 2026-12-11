@@ -315,6 +315,9 @@ window.CCMVR.Modules.ModalsDossier = {
                                 <button type="button" onclick="CCMVR.App.openChangeDossierCategoryModal('${d.id}')" class="px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition" title="Changer ou réajuster le dispositif du dossier">
                                     ✏️ Dispositif
                                 </button>
+                                <button type="button" onclick="CCMVR.App.openRenameStructureUsageModal('${d.structure_id}')" class="px-2 py-0.5 text-[10px] font-bold text-indigo-700 hover:text-indigo-950 bg-indigo-50 hover:bg-indigo-100 rounded border border-indigo-200 transition" title="Définir un nom d'usage interne pour reconnaître facilement la structure">
+                                    ✏️ Renommer
+                                </button>
                             ` : ''}
                         </div>
                         <h2 id="universal-modal-title" class="text-lg font-extrabold text-slate-900 mt-1">${esc(s.nom_officiel || 'Association')} — ${esc(d.intitule_projet)}</h2>

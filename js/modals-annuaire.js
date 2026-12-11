@@ -1246,6 +1246,71 @@ window.CCMVR.Modules.ModalsAnnuaire = {
         }
     },
 
+    openRenameStructureUsageModal(structId) {
+        const store = window.CCMVR.Store;
+        const s = store.state.structures.find(x => x.id === structId);
+        if (!s) {
+            this.toast('Structure introuvable.', 'error');
+            return;
+        }
+        const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
+        const modal = document.getElementById('universal-modal');
+        const content = document.getElementById('universal-modal-content');
+        if (!modal || !content) return;
+
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-6 p-6';
+        content.innerHTML = `
+            <div class="space-y-4">
+                <div class="flex items-start justify-between pb-3 border-b border-slate-200">
+                    <div>
+                        <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[10px] font-extrabold uppercase">Affichage interne instructeurs</span>
+                        <h2 id="universal-modal-title" class="text-base font-black text-slate-900 mt-1">✏️ Renommer le nom d'usage</h2>
+                    </div>
+                    <button type="button" onclick="CCMVR.App.closeModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg font-bold">✕</button>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Dénomination officielle (conservée sur les conventions)</span>
+                    <strong class="text-slate-900">${esc(s.nom_officiel || '')}</strong>
+                </div>
+                <form onsubmit="CCMVR.App.handleSaveRenameStructureUsage(event, '${esc(s.id)}')" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-800 mb-1">Nom d'usage interne (affichage portail) *</label>
+                        <input type="text" id="rename-usage-input" required maxlength="180" value="${esc(s.nom_dusage || s.nom_officiel || '')}" placeholder="Ex: ALSH Beauvoir, USM Foot..." class="input-clean font-semibold"/>
+                        <p class="text-[11px] text-slate-500 mt-1">Seuls les services instructeurs et le Contrôle de Gestion peuvent définir ce nom d'usage.</p>
+                    </div>
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" onclick="CCMVR.App.closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-100">Annuler</button>
+                        <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold">💾 Enregistrer</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        modal.classList.remove('hidden');
+        modal.setAttribute('aria-hidden', 'false');
+        setTimeout(() => document.getElementById('rename-usage-input')?.focus(), 50);
+    },
+
+    async handleSaveRenameStructureUsage(e, structId) {
+        e.preventDefault();
+        const input = document.getElementById('rename-usage-input');
+        const newName = input ? input.value.trim() : '';
+        if (!newName) {
+            this.toast('Veuillez saisir un nom d\'usage.', 'warning');
+            return;
+        }
+        this.showLoader(true);
+        try {
+            const savedName = await window.CCMVR.Store.renameStructureUsage(structId, newName);
+            this.closeModal(true);
+            this.renderMainView();
+            this.toast(`Nom d'usage mis à jour : « ${savedName} »`, 'success');
+        } catch (err) {
+            this.toast(err.message || 'Impossible de renommer la structure.', 'error');
+        } finally {
+            this.showLoader(false);
+        }
+    },
+
     closeModal(force = false) {
         if (!force && this._modalDirty) {
             if (!window.confirm('Des modifications non enregistrées dans cette fenêtre seront perdues. Fermer quand même ?')) {

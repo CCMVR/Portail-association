@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="./css/theme-excel.css">
   <link rel="stylesheet" href="./css/print.css">
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script>if (location.search.indexOf('embedded=1') !== -1) document.documentElement.classList.add('is-embedded-boot');</script>
 </head>
 <body>
   <header class="app-header" id="enfance-app-header">
@@ -35,6 +36,11 @@
   </header>
 
   <main class="main-container">
+    <div id="embedded-boot-loader" class="embedded-boot-loader">
+      <div class="embedded-boot-spinner"></div>
+      <div>Chargement de votre dossier Enfance-Jeunesse 2027…</div>
+    </div>
+
     <!-- VUE 1 : ACCUEIL & AUTHENTIFICATION (MODE AUTONOME) -->
     <section id="view-landing">
       <div class="hero-banner">

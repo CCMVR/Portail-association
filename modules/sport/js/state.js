@@ -34,9 +34,20 @@ export function isReadOnly() {
     if (st === 'soumis' || st === 'valide') return true;
     const tier = state.portalContext?.account_tier || 'principal';
     const perms = state.portalContext?.asso_permissions || {};
-    if (tier !== 'principal' && perms.deposer_demande === false) return true;
+    if (tier !== 'principal' && perms.edit_dossiers === false) return true;
   }
   return false;
+}
+
+export function canSubmit() {
+  if (isReadOnly()) return false;
+  const role = state.portalContext?.role || 'association';
+  if (role === 'association') {
+    const tier = state.portalContext?.account_tier || 'principal';
+    const perms = state.portalContext?.asso_permissions || {};
+    if (tier !== 'principal' && perms.submit_dossiers === false) return false;
+  }
+  return true;
 }
 
 export function getCurrentScore() {
@@ -71,6 +82,9 @@ export function scheduleAutoSave() {
   if (isReadOnly() || !state.dossier) return;
   if (saveTimer) clearTimeout(saveTimer);
   state.saveStatus = 'saving';
+  if (window.parent && window.parent !== window && window.location.origin !== 'null') {
+    window.parent.postMessage({ type: 'CCMVR_SPORT_DIRTY', dirty: true }, window.location.origin);
+  }
   notify();
   saveTimer = setTimeout(() => { flushSave(); }, 1100);
 }
@@ -120,6 +134,9 @@ export async function submitFinalDossier() {
   );
   if (res?.dossier) state.dossier = res.dossier;
   state.saveStatus = 'saved';
+  if (window.parent && window.parent !== window && window.location.origin !== 'null') {
+    window.parent.postMessage({ type: 'CCMVR_SPORT_DIRTY', dirty: false }, window.location.origin);
+  }
   notify();
   return res;
 }

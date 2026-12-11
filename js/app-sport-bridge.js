@@ -8,6 +8,7 @@ window.CCMVR.Modules = window.CCMVR.Modules || {};
 
 window.CCMVR.Modules.SportBridge = {
     _sportBridgeListenerBound: false,
+    _sportFocusSiren: null,
     _sportActiveMode: 'asso',
     _sportDirty: false,
 
@@ -34,6 +35,8 @@ window.CCMVR.Modules.SportBridge = {
                 }
                 const user = store.currentUser || {};
                 const mode = this._sportActiveMode || (user.role === 'association' ? 'asso' : user.role === 'elu' ? 'elu' : user.role === 'pole_metier' ? 'pole' : 'admin');
+                const focusSiren = this._sportFocusSiren || null;
+                this._sportFocusSiren = null;
 
                 iframe.contentWindow.postMessage({
                     type: 'CCMVR_SPORT_INIT_CONTEXT',
@@ -44,6 +47,7 @@ window.CCMVR.Modules.SportBridge = {
                     account_tier: store.isSuperAdmin ? 'principal' : (store.currentProfile?.account_tier || user.account_tier || 'principal'),
                     asso_permissions: store.isSuperAdmin ? null : (store.currentProfile?.asso_permissions || user.asso_permissions || null),
                     mode,
+                    focus_siren: focusSiren,
                 }, window.location.origin);
                 return;
             }
@@ -114,9 +118,14 @@ window.CCMVR.Modules.SportBridge = {
                         <h2 class="text-base font-black text-slate-900 mt-1">🏅 Demande de Subvention Sportive 2027 (Grille 7 Volets)</h2>
                         <p class="text-xs text-slate-500">Complétez votre grille d'évaluation, déposez vos justificatifs et transmettez directement au Service Sport.</p>
                     </div>
-                    <button type="button" onclick="CCMVR.App.switchTab('asso_conventions')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-300 shrink-0">
-                        Suivre mes Demandes & Conventions →
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_demande')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-300">
+                            ← Autres types de demandes
+                        </button>
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_conventions')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-300">
+                            Suivre mes Demandes & Conventions →
+                        </button>
+                    </div>
                 </div>
                 <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                     <iframe id="sport-module-iframe" src="${src}" class="w-full border-0" style="min-height: 820px; height: 920px;" title="Module Sport 2027"></iframe>
@@ -130,13 +139,47 @@ window.CCMVR.Modules.SportBridge = {
         const role = store.currentUser?.role || 'pole_metier';
         const mode = forceMode || (role === 'elu' ? 'elu' : role === 'admin' ? 'admin' : 'pole');
         this._sportActiveMode = mode;
-        const src = `modules/sport/index.html?embedded=1&mode=${encodeURIComponent(mode)}`;
+        const sirenParam = this._sportFocusSiren ? `&siren=${encodeURIComponent(this._sportFocusSiren)}` : '';
+        const src = `modules/sport/index.html?embedded=1&mode=${encodeURIComponent(mode)}${sirenParam}`;
 
         container.innerHTML = `
             <div class="space-y-4">
                 <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                     <iframe id="sport-module-iframe" src="${src}" class="w-full border-0" style="min-height: 820px; height: 980px;" title="Campagne Sport 2027"></iframe>
                 </div>
+            </div>
+        `;
+    },
+
+    openSportAnalyseForSiren(siren) {
+        const clean = String(siren || '').replace(/\D/g, '').slice(0, 9);
+        this._sportFocusSiren = clean || null;
+        this.closeModal?.();
+        const role = window.CCMVR.Store.currentUser?.role;
+        this.switchTab(role === 'elu' ? 'elu_sport_2027' : 'sport_campagne_2027');
+    },
+
+    renderSportDossierBridgeCard(dossier) {
+        if (!dossier || dossier.pole?.code !== 'SPORT') return '';
+        const siret = dossier.structure?.siret || '';
+        const siren = String(siret).replace(/\D/g, '').slice(0, 9);
+        const role = window.CCMVR.Store.currentUser?.role;
+        if (!['admin', 'pole_metier', 'elu'].includes(role)) return '';
+
+        return `
+            <div class="p-4 rounded-2xl bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 border-2 border-orange-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-2xs">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded bg-orange-600 text-white text-[10px] font-black uppercase">Module Sport 2027</span>
+                        <span class="text-xs font-extrabold text-orange-950">Grille 7 Volets, Simulateur Commission &amp; Pièces Club</span>
+                    </div>
+                    <p class="text-[11px] text-orange-900">
+                        Consultez le détail des 7 volets (licences, encadrement, mixité), les pièces déposées et la simulation d'enveloppe 2027 pour ce club.
+                    </p>
+                </div>
+                <button type="button" onclick="CCMVR.App.openSportAnalyseForSiren('${siren}')" class="px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-sm shrink-0 transition">
+                    <span>🏅 Ouvrir la Grille &amp; Simulateur Sport 2027</span>
+                </button>
             </div>
         `;
     },

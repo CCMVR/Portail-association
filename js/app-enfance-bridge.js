@@ -136,10 +136,15 @@ window.CCMVR.Modules.EnfanceBridge = {
                             Historique 2024–2025 pré-rempli, saisie multi-services par SIREN, bilan comptable et synchronisation automatique vers vos conventions.
                         </p>
                     </div>
-                    <button type="button" onclick="CCMVR.App.switchTab('asso_conventions')" class="px-4 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition">
-                        <i data-lucide="clipboard-list" class="w-4 h-4"></i>
-                        <span>Suivre mes demandes &amp; conventions</span>
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_demande')" class="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition">
+                            ← Autres types de demandes
+                        </button>
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_conventions')" class="px-4 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold flex items-center gap-1.5 transition">
+                            <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+                            <span>Suivre mes demandes &amp; conventions</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

@@ -1,7 +1,7 @@
 import { renderSportAdmin } from './admin/sport-dashboard.js';
 import { STATUT_LABELS } from './config.js';
 import { flushSave, isReadOnly, loadPortalDossier, state, subscribe } from './state.js';
-import { setPortalSessionContext } from './supabase-client.js';
+import { clearPortalSessionContext, setPortalSessionContext } from './supabase-client.js';
 import { renderBudgetTab } from './tabs/budget.js';
 import { renderDeclarationTab } from './tabs/declaration.js';
 import { renderGrilleTab } from './tabs/grille.js';
@@ -100,7 +100,7 @@ async function bootFromContext(ctx) {
 
   if (ctx.mode === 'admin' || ctx.mode === 'pole' || ctx.mode === 'elu' || ctx.role === 'admin' || ctx.role === 'pole_metier' || ctx.role === 'elu') {
     showView('admin');
-    await renderSportAdmin(viewAdmin, ctx.role === 'elu' || ctx.mode === 'elu');
+    await renderSportAdmin(viewAdmin, ctx.role === 'elu' || ctx.mode === 'elu', ctx.focus_siren || null);
     return;
   }
 
@@ -127,6 +127,8 @@ if (isEmbedded) {
     } else if (msg.type === 'CCMVR_TOKEN_REFRESHED' && msg.access_token && state.portalContext) {
       state.portalContext.access_token = msg.access_token;
       setPortalSessionContext(state.portalContext);
+    } else if (msg.type === 'CCMVR_SIGNED_OUT') {
+      clearPortalSessionContext();
     }
   });
 

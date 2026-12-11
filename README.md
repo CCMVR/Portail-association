@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 11 décembre 2026 (v6.4.0 — Module Sport 2027 complet `modules/sport/`, Simulateur Commission, Import 6 clubs 2026, Pont `app-sport-bridge.js` & Migration `10_module_sport_2027.sql`)*
+*Dernière mise à jour : 11 décembre 2026 (v6.4.2 — Consolidation pré-test : menu Admin groupé, hub de dépôt Asso, correctifs Sport 2027, passerelles, RLS `sql/12` & CI étendue)*
 
 ---
 
@@ -77,7 +77,7 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
     * **Saisie terrain rapide** : Structure & Commune (14 communes CCMVR + équipements ajoutables par Pôles/CDG), Date, Arrivée/Départ, Détail, Achat matériel (€ + détail), Agent(s) présents (1 seule déclaration pour toute l'équipe).
     * **Mode hors-ligne résilient** : file d'attente `localStorage` auto-synchronisée dès le retour réseau.
     * **Agenda partagé bidirectionnel** : les Pôles/CDG/Chef planifient en *Prévisionnel*, l'Agent transforme en 1 clic en *Réalisé*.
-    * **Migration SQL :** déployée via Supabase MCP (`sql/00` → `sql/08_cleanup_and_hardening.sql`).
+    * **Migration SQL :** déployée via Supabase MCP (`sql/00` → `sql/12_sport_rls_consolidation_v6_4_2.sql`).
 
 13. **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`) :**
     * Synchronisation descendante vers un dossier local ou réseau (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association` en 1 clic).
@@ -90,6 +90,10 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
     * **Rôle Élus / Commission (`elus@ccmvr.fr`) :** consultation 100 % lecture seule multi-pôles et vue Commission Enfance 2027 avec comparatif graphique SVG.
     * **Allègement & modularisation :** extraction de `js/store-tech.js`, `js/app-asso-demande.js`, `js/app-asso-suivi.js`, `js/app-pole-config.js`, pont `js/app-enfance-bridge.js` et vue Élus `js/app-elu.js`.
 
+15. **Module Sport 2027 & Parcours Associatif Unifié (v6.4.0 – v6.4.2) :**
+    * **Module autonome embarqué (`modules/sport/`) :** grille officielle en 7 volets + options « Nouveau mandat », simulateur valeur du point / enveloppe cible, export Excel Commission, dépôt/visualisation de pièces (`sport_documents_2027`) et pont atomique `app-sport-bridge.js` vers `dossiers_subventions`, `modals-dossier.js` et `app-elu.js`.
+    * **Parcours de dépôt unifié :** écran d'aiguillage unique « Déposer une Demande » orientant clairement les associations vers Sport 2027, Enfance 2027, Concours en Nature ou Autres Demandes (Culture, Tourisme, Économie, CdG).
+
 ---
 
 ## 🏗️ Architecture Modulaire des Fichiers
@@ -100,11 +104,11 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
 ├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.4.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.4.0)
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.4.2)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.4.2)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 11)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 12)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
 │   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
@@ -116,7 +120,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── 08_cleanup_and_hardening.sql         # v6.2.1 : purge 20 tables obsolètes/prototypes, suppression policies Storage publiques, verrouillage anon & index FK
 │   ├── 09_rename_structure_usage.sql        # v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
 │   ├── 10_module_sport_2027.sql             # v6.4.0 : tables Sport 2027, vue Élus, simulateur & pont atomique Portail
-│   └── 11_sport_2027_hotfix.sql             # v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
+│   ├── 11_sport_2027_hotfix.sql             # v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
+│   └── 12_sport_rls_consolidation_v6_4_2.sql # v6.4.2 : consolidation RLS Sport & lecture pièces Élus
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -127,14 +132,15 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── enfance/                    # Module Enfance-Jeunesse & Solidarités 2027 embarqué (ES6, Simulateur 2027, Commission SVG)
 │   └── sport/                      # Module Sport 2027 embarqué (ES6, Grille 7 volets, Simulateur Commission & Export .xlsx)
 ├── tests/
-│   └── smoke_and_unit_tests.html            # Suite anti-régression V8 (22 tests JS + modules ES6 Enfance + anti-XSS)
+│   └── smoke_and_unit_tests.html            # Suite anti-régression V8 (23 tests JS + modules ES6 Enfance/Sport + anti-XSS)
 ├── scripts/
 │   ├── Archivage_Subventions_Serveur.ps1    # Script PowerShell d'archivage local des conventions (vérification HTTP + SHA-256)
 │   ├── verify_unification.py                # Audit statique CI + option --browser (V8 Edge/Chrome headless)
 │   ├── run_browser_checks.py                # Lanceur Python local exécutant tests/smoke_and_unit_tests.html dans V8 headless
 │   ├── .env.example                         # Modèle configuration locale pour l'import unifié
 │   ├── import_2026_legacy.py                # Helpers d'extraction 2026 indépendants (sans écriture dans ANNEXES/)
-│   └── import_unifie_enfance_2027.py        # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
+│   ├── import_unifie_enfance_2027.py        # Import 2026 (structures + demandesub2027_*) & pré-création comptes Auth/Élus/Assos
+│   └── import_sport_2026.py                 # Import 2026 des 6 clubs pilotes Sport vers sport_dossiers_2027
 ├── desktop/                        # Logiciel Desktop Windows & moteur de synchro anti-conflits
 │   ├── sync_engine.py              # Moteur Python (verrou .lock, manifeste SHA-256, ANNEE_POLE/POLE_ANNEE)
 │   ├── ccmvr_desktop.py            # Application Windows WebView2 avec synchro auto en arrière-plan
@@ -200,9 +206,9 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ---
 
-## 🚀 Mise en Production v6.4.0 (Checklist Complète)
+## 🚀 Mise en Production v6.4.2 (Checklist Complète)
 
-1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/11_sport_2027_hotfix.sql`, scripts idempotents).
+1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/12_sport_rls_consolidation_v6_4_2.sql`, scripts idempotents).
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :
    ```powershell
    supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_PORTAL_ORIGINS=https://ccmvr.github.io,http://127.0.0.1
@@ -212,13 +218,13 @@ Portail-association/ (Racine du dépôt & de l'application web)
    ```powershell
    python scripts/verify_unification.py --browser
    ```
-   *(Exécute l'audit statique complet + les 22 tests unitaires/smoke JS & ES6 dans V8 headless Edge/Chrome avant chaque `git push`).*
+   *(Exécute l'audit statique complet + les 23 tests unitaires/smoke JS & ES6 dans V8 headless Edge/Chrome avant chaque `git push`).*
 4. **Import 2026 & Pré-création des comptes :** copier `scripts/.env.example` en `scripts/.env`, renseigner `SUPABASE_SERVICE_ROLE_KEY` et `PORTAL_BASE_URL`, puis lancer :
    ```powershell
    python scripts/import_unifie_enfance_2027.py --apply --provision-accounts
    ```
    *(Génère `scripts/publipostage_portail_2027.csv` localement, ignoré par Git).*
-5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-4-1` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
+5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-4-2` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
 
 ---
 

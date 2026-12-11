@@ -7,6 +7,31 @@ window.CCMVR = window.CCMVR || {};
 window.CCMVR.Modules = window.CCMVR.Modules || {};
 
 window.CCMVR.Modules.AssoDemande = {
+    _demandeHubSelected: false,
+
+    openStandardDemandeFromHub(mode = 'STANDARD') {
+        this._demandeHubSelected = true;
+        const container = document.getElementById('app-main');
+        if (!container) return;
+        this.renderAssoDemandeForm(container);
+        if (mode === 'NATURE' && typeof this.selectNatureDemande === 'function') {
+            this.selectNatureDemande('NATURE');
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    returnToDemandeHub() {
+        if (this._demandeDirty && !window.confirm('Votre demande en cours contient des saisies non enregistrées. Revenir au choix du type de demande ?')) {
+            return;
+        }
+        this._demandeDirty = false;
+        this._demandeHubSelected = false;
+        this.currentDraftDossierId = null;
+        const container = document.getElementById('app-main');
+        if (container) this.renderAssoDemandeForm(container);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
     // Formulaire de Dépôt de Demande de Subvention (Zéro Document + Budget Adaptatif Dynamique <23k€ vs ≥23k€ vs ≥50k€),
 
     renderAssoDemandeForm(container) {
@@ -22,7 +47,86 @@ window.CCMVR.Modules.AssoDemande = {
         const metierPoles = store.state.poles.filter(p => ['SPORT', 'ENFANCE', 'CULTURE', 'TOURISME', 'ECONOMIE', 'CDG'].includes(p.code));
         const hasValidIban = s.iban && fin.validateIBAN(s.iban).valid;
         const draft = this.pendingGrantDraft || null;
-        if (this.pendingGrantDraft) this.pendingGrantDraft = null;
+        if (this.pendingGrantDraft) {
+            this.pendingGrantDraft = null;
+            this._demandeHubSelected = true;
+        }
+
+        if (!draft && !this._demandeHubSelected) {
+            container.innerHTML = `
+                <div class="space-y-6">
+                    <div class="p-6 rounded-2xl bg-gradient-to-r from-blue-950 via-indigo-950 to-slate-900 text-white shadow-lg">
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-500/30 text-blue-200 border border-blue-400/30">
+                            Guichet Unique CCMVR • Exercice ${store.activeMillesime}
+                        </span>
+                        <h1 class="text-xl font-extrabold text-white mt-2">Quel type de demande souhaitez-vous déposer ?</h1>
+                        <p class="text-xs text-blue-200 mt-1">
+                            Sélectionnez votre secteur ou votre besoin pour accéder directement au formulaire adapté à <strong>${esc(s.nom_officiel)}</strong>.
+                        </p>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_sport_2027')" class="text-left p-5 rounded-2xl bg-white border-2 border-orange-200 hover:border-orange-500 hover:shadow-md transition flex flex-col justify-between gap-3 group">
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="px-2.5 py-1 rounded-lg bg-orange-100 text-orange-900 text-[11px] font-extrabold">🏅 Secteur Sport</span>
+                                    <span class="text-xs font-extrabold text-orange-600 group-hover:translate-x-0.5 transition">Ouvrir →</span>
+                                </div>
+                                <h2 class="text-base font-black text-slate-900">Club Sportif — Campagne Sport 2027</h2>
+                                <p class="text-xs text-slate-600 leading-relaxed">
+                                    Dossier annuel des clubs sportifs : grille officielle en 7 volets (licences, encadrement, labels, manifestations, mixité), budget et pièces club.
+                                </p>
+                            </div>
+                            <span class="text-[11px] font-bold text-orange-800">Module dédié Sport 2027</span>
+                        </button>
+
+                        <button type="button" onclick="CCMVR.App.switchTab('asso_enfance_2027')" class="text-left p-5 rounded-2xl bg-white border-2 border-indigo-200 hover:border-indigo-500 hover:shadow-md transition flex flex-col justify-between gap-3 group">
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900 text-[11px] font-extrabold">👶 Enfance &amp; Solidarités</span>
+                                    <span class="text-xs font-extrabold text-indigo-600 group-hover:translate-x-0.5 transition">Ouvrir →</span>
+                                </div>
+                                <h2 class="text-base font-black text-slate-900">Enfance, Jeunesse &amp; Solidarités — Campagne 2027</h2>
+                                <p class="text-xs text-slate-600 leading-relaxed">
+                                    Dossier analytique multi-services par SIREN (crèches, ALSH, périscolaire, ados, RPE, solidarités) avec historique 2024–2025 pré-rempli.
+                                </p>
+                            </div>
+                            <span class="text-[11px] font-bold text-indigo-800">Module analytique Enfance 2027</span>
+                        </button>
+
+                        <button type="button" onclick="CCMVR.App.openStandardDemandeFromHub('NATURE')" class="text-left p-5 rounded-2xl bg-white border-2 border-emerald-200 hover:border-emerald-500 hover:shadow-md transition flex flex-col justify-between gap-3 group">
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-[11px] font-extrabold">🚐 Aides en Nature</span>
+                                    <span class="text-xs font-extrabold text-emerald-700 group-hover:translate-x-0.5 transition">Ouvrir →</span>
+                                </div>
+                                <h2 class="text-base font-black text-slate-900">Concours en Nature Exclusif</h2>
+                                <p class="text-xs text-slate-600 leading-relaxed">
+                                    Prêt de minibus 9 places, mise à disposition de gymnase/salle, matériel événementiel ou personnel régie (dispense de saisie budgétaire).
+                                </p>
+                            </div>
+                            <span class="text-[11px] font-bold text-emerald-800">0 € monétaire • Valorisation CCMVR</span>
+                        </button>
+
+                        <button type="button" onclick="CCMVR.App.openStandardDemandeFromHub('STANDARD')" class="text-left p-5 rounded-2xl bg-white border-2 border-blue-200 hover:border-blue-600 hover:shadow-md transition flex flex-col justify-between gap-3 group">
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 text-[11px] font-extrabold">📂 Autres Demandes</span>
+                                    <span class="text-xs font-extrabold text-blue-700 group-hover:translate-x-0.5 transition">Ouvrir →</span>
+                                </div>
+                                <h2 class="text-base font-black text-slate-900">Autres Demandes &amp; Subventions Générales</h2>
+                                <p class="text-xs text-slate-600 leading-relaxed">
+                                    Culture &amp; Patrimoine, Tourisme, Développement Économique, projets ponctuels, demandes mixtes (numéraire + nature) ou Direction / CdG.
+                                </p>
+                            </div>
+                            <span class="text-[11px] font-bold text-blue-800">Formulaire Zéro Document &amp; Budget adaptatif</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+            if (window.lucide) window.lucide.createIcons();
+            return;
+        }
 
         const defaultMontant = draft ? draft.montantDem : '';
         const defaultIntitule = draft ? draft.intitule : '';
@@ -39,6 +143,9 @@ window.CCMVR.Modules.AssoDemande = {
                         <h1 class="text-xl font-extrabold text-white mt-1">Déposer une Demande de Subvention — ${esc(s.nom_officiel)}</h1>
                         <p class="text-xs text-blue-200 mt-0.5">Le formulaire budgétaire se calibre automatiquement selon le cumul annuel sollicité (Simplifié sous 23 000 € • Analytique PCG dès 23 000 € • Audit CAC dès 153 000 €).</p>
                     </div>
+                    <button type="button" onclick="CCMVR.App.returnToDemandeHub()" class="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold shrink-0 transition">
+                        ← Changer de type de demande
+                    </button>
                 </div>
 
                 ${hasValidIban ? `
@@ -228,6 +335,19 @@ window.CCMVR.Modules.AssoDemande = {
                                     </div>
                                     <button type="button" onclick="CCMVR.App.switchTab('asso_enfance_2027')" class="px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl text-xs font-extrabold shadow-sm shrink-0 transition">
                                         Ouvrir le Dossier Enfance-Jeunesse 2027 →
+                                    </button>
+                                </div>
+
+                                <!-- Bannière orientation Sport 2027 -->
+                                <div id="box-sport-2027-redirect" class="hidden md:col-span-3 p-4 bg-orange-50 border-2 border-orange-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div class="text-xs text-orange-950 space-y-0.5">
+                                        <div class="font-extrabold">🏅 Club Sportif (Campagne Sport 2027) ?</div>
+                                        <p class="text-[11px] text-orange-900">
+                                            Pour votre demande annuelle de subvention sportive (hors aide en nature exclusive), utilisez le <strong>Dossier Sport 2027 (Grille 7 Volets)</strong>.
+                                        </p>
+                                    </div>
+                                    <button type="button" onclick="CCMVR.App.switchTab('asso_sport_2027')" class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-extrabold shadow-sm shrink-0 transition">
+                                        Ouvrir le Dossier Sport 2027 →
                                     </button>
                                 </div>
                             </div>
@@ -901,10 +1021,14 @@ window.CCMVR.Modules.AssoDemande = {
 
         if (window.lucide) window.lucide.createIcons();
         const enfanceRedirect = document.getElementById('box-enfance-2027-redirect');
+        const sportRedirect = document.getElementById('box-sport-2027-redirect');
+        const poleSel = document.getElementById('dem-pole');
+        const poleCode = poleSel?.selectedOptions?.[0]?.getAttribute('data-code') || '';
         if (enfanceRedirect) {
-            const poleSel = document.getElementById('dem-pole');
-            const poleCode = poleSel?.selectedOptions?.[0]?.getAttribute('data-code') || '';
             enfanceRedirect.classList.toggle('hidden', !(poleCode === 'ENFANCE' && nature !== 'NATURE'));
+        }
+        if (sportRedirect) {
+            sportRedirect.classList.toggle('hidden', !(poleCode === 'SPORT' && nature !== 'NATURE'));
         }
         this.onDemandeMontantChange();
     },
@@ -1130,9 +1254,13 @@ window.CCMVR.Modules.AssoDemande = {
 
         if (window.lucide) window.lucide.createIcons();
         const enfanceRedirect = document.getElementById('box-enfance-2027-redirect');
+        const sportRedirect = document.getElementById('box-sport-2027-redirect');
         const natureSelected = document.querySelector('input[name="dem-nature"]:checked')?.value || 'MONETAIRE';
         if (enfanceRedirect) {
             enfanceRedirect.classList.toggle('hidden', !(poleCode === 'ENFANCE' && natureSelected !== 'NATURE'));
+        }
+        if (sportRedirect) {
+            sportRedirect.classList.toggle('hidden', !(poleCode === 'SPORT' && natureSelected !== 'NATURE'));
         }
         this.refreshDynamicCriteriaFields();
     },

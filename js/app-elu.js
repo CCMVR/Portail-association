@@ -63,9 +63,14 @@ window.CCMVR.Modules.Elu = {
                         <h1 class="text-xl font-extrabold text-white mt-1">Synthèse des Subventions &amp; Aides en Nature — Exercice ${annee}</h1>
                         <p class="text-xs text-slate-300 mt-0.5">Consultation consolidée des dossiers déposés, propositions des Pôles, votes du Conseil et concours en nature.</p>
                     </div>
-                    <button type="button" onclick="CCMVR.App.switchTab('elu_enfance_2027')" class="px-4 py-2.5 bg-white text-indigo-950 hover:bg-indigo-50 rounded-xl text-xs font-extrabold shadow-sm shrink-0">
-                        🎯 Ouvrir la Commission Enfance-Jeunesse ${annee}
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" onclick="CCMVR.App.switchTab('elu_enfance_2027')" class="px-4 py-2.5 bg-white text-indigo-950 hover:bg-indigo-50 rounded-xl text-xs font-extrabold shadow-sm">
+                            🎯 Commission Enfance ${annee}
+                        </button>
+                        <button type="button" onclick="CCMVR.App.switchTab('elu_sport_2027')" class="px-4 py-2.5 bg-orange-500 text-white hover:bg-orange-600 rounded-xl text-xs font-extrabold shadow-sm">
+                            🏅 Commission Sport ${annee}
+                        </button>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -132,6 +137,7 @@ window.CCMVR.Modules.Elu = {
                                         ? this.getWorkflowBadge(d.statut_workflow, d)
                                         : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-800 text-[10px] font-bold">${d.statut_workflow}</span>`;
                                     const isEnfance = d.pole?.code === 'ENFANCE';
+                                    const isSport = d.pole?.code === 'SPORT';
                                     const siren = String(d.structure?.siret || '').replace(/\D/g, '').slice(0, 9);
                                     return `
                                         <tr class="border-b border-slate-100 hover:bg-slate-50/70 transition text-xs">
@@ -154,6 +160,11 @@ window.CCMVR.Modules.Elu = {
                                                     ${isEnfance && siren ? `
                                                         <button type="button" onclick="CCMVR.App.openEnfanceAnalyseForSiren('${siren}')" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold" title="Voir l'analyse Enfance 2027">
                                                             📊 2027
+                                                        </button>
+                                                    ` : ''}
+                                                    ${isSport && siren ? `
+                                                        <button type="button" onclick="CCMVR.App.openSportAnalyseForSiren('${siren}')" class="px-2.5 py-1.5 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-[11px] font-bold" title="Voir la grille Sport 2027">
+                                                            🏅 2027
                                                         </button>
                                                     ` : ''}
                                                 </div>

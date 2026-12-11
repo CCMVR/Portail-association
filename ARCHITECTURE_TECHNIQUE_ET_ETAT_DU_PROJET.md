@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.4.0 — Module Sport 2027 complet `modules/sport/`, Simulateur Commission & Options Nouveau mandat, Pont `app-sport-bridge.js`, Migration `10_module_sport_2027.sql` & Import 6 clubs 2026)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.4.2 — Consolidation pré-test : menu Admin groupé, hub de dépôt unifié Asso, 6 correctifs Sport 2027, passerelles Sport, RLS consolidé `sql/12` & CI étendue)*
 
 ---
 
@@ -9,7 +9,7 @@
 > **Boussole & Règle d'Or pour Modèle IA :**  
 > 1. Ce document constitue la source de vérité technique du projet. Consultez en priorité la **Section 2 (Index d'Intervention Rapide & Contraintes BDD)** avant toute modification du code afin de cibler directement le bon fichier modulaire.  
 > 2. **Règle absolue d'intégrité :** ne **JAMAIS** modifier ni supprimer de fichier dans `ANNEXES/` ou `Archives/` (archives historiques et pièces annexes en lecture seule stricte).  
-> 3. **Anti-régression obligatoire :** après chaque patch, exécuter `python scripts/verify_unification.py --browser` (audit statique + 22 tests V8 headless) et `python -m py_compile scripts/*.py desktop/*.py`.  
+> 3. **Anti-régression obligatoire :** après chaque patch, exécuter `python scripts/verify_unification.py --browser` (audit statique + 23 tests V8 headless) et `python -m py_compile scripts/*.py desktop/*.py`.  
 > 4. **Déploiements automatisés Supabase MCP + GitHub :** appliquer directement les migrations SQL (`apply_migration`), redéployer directement les Edge Functions (`deploy_edge_function`) et vérifier la sécurité (`get_issues`) sur le projet `fnudhgwtgqznstnmzdfp`, puis commiter et pousser sur GitHub (`.githooks/pre-push`).
 
 ---
@@ -22,11 +22,11 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.4.0)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.4.0)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.4.0)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.4.2)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.4.2)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.4.2)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 11)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 12)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -38,7 +38,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 08_cleanup_and_hardening.sql             # Migration v6.2.1 : suppression 20 tables V1/projet_*, purge Storage public, lock anon complet, initplan & index FK
 │   ├── 09_rename_structure_usage.sql            # Migration v6.3.1 : RPC ccmvr_staff_rename_structure_usage (nom d'usage interne par instructeurs)
 │   ├── 10_module_sport_2027.sql                 # Migration v6.4.0 : tables sport_campagnes_config, sport_dossiers_2027, sport_documents_2027, vue Élus & RPCs atomiques
-│   └── 11_sport_2027_hotfix.sql                 # Migration v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
+│   ├── 11_sport_2027_hotfix.sql                 # Migration v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
+│   └── 12_sport_rls_consolidation_v6_4_2.sql    # Migration v6.4.2 : consolidation RLS Sport (suppression policies permissives multiples) & lecture pièces Élus
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -151,6 +152,9 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Suivi Association (Minibus, Conventions, Compléments Incomplet)** | `app-asso-suivi.js` | `renderAssoMinibusAndNature`, `renderAssoConventions`, `openCompleteIncompleteDossier`, `submitIncompleteComplements` |
 | **Vue Élus & Commission (Lecture Seule & Synthèse Graphique SVG)** | `app-elu.js` & `modules/enfance/js/admin/commission-view.js` | `renderEluSyntheseGlobale`, `renderCommissionSummaryView`, `ccmvr_is_elu` |
 | **Pont Atomique Enfance → Portail & Verrou Anti-Écrasement** | `sql/03_unification_enfance_2027.sql` & `modules/enfance/js/state.js` | `demandesub2027_sync_to_portail_dossier`, `demandesub2027_save_my_dossier_auth` (`CONFLICT_UPDATED_AT`), `demandesub2027_apply_proposition_to_portail` |
+| **Module Sport 2027 (Grille 7 Volets, Simulateur & Passerelles)** | `app-sport-bridge.js`, `modules/sport/` & `sql/10_module_sport_2027.sql` | `renderAssoSport2027`, `renderSportCampagneBackoffice`, `openSportAnalyseForSiren`, `renderSportDossierBridgeCard`, `renderSportAdmin` |
+| **Parcours Associatif Unifié (« Déposer une Demande ») & Menu Admin Groupé** | `app-core.js` & `app-asso-demande.js` | `getTabsForCurrentRole`, `renderNavigation`, `openStandardDemandeFromHub`, `returnToDemandeHub` |
+| **Renommage Nom d'Usage Interne par Instructeurs** | `modals-dossier.js` & `sql/09_rename_structure_usage.sql` | `openRenameStructureUsageModal`, `ccmvr_staff_rename_structure_usage` |
 
 ### 2.2 Contraintes Strictes de la Base PostgreSQL Supabase
 
@@ -282,7 +286,7 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - **Correctifs front/back-office & Enfance :** correction `const esc`, alignement seuils **23 000 €** CPO / **153 000 €** CAC (`Art. L. 612-4 C. com.`), références `L. 2313-1 & L. 5211-36 CGCT`, compte M57 `65748`, clauses d'exclusion de tacite reconduction (Minibus/Locaux/Personnel), mention SES honnête (`Art. 1367 C. civ.`) + empreinte `document_hash`, retours `RETOUR_CDG_POLE`, protection anti-dirty formulaires/modales, ergonomie tactile Agents Tech et ratios CAF/PAJE Enfance 2027.
     - **RGPD & Mentions légales complètes (`openLegalRgpdModal`) :** responsable de traitement, DPO, transferts GitHub Pages (CCT) + hébergement Supabase UE, durées de conservation (10 ans + Code du patrimoine), droit d'opposition/effacement Art. 17.3.b et réclamation CNIL.
     - **Durcissement SQL & Edge (`07_audit_hardening_v6_2_0.sql` + `08_cleanup_and_hardening.sql` + Edge Functions) :** colonne `metadata JSONB` dédiée, RPC `ccmvr_asso_update_dossier`, vues Élus isolées (`v_dossiers_elu`, `v_structures_elu`), verrouillage `VALIDE`, suppression des 20 tables obsolètes/prototypes et des règles Storage publiques résiduelles, révocation `anon` complète, indexation FK/RLS `(select auth.uid())`, anti-IDOR `proxy-api-entreprise`, anti-TOCTOU & anti-takeover OTP dans `send-email`, protection Principal dans `app-asso-parametres.js`.
-    - **Suite anti-régression durable & déploiement automatisé :** `scripts/verify_unification.py --browser` (lexer JS complet, redéclarations, collisions `Object.assign`, cohérence `.md`, SQL 00→08, synchronisation `sw.js` et 22 tests dans V8 headless Edge/Chrome), hook Git `.githooks/pre-push` et pilotage direct Supabase MCP + GitHub par l'IA (`AGENTS.md`).
+    - **Suite anti-régression durable & déploiement automatisé :** `scripts/verify_unification.py --browser` (lexer JS complet, redéclarations, collisions `Object.assign`, cohérence `.md`, SQL 00→12, synchronisation `sw.js` et 23 tests dans V8 headless Edge/Chrome), hook Git `.githooks/pre-push` et pilotage direct Supabase MCP + GitHub par l'IA (`AGENTS.md`).
 20. **Découpage Modulaire du Store (`v6.3.0` — 11 décembre 2026) :**
     - Scission de `js/store.js` (3 141 lignes → 1 099 lignes) en 4 modules ciblés via le patron `Object.assign(window.CCMVR.Store || {}, ...)` : `js/store.js` (Auth, session, cache, hydratation Supabase, personas, badges), `js/store-dossiers.js` (structures, dossiers, workflow, cumul 23 k€, suppressions en cascade), `js/store-conventions.js` (conventions, avenants, visas, signatures SES, socles & annexes), `js/store-config-files.js` (critères/grilles pôles, pièces justificatives & Storage privé), en complément de `js/store-tech.js`.
     - Synchronisation de `index.html`, `tests/smoke_and_unit_tests.html`, `sw.js` (`ccmvr-portal-v6-3-0`) et `scripts/verify_unification.py`.
@@ -290,3 +294,7 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - Création du module autonome `modules/sport/` (5 onglets guidés, grille 7 volets fidèle à 2025–2026 + options « Nouveau mandat » activables, simulateur valeur du point / enveloppe cible, export Excel Commission, pont atomique `sport2027_submit_my_dossier_auth` → `dossiers_subventions` + `sport2027_apply_proposition_to_portail`).
     - Migration `sql/10_module_sport_2027.sql` appliquée sur Supabase + import des 6 clubs pilotes 2026 via `scripts/import_sport_2026.py`.
     - Suppression de la fiche synthétique « réplique » dans `openDocumentPreviewModal` au profit des liens directs vers **Le Compte Asso** et **Annuaire des Entreprises**.
+22. **Consolidation Pré-Test (`v6.4.2` — 11 décembre 2026) :**
+    - **Ergonomie Admin & Parcours Associatif :** regroupement du menu latéral Admin en 4 rubriques, écran d'aiguillage unique « Déposer une Demande » côté Association (Sport 2027, Enfance 2027, Concours en Nature, Autres Demandes) et bannière de réorientation Sport 2027.
+    - **Finition Module Sport 2027 & Passerelles :** focus clavier préservé dans le simulateur, modale Détail complète (7 volets, budget, pièces signées), suppression des `window.prompt()`, contrôle pièces requises + permission `edit_dossiers`/`submit_dossiers`, relayage JWT/déconnexion + `_sportDirty`, passerelles dans `modals-dossier.js` & `app-elu.js`, fallback `sw.js` et consolidation RLS `sql/12_sport_rls_consolidation_v6_4_2.sql`.
+    - **CI étendue :** `scripts/verify_unification.py` couvre désormais `modules/sport/` (HTML, ES6, délimiteurs, secrets) et `sql/09→12`.

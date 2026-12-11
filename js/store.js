@@ -190,22 +190,28 @@ window.CCMVR.Store = {
                         setTimeout(() => window.CCMVR.App.openSetNewPasswordModal(), 80);
                     }
                     const enfFrame = document.getElementById('enfance-module-iframe');
+                    const sportFrame = document.getElementById('sport-module-iframe');
+                    const moduleFrames = [enfFrame, sportFrame].filter(f => f && f.contentWindow);
                     if (session?.access_token) {
                         this._syncDesktopBridgeAuth();
-                        if (event === 'TOKEN_REFRESHED' && enfFrame?.contentWindow && window.location.origin !== 'null') {
-                            try {
-                                enfFrame.contentWindow.postMessage({
-                                    type: 'CCMVR_TOKEN_REFRESHED',
-                                    access_token: session.access_token
-                                }, window.location.origin);
-                            } catch (_) {}
+                        if (event === 'TOKEN_REFRESHED' && window.location.origin !== 'null') {
+                            moduleFrames.forEach((frm) => {
+                                try {
+                                    frm.contentWindow.postMessage({
+                                        type: 'CCMVR_TOKEN_REFRESHED',
+                                        access_token: session.access_token
+                                    }, window.location.origin);
+                                } catch (_) {}
+                            });
                         }
                     } else if (event === 'SIGNED_OUT') {
                         this._clearDesktopBridgeAuth();
-                        if (enfFrame?.contentWindow && window.location.origin !== 'null') {
-                            try {
-                                enfFrame.contentWindow.postMessage({ type: 'CCMVR_SIGNED_OUT' }, window.location.origin);
-                            } catch (_) {}
+                        if (window.location.origin !== 'null') {
+                            moduleFrames.forEach((frm) => {
+                                try {
+                                    frm.contentWindow.postMessage({ type: 'CCMVR_SIGNED_OUT' }, window.location.origin);
+                                } catch (_) {}
+                            });
                         }
                         const hasPendingTechQueue = (this.state.offline_tech_queue || []).length > 0;
                         this.clearLocalCache(hasPendingTechQueue);

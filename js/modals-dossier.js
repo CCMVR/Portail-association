@@ -294,6 +294,9 @@ window.CCMVR.Modules.ModalsDossier = {
         const enfanceBridgeHtml = (typeof this.renderEnfanceDossierBridgeCard === 'function')
             ? this.renderEnfanceDossierBridgeCard(d)
             : '';
+        const sportBridgeHtml = (typeof this.renderSportDossierBridgeCard === 'function')
+            ? this.renderSportDossierBridgeCard(d)
+            : '';
 
         content.innerHTML = `
             <div class="p-6 space-y-4">
@@ -369,6 +372,7 @@ window.CCMVR.Modules.ModalsDossier = {
                 })()}
 
                 ${enfanceBridgeHtml}
+                ${sportBridgeHtml}
 
                 <!-- 1. IDENTITÉ & GOUVERNANCE DE L'ASSOCIATION -->
                 <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5 text-xs">

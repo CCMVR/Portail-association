@@ -8,7 +8,8 @@ window.CCMVR.Modules = window.CCMVR.Modules || {};
 
 window.CCMVR.Modules.AssoSuivi = {
     startMinibusOrNatureDemand(cat = 'MINIBUS') {
-        this.switchTab('asso_demande');
+        this._demandeHubSelected = true;
+        this.switchTab('asso_demande', { preserveDraft: true });
         setTimeout(() => {
             this.selectNatureDemande('NATURE');
             const mb = document.getElementById('nat-cat-minibus');

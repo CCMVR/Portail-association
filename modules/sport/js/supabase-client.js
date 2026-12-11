@@ -130,6 +130,34 @@ export async function deleteSportDocument(docId) {
   }
 }
 
+export async function listSportDocuments(dossierId) {
+  if (!dossierId) return [];
+  const rows = await restGet(`sport_documents_2027?dossier_id=eq.${encodeURIComponent(dossierId)}&select=*&order=created_at.desc`);
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function getSportDocumentSignedUrl(storagePath, expiresIn = 300) {
+  if (!storagePath) throw new Error('Chemin de fichier manquant.');
+  const encodedPath = String(storagePath).split('/').map(encodeURIComponent).join('/');
+  const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${STORAGE_BUCKET}/${encodedPath}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${getAuthToken()}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ expiresIn }),
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    throw new Error(data?.message || data?.error || `Accès pièce impossible (${resp.status})`);
+  }
+  const raw = data?.signedURL || data?.signedUrl || '';
+  if (!raw) throw new Error('URL signée non reçue.');
+  if (raw.startsWith('http')) return raw;
+  return raw.startsWith('/storage/v1') ? `${SUPABASE_URL}${raw}` : `${SUPABASE_URL}/storage/v1${raw.startsWith('/') ? '' : '/'}${raw}`;
+}
+
 export async function listAdminSportDossiers(isElu = false) {
   const table = isElu
     ? 'v_sport_dossiers_2027_elu?select=*&order=nom_club.asc'

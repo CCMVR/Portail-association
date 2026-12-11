@@ -74,7 +74,7 @@ window.CCMVR.Modules.Core = {
                 observer.observe(modalEl, { attributes: true, attributeFilter: ['class'] });
             }
             window.addEventListener('beforeunload', (e) => {
-                if (this._demandeDirty || this._modalDirty) {
+                if (this._demandeDirty || this._modalDirty || this._sportDirty || this._enfanceDirty) {
                     e.preventDefault();
                     e.returnValue = '';
                 }
@@ -1400,6 +1400,7 @@ window.CCMVR.Modules.Core = {
         if (tabId === 'asso_demande' && !opts.preserveDraft) {
             this.currentDraftDossierId = null;
             this._demandeDirty = false;
+            this._demandeHubSelected = false;
         }
         if (tabId === 'asso_minibus' && store.currentUser.role === 'association') {
             const tabs = this.getTabsForCurrentRole();
@@ -1433,21 +1434,21 @@ window.CCMVR.Modules.Core = {
 
         if (role === 'admin') {
             return [
-                { id: 'cdg_dashboard', label: 'Pilotage 360° & Visas', icon: 'shield-check', alertCount: counts.cdg_dashboard },
-                { id: 'enfance_campagne_2027', label: 'Campagne Enfance-Jeunesse 2027', icon: 'baby', alertCount: 0 },
-                { id: 'sport_campagne_2027', label: 'Campagne Sport 2027', icon: 'trophy', alertCount: 0 },
-                { id: 'cdg_associations', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
-                { id: 'cdg_registre', label: 'Registre des Conventions', icon: 'file-check-2', alertCount: counts.cdg_registre },
-                { id: 'cdg_nature', label: 'Aides en Nature & Barèmes', icon: 'calculator', alertCount: 0 },
-                { id: 'tech_dashboard', label: 'Services Techniques & Journal', icon: 'wrench', alertCount: 0 },
-                { id: 'tech_agenda', label: 'Agenda Technique Partagé', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
-                { id: 'tech_admin', label: 'Équipe Tech, Sites & Tarif', icon: 'users-cog', alertCount: 0 },
-                { id: 'cdg_socle', label: 'Socles Juridiques par Type', icon: 'shield-check', alertCount: 0 },
-                { id: 'pole_annexe', label: 'Modèles Annexes & Hors Cadre', icon: 'file-edit', alertCount: 0 },
-                { id: 'cdg_roles', label: 'Administration des Accès & Rôles', icon: 'users', alertCount: 0 },
-                { id: 'cdg_sync_dossier', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 },
-                { id: 'cdg_import', label: 'Import Historique', icon: 'upload-cloud', alertCount: 0 },
-                { id: 'pole_faq', label: 'Mémo & Guide des Services', icon: 'help-circle', alertCount: 0 }
+                { id: 'cdg_dashboard', group: 'Instruction & Campagnes', label: 'Pilotage 360° & Visas', icon: 'shield-check', alertCount: counts.cdg_dashboard },
+                { id: 'enfance_campagne_2027', group: 'Instruction & Campagnes', label: 'Campagne Enfance-Jeunesse 2027', icon: 'baby', alertCount: 0 },
+                { id: 'sport_campagne_2027', group: 'Instruction & Campagnes', label: 'Campagne Sport 2027', icon: 'trophy', alertCount: 0 },
+                { id: 'cdg_associations', group: 'Conventions & Annuaire', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
+                { id: 'cdg_registre', group: 'Conventions & Annuaire', label: 'Registre des Conventions', icon: 'file-check-2', alertCount: counts.cdg_registre },
+                { id: 'cdg_socle', group: 'Conventions & Annuaire', label: 'Socles Juridiques par Type', icon: 'shield-check', alertCount: 0 },
+                { id: 'pole_annexe', group: 'Conventions & Annuaire', label: 'Modèles Annexes & Hors Cadre', icon: 'file-edit', alertCount: 0 },
+                { id: 'cdg_nature', group: 'Nature & Services Techniques', label: 'Aides en Nature & Barèmes', icon: 'calculator', alertCount: 0 },
+                { id: 'tech_dashboard', group: 'Nature & Services Techniques', label: 'Services Techniques & Journal', icon: 'wrench', alertCount: 0 },
+                { id: 'tech_agenda', group: 'Nature & Services Techniques', label: 'Agenda Technique Partagé', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
+                { id: 'tech_admin', group: 'Nature & Services Techniques', label: 'Équipe Tech, Sites & Tarif', icon: 'users-cog', alertCount: 0 },
+                { id: 'cdg_roles', group: 'Administration & Sync', label: 'Administration des Accès & Rôles', icon: 'users', alertCount: 0 },
+                { id: 'cdg_sync_dossier', group: 'Administration & Sync', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 },
+                { id: 'cdg_import', group: 'Administration & Sync', label: 'Import Historique', icon: 'upload-cloud', alertCount: 0 },
+                { id: 'pole_faq', group: 'Administration & Sync', label: 'Mémo & Guide des Services', icon: 'help-circle', alertCount: 0 }
             ];
         }
         if (role === 'pole_metier') {
@@ -1530,9 +1531,7 @@ window.CCMVR.Modules.Core = {
         const canMinibus = store.hasAssoPermission('sign_and_minibus');
         return [
             { id: 'asso_profil', label: 'Mon Identité SIREN, Statuts & CER', icon: 'building-2', alertCount: 0 },
-            { id: 'asso_enfance_2027', label: 'Demande Enfance-Jeunesse 2027', icon: 'file-spreadsheet', alertCount: 0 },
-            { id: 'asso_sport_2027', label: 'Demande Sport 2027', icon: 'trophy', alertCount: 0 },
-            { id: 'asso_demande', label: 'Déposer une Demande & Budget', icon: 'file-plus-2', alertCount: 0 },
+            { id: 'asso_demande', label: 'Déposer une Demande', icon: 'file-plus-2', alertCount: 0 },
             { id: 'asso_conventions', label: 'Suivre mes Demandes & Conventions', icon: 'clipboard-list', alertCount: counts.asso_conventions },
             (hasSignedMb && canMinibus) ? { id: 'asso_minibus', label: 'Réserver Minibus & Aides en Nature', icon: 'truck', alertCount: 0 } : null,
             { id: 'asso_parametres', label: 'Paramètres & Accès', icon: 'users', alertCount: counts.asso_parametres || 0 }
@@ -1592,7 +1591,11 @@ window.CCMVR.Modules.Core = {
         const store = window.CCMVR.Store;
         const user = store.currentUser;
         const tabs = this.getTabsForCurrentRole();
-        const activeTabObj = tabs.find(t => t.id === this.currentTab) || tabs[0];
+        const extraTabMeta = {
+            asso_enfance_2027: { label: 'Demande Enfance-Jeunesse 2027', icon: 'file-spreadsheet' },
+            asso_sport_2027: { label: 'Demande Sport 2027', icon: 'trophy' }
+        };
+        const activeTabObj = tabs.find(t => t.id === this.currentTab) || extraTabMeta[this.currentTab] || tabs[0];
 
         const headerEl = document.getElementById('app-header');
         if (!headerEl) return;
@@ -1657,12 +1660,21 @@ window.CCMVR.Modules.Core = {
         const tabs = this.getTabsForCurrentRole();
         const user = store.currentUser;
 
+        const hasGroups = tabs.some(t => Boolean(t.group));
+        let lastGroup = null;
         const tabsHtml = tabs.map(t => {
-            const active = this.currentTab === t.id;
+            const active = this.currentTab === t.id
+                || (t.id === 'asso_demande' && (this.currentTab === 'asso_enfance_2027' || this.currentTab === 'asso_sport_2027'));
             const alertPill = t.alertCount > 0
                 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white shadow-sm animate-pulse" title="${t.alertCount} action(s) requise(s)" aria-label="${t.alertCount} action(s) requise(s)">${t.alertCount}</span>`
                 : '';
-            return `
+            let groupHeader = '';
+            if (hasGroups && t.group && t.group !== lastGroup) {
+                const isFirstGroup = lastGroup === null;
+                lastGroup = t.group;
+                groupHeader = `<div class="px-2 ${isFirstGroup ? 'pt-0.5' : 'pt-3 mt-2 border-t border-slate-800/70'} pb-1 text-[10px] font-extrabold uppercase tracking-widest text-indigo-300/80">${this.escapeHtml(t.group)}</div>`;
+            }
+            return `${groupHeader}
                 <button role="tab" aria-selected="${active ? 'true' : 'false'}" tabindex="0" onclick="CCMVR.App.switchTab('${t.id}')" class="sidebar-nav-item ${active ? 'active' : ''}">
                     <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-white/20 text-white' : 'bg-slate-800 text-blue-400'}" aria-hidden="true">
                         <i data-lucide="${t.icon.toLowerCase()}" class="w-4 h-4"></i>
@@ -1725,9 +1737,10 @@ window.CCMVR.Modules.Core = {
 
                 <!-- Modules de Navigation avec Pastilles Rouges d'Action Requise -->
                 <nav role="tablist" aria-label="Navigation des modules" class="space-y-1.5">
+                    ${hasGroups ? '' : `
                     <div class="px-2 text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">
                         Navigation
-                    </div>
+                    </div>`}
                     ${tabsHtml}
                 </nav>
             </div>

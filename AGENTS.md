@@ -1,11 +1,11 @@
-# Règles Workspace — Portail CCMVR (v6.4.0)
+# Règles Workspace — Portail CCMVR (v6.4.2)
 
 Ce fichier est chargé automatiquement par l'agent IA sur tout ce dépôt.
 
 ## 1. Vérification Anti-Régression Obligatoire (Avant tout Patch / Push)
 * Avant tout `git commit`, `git push` ou clôture d'une modification, exécuter systématiquement :
-  1. `python scripts/verify_unification.py --browser` (audit statique + 22 tests unitaires/smoke dans V8 headless).
-  2. `python -m py_compile scripts/verify_unification.py scripts/run_browser_checks.py scripts/import_2026_legacy.py scripts/import_unifie_enfance_2027.py desktop/sync_engine.py desktop/ccmvr_desktop.py`
+  1. `python scripts/verify_unification.py --browser` (audit statique + 23 tests unitaires/smoke dans V8 headless).
+  2. `python -m py_compile scripts/verify_unification.py scripts/run_browser_checks.py scripts/import_2026_legacy.py scripts/import_unifie_enfance_2027.py scripts/import_sport_2026.py desktop/sync_engine.py desktop/ccmvr_desktop.py`
 * Ne jamais pousser ni déclarer une tâche terminée si une erreur statique, un échec de test V8 ou une erreur runtime JS apparaît.
 * Un hook Git `pre-push` (`.githooks/pre-push`) bloque également tout push non conforme.
 

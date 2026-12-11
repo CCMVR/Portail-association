@@ -1,12 +1,12 @@
 """
-Audit statique & anti-régression du Portail CCMVR v6.2.0.
+Audit statique & anti-régression du Portail CCMVR v6.4.2.
 Vérifie :
-- Références HTML / SW / ES6 et synchronisation exhaustive index.html <-> sw.js
+- Références HTML / SW / ES6 (Enfance & Sport) et synchronisation exhaustive index.html <-> sw.js
 - Splits modulaires (app-asso*, app-pole*, store*) et async/await critiques
 - Lexer JS complet : délimiteurs + détection redéclarations const/let dans un même bloc
 - Collisions de méthodes et propriétés dans Object.assign(CCMVR.App, ...)
 - Références d'appels CCMVR.App.*(), Store.*(), FinanceEngine.*(), DocGenerator.*(), NotificationService.*()
-- SQL (00 à 07), sécurité Git, et cohérence documentaire (.md)
+- SQL (00 à 12), sécurité Git, et cohérence documentaire (.md)
 - Exécution moteur V8 réel optionnelle via --browser
 """
 
@@ -69,14 +69,16 @@ def check_sw_assets():
 
 
 def check_es6_imports():
-    enf_js_dir = ROOT / "modules" / "enfance" / "js"
-    for js_file in enf_js_dir.rglob("*.js"):
-        txt = js_file.read_text(encoding="utf-8")
-        for m in re.finditer(r"""from\s+['"](\.[^'"]+)['"]""", txt):
-            rel = m.group(1)
-            target = (js_file.parent / rel).resolve()
-            if not target.exists():
-                errors.append(f"[{js_file.relative_to(ROOT)}] Import ES6 cassé : {rel}")
+    for js_dir in (ROOT / "modules" / "enfance" / "js", ROOT / "modules" / "sport" / "js"):
+        if not js_dir.exists():
+            continue
+        for js_file in js_dir.rglob("*.js"):
+            txt = js_file.read_text(encoding="utf-8")
+            for m in re.finditer(r"""from\s+['"](\.[^'"]+)['"]""", txt):
+                rel = m.group(1)
+                target = (js_file.parent / rel).resolve()
+                if not target.exists():
+                    errors.append(f"[{js_file.relative_to(ROOT)}] Import ES6 cassé : {rel}")
 
 
 def check_module_splits():
@@ -199,6 +201,10 @@ def check_sql_sanity():
         "sql/06_multi_comptes_et_recettes_caf.sql",
         "sql/07_audit_hardening_v6_2_0.sql",
         "sql/08_cleanup_and_hardening.sql",
+        "sql/09_rename_structure_usage.sql",
+        "sql/10_module_sport_2027.sql",
+        "sql/11_sport_2027_hotfix.sql",
+        "sql/12_sport_rls_consolidation_v6_4_2.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name
@@ -234,13 +240,28 @@ def check_sql_sanity():
             if f"FUNCTION public.{fn}(" not in txt:
                 errors.append(f"[SQL] Fonction manquante : public.{fn}")
 
+    sport_path = ROOT / "sql/10_module_sport_2027.sql"
+    if sport_path.exists():
+        stxt = sport_path.read_text(encoding="utf-8")
+        sport_fns = [
+            "sport2027_get_my_dossier_auth",
+            "sport2027_save_my_dossier_auth",
+            "sport2027_submit_my_dossier_auth",
+            "sport2027_apply_proposition_to_portail",
+            "sport2027_save_campagne_config",
+            "sport2027_set_statut_staff",
+        ]
+        for fn in sport_fns:
+            if f"FUNCTION public.{fn}(" not in stxt:
+                errors.append(f"[SQL:Sport] Fonction manquante : public.{fn}")
+
 
 def check_security_and_git():
     secret_patterns = [
         re.compile(r"sb_secret_[A-Za-z0-9_-]{8,}"),
         re.compile(r"SERVICE_ROLE_KEY\s*=\s*['\"]eyJ"),
     ]
-    scan_dirs = [ROOT / "js", ROOT / "modules" / "enfance", ROOT / "scripts", ROOT / "sql"]
+    scan_dirs = [ROOT / "js", ROOT / "modules" / "enfance", ROOT / "modules" / "sport", ROOT / "scripts", ROOT / "sql"]
     for d in scan_dirs:
         if not d.exists():
             continue
@@ -519,7 +540,7 @@ def _check_block_redeclarations(txt: str, tokens: list, rel_path: str):
 
 
 def check_js_delimiters():
-    for d in (ROOT / "js", ROOT / "modules" / "enfance" / "js"):
+    for d in (ROOT / "js", ROOT / "modules" / "enfance" / "js", ROOT / "modules" / "sport" / "js"):
         if not d.exists():
             continue
         for f in sorted(d.rglob("*.js")):
@@ -653,8 +674,8 @@ def check_object_assign_and_api_calls():
 
 def check_docs_coherence():
     doc_checks = [
-        ("README.md", ["6.2.0", "07_audit_hardening_v6_2_0.sql", "app-asso-parametres.js"]),
-        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.2.0", "07_audit_hardening_v6_2_0.sql", "app-asso-parametres.js"]),
+        ("README.md", ["6.4.2", "12_sport_rls_consolidation_v6_4_2.sql", "app-sport-bridge.js"]),
+        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.4.2", "12_sport_rls_consolidation_v6_4_2.sql", "app-sport-bridge.js"]),
     ]
     for rel, markers in doc_checks:
         p = ROOT / rel
@@ -664,7 +685,7 @@ def check_docs_coherence():
         txt = p.read_text(encoding="utf-8")
         for mk in markers:
             if mk not in txt:
-                errors.append(f"[Doc:{rel}] Marqueur v6.2.0 manquant : {mk}")
+                errors.append(f"[Doc:{rel}] Marqueur v6.4.2 manquant : {mk}")
 
 
 def main():
@@ -674,6 +695,7 @@ def main():
 
     check_html_assets("index.html", ROOT)
     check_html_assets("modules/enfance/index.html", ROOT / "modules" / "enfance")
+    check_html_assets("modules/sport/index.html", ROOT / "modules" / "sport")
     check_sw_assets()
     check_es6_imports()
     check_module_splits()

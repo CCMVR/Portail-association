@@ -23,12 +23,12 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 SPORT_DIR = ROOT_DIR / "module sport"
 
 CLUB_FILES = [
-    ("1- TIR A L'ARC", "3-_grille_devaluation_subventions_sportives_2025-2026_0.xlsx", "LES ARCHERS DE LA JEUNE LOIRE"),
-    ("2- ESCALADE", "3-_grille_devaluation_subventions_sportives_2025-2026 Monistrol Verticale.xlsx", "MONISTROL VERTICALE"),
-    ("3- ATHLE 43", "3-_grille_devaluation_subventions_sportives_2025-2026_athle43_3.xlsx", "ATHLE 43"),
-    ("4- ACSM", "03_Grille_Evaluation_subventions_sportives_2025-2026_ACSM_version-corrigee_CM.xlsx", "ATHLETIC CLUB SECTEUR MONISTROL (ACSM)"),
-    ("5- REVE XV", "3-_grille_devaluation_subventions_sportives_2025-2026 VF.xlsx", "RUGBY ENTENTE VELAY EST (REVE XV)"),
-    ("6- NATATION", "3- Grille d'évaluation subventions sportives  2025-2026.xlsx", "MARCHES DU VELAY NATATION"),
+    ("1- TIR A L'ARC", "3-_grille_devaluation_subventions_sportives_2025-2026_0.xlsx", "LES ARCHERS DE LA JEUNE LOIRE", "510773112"),
+    ("2- ESCALADE", "3-_grille_devaluation_subventions_sportives_2025-2026 Monistrol Verticale.xlsx", "MONISTROL VERTICALE", None),
+    ("3- ATHLE 43", "3-_grille_devaluation_subventions_sportives_2025-2026_athle43_3.xlsx", "ATHLE 43", "437922529"),
+    ("4- ACSM", "03_Grille_Evaluation_subventions_sportives_2025-2026_ACSM_version-corrigee_CM.xlsx", "ATHLETIC CLUB SECTEUR MONISTROL (ACSM)", "814888715"),
+    ("5- REVE XV", "3-_grille_devaluation_subventions_sportives_2025-2026 VF.xlsx", "RUGBY ENTENTE VELAY EST (REVE XV)", "494186349"),
+    ("6- NATATION", "3- Grille d'évaluation subventions sportives  2025-2026.xlsx", "MARCHES DU VELAY NATATION", "420180366"),
 ]
 
 
@@ -232,12 +232,13 @@ def main():
     args = parser.parse_args()
 
     extracted = []
-    for folder, fname, club_name in CLUB_FILES:
+    for folder, fname, club_name, siren in CLUB_FILES:
         fpath = SPORT_DIR / folder / fname
         if not fpath.exists():
             print(f"[WARN] Fichier introuvable : {fpath}", file=sys.stderr)
             continue
         info = extract_club_grille(fpath, club_name)
+        info["siren"] = siren
         extracted.append(info)
         print(f" - {club_name:42s} | {info['total_points']:7.1f} pts | aides {info['total_aides_directes']:7.2f} €")
 
@@ -264,6 +265,7 @@ def main():
         }
         payload = {
             "annee": 2027,
+            "siren": info.get("siren"),
             "nom_club": info["nom_club"],
             "statut": "non_commence",
             "historique_2026_json": histo,

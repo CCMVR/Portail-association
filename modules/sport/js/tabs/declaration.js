@@ -101,7 +101,7 @@ export function renderDeclarationTab(container) {
         const file = inp.files?.[0];
         if (!file) return;
         try {
-          const row = await uploadSportDocument(dos.id, dos.siren, inp.dataset.type, file);
+          const row = await uploadSportDocument(dos.id, dos.structure_id || state.portalContext?.structure_id, inp.dataset.type, file);
           state.documents.unshift(row);
           showToast(`Pièce « ${file.name} » ajoutée.`, 'ok');
           renderDeclarationTab(container);

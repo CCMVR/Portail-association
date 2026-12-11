@@ -71,10 +71,12 @@ export async function submitMyDossierAuth(payload, expectedUpdatedAt = null, str
   });
 }
 
-export async function uploadSportDocument(dossierId, siren, docType, file) {
-  const cleanSiren = (siren || 'sans_siren').replace(/\D/g, '').slice(0, 9) || 'sans_siren';
+export async function uploadSportDocument(dossierId, structureId, docType, file) {
+  if (!structureId) {
+    throw new Error('Identifiant de structure manquant pour le dépôt sécurisé.');
+  }
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storagePath = `sport2027/${cleanSiren}/${Date.now()}_${safeName}`;
+  const storagePath = `${structureId}/sport2027/${Date.now()}_${safeName}`;
 
   const upResp = await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${storagePath}`, {
     method: 'POST',

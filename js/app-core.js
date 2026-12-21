@@ -1464,7 +1464,7 @@ window.CCMVR.Modules.Core = {
                 { id: 'tech_agenda', group: 'Nature & Services Techniques', label: 'Agenda Technique Partagé', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
                 { id: 'tech_admin', group: 'Nature & Services Techniques', label: 'Équipe Tech, Sites & Tarif', icon: 'users-cog', alertCount: 0 },
                 { id: 'cdg_roles', group: 'Administration & Sync', label: 'Administration des Accès & Rôles', icon: 'users', alertCount: 0 },
-                { id: 'cdg_sync_dossier', group: 'Administration & Sync', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 },
+                ...(Boolean(window.pywebview && window.pywebview.api) ? [{ id: 'cdg_sync_dossier', group: 'Administration & Sync', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 }] : []),
                 { id: 'cdg_import', group: 'Administration & Sync', label: 'Import Historique', icon: 'upload-cloud', alertCount: 0 },
                 { id: 'pole_faq', group: 'Administration & Sync', label: 'Mémo & Guide des Services', icon: 'help-circle', alertCount: 0 }
             ];
@@ -1481,7 +1481,7 @@ window.CCMVR.Modules.Core = {
                 { id: 'tech_agenda', label: 'Agenda Services Techniques', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
                 { id: 'tech_admin', label: 'Équipements & Sites CCMVR', icon: 'map-pin', alertCount: 0 },
                 { id: 'cdg_associations', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
-                { id: 'cdg_sync_dossier', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 },
+                ...(Boolean(window.pywebview && window.pywebview.api) ? [{ id: 'cdg_sync_dossier', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 }] : []),
                 { id: 'pole_commission', label: 'Mode Séance Commission', icon: 'projector', alertCount: counts.pole_commission },
                 { id: 'pole_faq', label: 'Mémo & FAQ Instruction', icon: 'help-circle', alertCount: 0 }
             ];

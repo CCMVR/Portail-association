@@ -72,11 +72,7 @@ window.CCMVR.Modules.SyncDossier = {
                                     📂 Ouvrir le dossier
                                 </button>
                             ` : ''}
-                        ` : (canWebFs ? `
-                            <button type="button" onclick="CCMVR.App.runWebDirectorySync()" ${this._syncUiBusy ? 'disabled' : ''} class="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-black shadow-md">
-                                ${this._syncUiBusy ? '⏳ Synchronisation...' : '📂 Choisir un dossier & Synchroniser'}
-                            </button>
-                        ` : '')}
+                        ` : ''}
                     </div>
                 </div>
 
@@ -96,12 +92,10 @@ window.CCMVR.Modules.SyncDossier = {
                                 </div>
                             </div>
                         ` : `
-                            <div class="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 space-y-1.5">
-                                <div class="font-extrabold">💡 Synchronisation sans script même depuis Chrome / Edge</div>
+                            <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1.5">
+                                <div class="font-extrabold">🖥️ Fonctionnalité réservée à l'application Desktop Windows</div>
                                 <p>
-                                    ${canWebFs
-                                        ? 'Votre navigateur autorise l\'écriture directe contrôlée dans un dossier choisi. Pour une synchronisation 100 % automatique en tâche de fond (ex. lecteur réseau), utilisez le logiciel Windows autonome <strong>CCMVR_Portail_Desktop.exe</strong> (dossier <code>desktop/</code>).'
-                                        : 'Votre navigateur actuel ne supporte pas l\'API File System Access. Utilisez Microsoft Edge / Google Chrome ou le logiciel Windows <strong>CCMVR_Portail_Desktop.exe</strong>.'}
+                                    La synchronisation automatique vers un dossier local ou un partage réseau (avec téléchargement des PDF, verrou anti-conflits multi-postes et purge cloud SHA-256) est disponible uniquement depuis le logiciel <strong>CCMVR_Portail_Desktop.exe</strong>.
                                 </p>
                             </div>
                         `}

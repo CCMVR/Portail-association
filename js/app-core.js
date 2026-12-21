@@ -1479,7 +1479,6 @@ window.CCMVR.Modules.Core = {
                 { id: 'pole_conventions', label: 'Registre & Création Conventions', icon: 'file-text', alertCount: 0 },
                 { id: 'pole_criteres', label: `Critères & Barème ${poleCode}`, icon: 'sliders', alertCount: 0 },
                 { id: 'tech_agenda', label: 'Agenda Services Techniques', icon: 'calendar-days', alertCount: counts.tech_agenda || 0 },
-                { id: 'tech_admin', label: 'Équipements & Sites CCMVR', icon: 'map-pin', alertCount: 0 },
                 { id: 'cdg_associations', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
                 ...(Boolean(window.pywebview && window.pywebview.api) ? [{ id: 'cdg_sync_dossier', label: 'Dossier Automatique (Sync)', icon: 'folder-sync', alertCount: 0 }] : []),
                 { id: 'pole_commission', label: 'Mode Séance Commission', icon: 'projector', alertCount: counts.pole_commission },

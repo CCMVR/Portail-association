@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 21 décembre 2026 (v6.5.0 — Retours terrain pré-lancement : ergonomie chronologique Enfance 2027 & calcul barème pré-rempli, checklist 100 % Le Compte Asso, accès Commission/Vote Conseil Pôles+CdG, Annexe 1 Sport propre, fix overflow `sql/15_v6_5_0_field_fixes.sql`)*
+*Dernière mise à jour : 21 décembre 2026 (v6.5.1 — Desktop & Ergonomie Terrain : bouton Actualiser, impression A4 via iframe cachée, classement/reclassement des justificatifs Sport par association, ouverture locale prioritaire Desktop, garde-fou purge cloud sur dossiers clôturés, icône CCMVR ; suite de v6.5.0 / `sql/15_v6_5_0_field_fixes.sql`)*
 
 ---
 
@@ -82,7 +82,7 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
 13. **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`) :**
     * Synchronisation descendante vers un dossier local ou réseau (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association` en 1 clic).
     * Verrou atomique `.ccmvr-sync.lock`, écriture atomique SHA-256 et manifeste `.ccmvr-sync-manifest.json` préservant intégralement les fichiers personnels ajoutés manuellement.
-    * Encapsulation Windows légère (`desktop/ccmvr_desktop.py` + `desktop/build_exe.ps1`) + mode secours Web Chrome/Edge (`js/app-sync.js`).
+    * Encapsulation Windows légère avec icône CCMVR (`desktop/ccmvr_desktop.py` + `desktop/ccmvr_icon.ico` + `desktop/build_exe.ps1`), ouverture locale prioritaire des PDF synchronisés (`storage_path_map`), reclassement automatique des pièces Sport par association et garde-fou de purge cloud limité aux dossiers clôturés. L'onglet « Dossier Automatique (Sync) » est réservé à l'application Desktop.
 
 14. **Unification Enfance-Jeunesse 2027, Vue Élus/Commission & Allègement Modulaire (v6.0) :**
     * **Module analytique embarqué (`modules/enfance/`) :** dossier unique multi-services par SIREN, historique `2024–2025` pré-rempli, bilan Actif/Passif, calculateurs horaires/Ados/CAF, pièces allégées (RIB + plaquette optionnelle + CERFA hors CAF) et verrou optimiste anti-écrasement (`updated_at`).

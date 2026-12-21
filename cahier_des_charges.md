@@ -5,7 +5,7 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.5.0 — Retours Terrain Pré-Lancement (Enfance 2027 chronologique & barème pré-rempli, Checklist 100 % Le Compte Asso, Commission/Conseil Pôle+CdG, Annexe 1 Sport & `sql/15`)  
+**Version du document :** 6.5.1 — Desktop & Ergonomie Terrain (Actualiser, impression iframe, classement Sport par association, ouverture locale prioritaire & garde-fou purge cloud)  
 **Date de révision :** 21 décembre 2026  
 
 ---
@@ -195,7 +195,7 @@ La version 3.0 intègre l'ensemble des ajustements métier et techniques validé
 ### 9.3 Dossier Automatique Anti-Conflits & Logiciel Desktop Windows (`desktop/`)
 * Synchronisation descendante vers un dossier local ou lecteur réseau partagé, paramétrable en 1 clic (`Année / Pôle / Association` par défaut, ou `Pôle / Année / Association`).
 * Protection anti-conflits par verrou atomique `.ccmvr-sync.lock`, empreintes SHA-256 et manifeste `.ccmvr-sync-manifest.json` préservant les fichiers ajoutés manuellement.
-* Application Windows autonome (`desktop/ccmvr_desktop.py` + `desktop/build_exe.ps1`) et mode secours Chrome/Edge (`File System Access API` dans `js/app-sync.js`).
+* Application Windows autonome avec icône CCMVR (`desktop/ccmvr_desktop.py` + `desktop/ccmvr_icon.ico` + `desktop/build_exe.ps1`) assurant l'ouverture locale prioritaire des PDF synchronisés (`storage_path_map`), le classement par dossier d'association (`<Année>/<Pôle>/<Association>_<HEX>/Justificatifs/`) et la purge cloud limitée aux dossiers clôturés. L'onglet « Dossier Automatique (Sync) » est affiché exclusivement dans l'application Desktop.
 
 ---
 

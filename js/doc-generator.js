@@ -77,23 +77,41 @@ window.CCMVR.DocGenerator = {
             </div>
         `).join('');
 
-        // Tableau des critères métiers de l'Annexe 1
-        const criteresRowsHtml = (criteresPole || []).map(c => {
-            const valObj = (valeursCriteres || []).find(v => v.critere_id === c.id);
-            let displayVal = 'Non renseigné';
-            if (valObj) {
+        // Tableau des critères métiers de l'Annexe 1 (hors lignes techniques _SYS_*)
+        const visibleCriteres = (criteresPole || []).filter(c => !String(c.code_variable || '').startsWith('_SYS_'));
+        let criteresRowsHtml = '';
+        if (dossier?.metadata?.source_module === 'sport_2027') {
+            const m = dossier.metadata || {};
+            const sportRows = [
+                { label: 'Total points barème Sport 2027', val: `${Number(m.total_points || 0).toLocaleString('fr-FR')} pts` },
+                { label: 'Aides directes spécifiques (initiateur, BE, matériel handicap)', val: fin.formatCurrency(Number(m.total_aides_directes || 0)) },
+                { label: 'Montant indicatif issu du barème', val: fin.formatCurrency(Number(m.montant_simule || 0)) },
+                { label: 'Subvention financière attribuée', val: fin.formatCurrency(montantRetenu) },
+            ];
+            criteresRowsHtml = sportRows.map(r => `
+                <tr>
+                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt;">${esc(r.label)}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt; font-weight: 700; text-align: right;">${esc(r.val)}</td>
+                </tr>
+            `).join('');
+        } else {
+            criteresRowsHtml = visibleCriteres.map(c => {
+                const valObj = (valeursCriteres || []).find(v => v.critere_id === c.id);
+                if (!valObj) return '';
+                let displayVal = '';
                 if (c.type_donnee === 'boolean') displayVal = valObj.valeur_booleenne ? 'OUI' : 'NON';
                 else if (c.type_donnee === 'currency') displayVal = fin.formatCurrency(valObj.valeur_numerique);
                 else if (c.type_donnee === 'number') displayVal = (valObj.valeur_numerique ?? 0).toString();
-                else displayVal = valObj.valeur_texte || '—';
-            }
-            return `
-                <tr>
-                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt;">${esc(c.libelle)}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt; font-weight: 700; text-align: right;">${esc(displayVal)}</td>
-                </tr>
-            `;
-        }).join('');
+                else displayVal = valObj.valeur_texte || '';
+                if (!displayVal) return '';
+                return `
+                    <tr>
+                        <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt;">${esc(c.libelle)}</td>
+                        <td style="border: 1px solid #cbd5e1; padding: 6px 10px; font-size: 9.5pt; font-weight: 700; text-align: right;">${esc(displayVal)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
 
         // Tableau des prestations en nature de l'Annexe 3
         const natureRowsHtml = (prestationsNature || []).map(p => {

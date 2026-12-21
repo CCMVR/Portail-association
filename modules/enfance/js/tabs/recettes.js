@@ -18,7 +18,29 @@ import {
 } from '../state.js';
 import { esc, promptHistoCorrectionModal, showToast } from '../ui-helpers.js';
 
-const YEARS = [2027, 2026, 2025, 2024];
+const YEARS = [2024, 2025, 2026, 2027];
+
+function isFilledNum(v) {
+  return v !== null && v !== undefined && String(v).trim() !== '';
+}
+
+function isRecettesGlobalYearDone(row) {
+  const s = computeRecettesSummary(row, null, false);
+  return s.total70_73 !== null
+    && s.total74 !== null
+    && isFilledNum(row.r76_financiers)
+    && isFilledNum(row.r77_exceptionnels)
+    && isFilledNum(row.r78_reprises)
+    && isFilledNum(row.r79_transferts)
+    && isFilledNum(row.r75_autres);
+}
+
+function isRecettesServiceYearDone(row) {
+  const s = computeRecettesSummary(row, null, true);
+  return s.total70_73 !== null
+    && s.total74 !== null
+    && isFilledNum(row.autres_recettes_service);
+}
 
 function refreshRecettesCalculatedCells(container, isService, serviceKey) {
   const recByYear = {};
@@ -41,8 +63,8 @@ function refreshRecettesCalculatedCells(container, isService, serviceKey) {
       if (el) el.textContent = val === null ? '—' : fmtEuro(val);
     };
     if (!isService) {
-      setCell('autres_70_73', rSum.autres70_73);
-      setCell('autres_74', rSum.autres74);
+      setCell('total_70_73_glob', rSum.total70_73);
+      setCell('total_74_glob', rSum.total74);
     } else {
       setCell('total_70_73_srv', rSum.total70_73);
       setCell('total_74_srv', rSum.total74);
@@ -94,26 +116,32 @@ function refreshRecettesCalculatedCells(container, isService, serviceKey) {
       const cls = getEvolutionClass(curr, prev, pol);
       if (cls) el.classList.add(cls);
     };
-    setEvo(`[data-rec-evo="${k}_27_26"]`, getVal(2027), getVal(2026));
-    setEvo(`[data-rec-evo="${k}_26_25"]`, getVal(2026), getVal(2025));
     setEvo(`[data-rec-evo="${k}_25_24"]`, getVal(2025), getVal(2024));
+    setEvo(`[data-rec-evo="${k}_26_25"]`, getVal(2026), getVal(2025));
+    setEvo(`[data-rec-evo="${k}_27_26"]`, getVal(2027), getVal(2026));
   }
 
   const dos = state.data.dossier || {};
   const services = state.data.services || [];
   const updateSubtabStatus = (key, ok) => {
     const pill = container.querySelector(`[data-subtab-status="${key}"]`);
-    if (!pill) return;
-    pill.textContent = ok ? '✓' : 'À compléter';
-    pill.className = `subtab-status ${ok ? 'subtab-status-ok' : 'subtab-status-todo'}`;
+    if (pill) {
+      pill.textContent = ok ? '✓' : 'À compléter';
+      pill.className = `subtab-status ${ok ? 'subtab-status-ok' : 'subtab-status-todo'}`;
+    }
+    const btn = container.querySelector(`.subtab-btn[data-subtab="${key}"]`);
+    if (btn) {
+      btn.classList.toggle('is-done', ok);
+      btn.classList.toggle('is-todo', !ok);
+    }
   };
-  const glob27 = computeRecettesSummary(getOrCreateRow('recettes', 2027, null), null, false).sousTotal1;
-  const glob26 = computeRecettesSummary(getOrCreateRow('recettes', 2026, null), null, false).sousTotal1;
-  updateSubtabStatus('global', glob27 !== null && glob27 > 0 && (dos.no_cr_n1 || (glob26 !== null && glob26 > 0)));
+  const gRow27 = getOrCreateRow('recettes', 2027, null);
+  const gRow26 = getOrCreateRow('recettes', 2026, null);
+  updateSubtabStatus('global', isRecettesGlobalYearDone(gRow27) && (dos.no_cr_n1 || isRecettesGlobalYearDone(gRow26)));
   for (const s of services) {
-    const s27 = computeRecettesSummary(getOrCreateRow('recettes', 2027, s.client_key), null, true).sousTotal1;
-    const s26 = computeRecettesSummary(getOrCreateRow('recettes', 2026, s.client_key), null, true).sousTotal1;
-    updateSubtabStatus(s.client_key, s27 !== null && s27 > 0 && (dos.no_cr_n1 || s26 !== null));
+    const sRow27 = getOrCreateRow('recettes', 2027, s.client_key);
+    const sRow26 = getOrCreateRow('recettes', 2026, s.client_key);
+    updateSubtabStatus(s.client_key, isRecettesServiceYearDone(sRow27) && (dos.no_cr_n1 || isRecettesServiceYearDone(sRow26)));
   }
 
   for (const y of [2027, 2026]) {
@@ -151,22 +179,30 @@ export function renderRecettesTab(container) {
     const row = getOrCreateRow('recettes', y, serviceKey);
     const isHistYear = y === 2025 || y === 2024;
     const locked = ro || (isHistYear && !state.editHistoUnlocked);
+    let val = row[field] ?? '';
+    if (!isService && !isFilledNum(val)) {
+      if (field === 'autres_70_73_saisi' && isFilledNum(row.total_70_73)) {
+        val = computeRecettesSummary(row, null, false).autres70_73 ?? '';
+      } else if (field === 'autres_74_saisi' && isFilledNum(row.total_74)) {
+        val = computeRecettesSummary(row, null, false).autres74 ?? '';
+      }
+    }
     const tdClass = isHistYear
       ? `cell-gray ${state.editHistoUnlocked && !ro ? 'is-editable-histo' : ''}`
-      : 'cell-green';
+      : `cell-green ${isFilledNum(val) ? 'cell-filled' : 'cell-todo'}`;
     return `
       <td class="${tdClass}">
         <input type="text" inputmode="decimal" class="xl-input num rec-inp"
                data-year="${y}" data-field="${field}"
-               value="${esc(row[field] ?? '')}" ${locked ? 'disabled' : ''}>
+               value="${esc(val)}" ${locked ? 'disabled' : ''}>
       </td>
     `;
   }).join('');
 
   const evoCells = (k) => `
-    <td class="cell-gray" data-rec-evo="${k}_27_26">—</td>
-    <td class="cell-gray" data-rec-evo="${k}_26_25">—</td>
     <td class="cell-gray" data-rec-evo="${k}_25_24">—</td>
+    <td class="cell-gray" data-rec-evo="${k}_26_25">—</td>
+    <td class="cell-gray" data-rec-evo="${k}_27_26">—</td>
   `;
 
   const calcRowCells = (calcKey) => YEARS.map((y) => `
@@ -244,22 +280,22 @@ export function renderRecettesTab(container) {
             <th style="width:95px;">Compte</th>
             <th style="min-width:240px;">Libellé Recettes</th>
             <th style="width:110px;">Périmètre</th>
-            <th class="col-green-head">BP 2027</th>
-            <th class="col-green-head">CR 31/12/2026</th>
-            <th class="col-gray-head">CR 31/12/2025</th>
             <th class="col-gray-head">CR 31/12/2024</th>
-            <th class="col-gray-head">Évol. 26/27</th>
-            <th class="col-gray-head">Évol. 25/26</th>
+            <th class="col-gray-head">CR 31/12/2025</th>
+            <th class="col-orange-head">CR 31/12/2026</th>
+            <th class="col-orange-head">BP 2027</th>
             <th class="col-gray-head">Évol. 24/25</th>
+            <th class="col-gray-head">Évol. 25/26</th>
+            <th class="col-gray-head">Évol. 26/27</th>
           </tr>
         </thead>
         <tbody>
           ${!isService ? `
             <tr class="row-blue-dark">
               <td class="lbl-cell">70 à 73</td>
-              <td class="lbl-cell">Produits des services — TOTAL</td>
+              <td class="lbl-cell">Produits des services — TOTAL (calculé)</td>
               <td class="lbl-cell text-center">Tous</td>
-              ${rowInputs('total_70_73')}
+              ${calcRowCells('total_70_73_glob')}
               ${evoCells('total_70_73')}
             </tr>
           ` : `
@@ -311,16 +347,16 @@ export function renderRecettesTab(container) {
             </tr>
             <tr>
               <td class="lbl-blue-light text-center">—</td>
-              <td class="lbl-blue-light">Autres produits des services (calculé)</td>
+              <td class="lbl-blue-light">Autres produits des services (saisie directe)</td>
               <td class="lbl-blue-light text-center">Détail</td>
-              ${calcRowCells('autres_70_73')}
+              ${rowInputs('autres_70_73_saisi')}
               ${evoCells('autres_70_73')}
             </tr>
             <tr class="row-blue-dark">
               <td class="lbl-cell">74</td>
-              <td class="lbl-cell">Subventions d'exploitation — TOTAL</td>
+              <td class="lbl-cell">Subventions d'exploitation — TOTAL (calculé)</td>
               <td class="lbl-cell text-center">Tous</td>
-              ${rowInputs('total_74')}
+              ${calcRowCells('total_74_glob')}
               ${evoCells('total_74')}
             </tr>
           ` : `
@@ -353,7 +389,7 @@ export function renderRecettesTab(container) {
               <td class="lbl-blue-light text-center">—</td>
               <td class="lbl-blue-light">Autres subventions (État, CD43, Communes, CAF…)</td>
               <td class="lbl-blue-light text-center">Détail</td>
-              ${calcRowCells('autres_74')}
+              ${rowInputs('autres_74_saisi')}
               ${evoCells('autres_74')}
             </tr>
             <tr class="row-blue-dark">
@@ -444,8 +480,8 @@ export function renderRecettesTab(container) {
     </div>
 
     <div class="form-group mt-2">
-      <label>Commentaire(s) éventuel(s) sur les recettes (refacturation, évolution, appel à projet…)</label>
-      <textarea class="xl-textarea" id="rec-comment" ${dis}>${esc(dos.commentaire_recettes || '')}</textarea>
+      <label>Commentaire(s) éventuel(s) sur les recettes — ${isService ? esc(activeService.libelle) : 'Global Association'} (refacturation, évolution, appel à projet…)</label>
+      <textarea class="xl-textarea" id="rec-comment" ${dis}>${esc(isService ? (activeService.details_2027?.commentaire_recettes || '') : (dos.commentaire_recettes || ''))}</textarea>
     </div>
 
     <div class="sheet-nav-footer">
@@ -471,6 +507,16 @@ export function renderRecettesTab(container) {
         const f = e.target.dataset.field;
         const row = getOrCreateRow('recettes', y, serviceKey);
         row[f] = parseNum(e.target.value);
+        if (!isService) {
+          const sum = computeRecettesSummary(row, null, false);
+          row.total_70_73 = sum.total70_73;
+          row.total_74 = sum.total74;
+        }
+        const td = e.target.closest('td');
+        if (td && y >= 2026) {
+          td.classList.toggle('cell-filled', isFilledNum(e.target.value));
+          td.classList.toggle('cell-todo', !isFilledNum(e.target.value));
+        }
         refreshRecettesCalculatedCells(container, isService, serviceKey);
         scheduleAutoSave();
       });
@@ -509,7 +555,12 @@ export function renderRecettesTab(container) {
     }
 
     document.getElementById('rec-comment').addEventListener('input', (e) => {
-      dos.commentaire_recettes = e.target.value;
+      if (isService && activeService) {
+        activeService.details_2027 = activeService.details_2027 || {};
+        activeService.details_2027.commentaire_recettes = e.target.value;
+      } else {
+        dos.commentaire_recettes = e.target.value;
+      }
       scheduleAutoSave();
     });
 

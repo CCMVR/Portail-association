@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 21 décembre 2026 (v6.4.4 — Durcissement pré-lancement public : verrou Sport 2027 post-soumission, droits vues, purge grille Sport, rattachement Sport auto à l'inscription & nettoyage config)*
+*Dernière mise à jour : 21 décembre 2026 (v6.5.0 — Retours terrain pré-lancement : ergonomie chronologique Enfance 2027 & calcul barème pré-rempli, checklist 100 % Le Compte Asso, accès Commission/Vote Conseil Pôles+CdG, Annexe 1 Sport propre, fix overflow `sql/15_v6_5_0_field_fixes.sql`)*
 
 ---
 

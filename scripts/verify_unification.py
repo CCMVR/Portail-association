@@ -1,5 +1,5 @@
 """
-Audit statique & anti-régression du Portail CCMVR v6.4.4.
+Audit statique & anti-régression du Portail CCMVR v6.5.0.
 Vérifie :
 - Références HTML / SW / ES6 (Enfance & Sport) et synchronisation exhaustive index.html <-> sw.js
 - Splits modulaires (app-asso*, app-pole*, store*) et async/await critiques
@@ -207,6 +207,7 @@ def check_sql_sanity():
         "sql/12_sport_rls_consolidation_v6_4_2.sql",
         "sql/13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql",
         "sql/14_prelaunch_hardening_v6_4_4.sql",
+        "sql/15_v6_5_0_field_fixes.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name
@@ -676,8 +677,8 @@ def check_object_assign_and_api_calls():
 
 def check_docs_coherence():
     doc_checks = [
-        ("README.md", ["6.4.4", "14_prelaunch_hardening_v6_4_4.sql", "app-sport-bridge.js"]),
-        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.4.4", "14_prelaunch_hardening_v6_4_4.sql", "app-sport-bridge.js"]),
+        ("README.md", ["6.5.0", "15_v6_5_0_field_fixes.sql", "app-sport-bridge.js"]),
+        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.5.0", "15_v6_5_0_field_fixes.sql", "app-sport-bridge.js"]),
     ]
     for rel, markers in doc_checks:
         p = ROOT / rel

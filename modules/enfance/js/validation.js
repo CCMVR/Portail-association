@@ -62,7 +62,7 @@ export function validateDossier(stateOrData) {
 
   for (const s of services) {
     if ((Number(s.subvention_demandee) || 0) <= 0) {
-      blocking.push({ tab: 'details', message: `Service « ${s.libelle} » : saisissez le montant de subvention demandé en 2027.` });
+      blocking.push({ tab: 'declaration', message: `Service « ${s.libelle} » : saisissez le montant de subvention demandé en 2027.` });
     }
     const d26 = s.details_2026 || {};
     const d27 = s.details_2027 || {};
@@ -159,19 +159,10 @@ export function validateDossier(stateOrData) {
     }
   }
 
-  // Alertes cohérence multi-services & négatifs
+  // Alertes cohérence multi-services
   for (const y of [2027, 2026]) {
     const cg = computeChargesSummary(findGlob(charges, y), false);
     const rg = computeRecettesSummary(findGlob(recettes, y), null, false);
-    if (cg.autres60_62 !== null && cg.autres60_62 < -1) {
-      warnings.push({ tab: 'charges', message: `Charges ${y} : le détail 60-62 dépasse le Total 60-61-62 saisi (« Autres » négatif).` });
-    }
-    if (rg.autres70_73 !== null && rg.autres70_73 < -1) {
-      warnings.push({ tab: 'recettes', message: `Recettes ${y} : le détail 70-73 dépasse le Total 70-73 saisi.` });
-    }
-    if (rg.autres74 !== null && rg.autres74 < -1) {
-      warnings.push({ tab: 'recettes', message: `Recettes ${y} : le détail 74 dépasse le Total 74 saisi.` });
-    }
 
     if (services.length > 0 && cg.sousTotal1) {
       const sumSrvChg = services.reduce((acc, s) => {

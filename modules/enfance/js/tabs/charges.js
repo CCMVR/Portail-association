@@ -21,7 +21,29 @@ import {
 } from '../state.js';
 import { esc, promptHistoCorrectionModal, showToast } from '../ui-helpers.js';
 
-const YEARS = [2027, 2026, 2025, 2024];
+const YEARS = [2024, 2025, 2026, 2027];
+
+function isFilledNum(v) {
+  return v !== null && v !== undefined && String(v).trim() !== '';
+}
+
+function isChargesGlobalYearDone(row) {
+  const s = computeChargesSummary(row, false);
+  return s.total60_62 !== null
+    && isFilledNum(row.c63_impots)
+    && isFilledNum(row.c64_personnel)
+    && isFilledNum(row.c65_autres_gestion)
+    && isFilledNum(row.c66_financieres)
+    && isFilledNum(row.c67_exceptionnelles)
+    && isFilledNum(row.c68_dotations);
+}
+
+function isChargesServiceYearDone(row) {
+  const s = computeChargesSummary(row, true);
+  return s.total60_62 !== null
+    && isFilledNum(row.c64_personnel)
+    && isFilledNum(row.autres_charges_service);
+}
 
 function refreshChargesCalculatedCells(container, isService, serviceKey) {
   const rowsByYear = {};
@@ -38,7 +60,7 @@ function refreshChargesCalculatedCells(container, isService, serviceKey) {
       if (el) el.textContent = fmtEuro(val);
     };
     if (!isService) {
-      setCell('autres_60_62', s.autres60_62);
+      setCell('total_60_62_glob', s.total60_62);
     } else {
       setCell('total_60_62_srv', s.total60_62);
     }
@@ -77,9 +99,9 @@ function refreshChargesCalculatedCells(container, isService, serviceKey) {
       const cls = getEvolutionClass(curr, prev, pol);
       if (cls) el.classList.add(cls);
     };
-    setEvo(`[data-chg-evo="${k}_27_26"]`, getVal(2027), getVal(2026));
-    setEvo(`[data-chg-evo="${k}_26_25"]`, getVal(2026), getVal(2025));
     setEvo(`[data-chg-evo="${k}_25_24"]`, getVal(2025), getVal(2024));
+    setEvo(`[data-chg-evo="${k}_26_25"]`, getVal(2026), getVal(2025));
+    setEvo(`[data-chg-evo="${k}_27_26"]`, getVal(2027), getVal(2026));
   }
 
   // Bandeau cohérence services vs global & statut sous-onglets analytiques
@@ -87,17 +109,23 @@ function refreshChargesCalculatedCells(container, isService, serviceKey) {
   const services = state.data.services || [];
   const updateSubtabStatus = (key, ok) => {
     const pill = container.querySelector(`[data-subtab-status="${key}"]`);
-    if (!pill) return;
-    pill.textContent = ok ? '✓' : 'À compléter';
-    pill.className = `subtab-status ${ok ? 'subtab-status-ok' : 'subtab-status-todo'}`;
+    if (pill) {
+      pill.textContent = ok ? '✓' : 'À compléter';
+      pill.className = `subtab-status ${ok ? 'subtab-status-ok' : 'subtab-status-todo'}`;
+    }
+    const btn = container.querySelector(`.subtab-btn[data-subtab="${key}"]`);
+    if (btn) {
+      btn.classList.toggle('is-done', ok);
+      btn.classList.toggle('is-todo', !ok);
+    }
   };
-  const glob27 = computeChargesSummary(getOrCreateRow('charges', 2027, null), false).sousTotal1;
-  const glob26 = computeChargesSummary(getOrCreateRow('charges', 2026, null), false).sousTotal1;
-  updateSubtabStatus('global', glob27 !== null && glob27 > 0 && (dos.no_cr_n1 || (glob26 !== null && glob26 > 0)));
+  const gRow27 = getOrCreateRow('charges', 2027, null);
+  const gRow26 = getOrCreateRow('charges', 2026, null);
+  updateSubtabStatus('global', isChargesGlobalYearDone(gRow27) && (dos.no_cr_n1 || isChargesGlobalYearDone(gRow26)));
   for (const s of services) {
-    const s27 = computeChargesSummary(getOrCreateRow('charges', 2027, s.client_key), true).sousTotal1;
-    const s26 = computeChargesSummary(getOrCreateRow('charges', 2026, s.client_key), true).sousTotal1;
-    updateSubtabStatus(s.client_key, s27 !== null && s27 > 0 && (dos.no_cr_n1 || s26 !== null));
+    const sRow27 = getOrCreateRow('charges', 2027, s.client_key);
+    const sRow26 = getOrCreateRow('charges', 2026, s.client_key);
+    updateSubtabStatus(s.client_key, isChargesServiceYearDone(sRow27) && (dos.no_cr_n1 || isChargesServiceYearDone(sRow26)));
   }
 
   for (const y of [2027, 2026]) {
@@ -137,10 +165,12 @@ export function renderChargesTab(container) {
     const row = getOrCreateRow('charges', y, serviceKey);
     const isHistYear = y === 2025 || y === 2024;
     const locked = ro || (isHistYear && !state.editHistoUnlocked);
+    const val = (field === 'autres_60_61_62_saisi' && !isService && !isFilledNum(row.autres_60_61_62_saisi) && isFilledNum(row.total_60_61_62))
+      ? (computeChargesSummary(row, false).autres60_62 ?? '')
+      : (row[field] ?? '');
     const tdClass = isHistYear
       ? `cell-gray ${state.editHistoUnlocked && !ro ? 'is-editable-histo' : ''}`
-      : 'cell-green';
-    const val = row[field] ?? '';
+      : `cell-green ${isFilledNum(val) ? 'cell-filled' : 'cell-todo'}`;
     return `
       <td class="${tdClass}">
         <input type="text" inputmode="decimal" class="xl-input num chg-inp"
@@ -151,9 +181,9 @@ export function renderChargesTab(container) {
   }).join('');
 
   const evoCells = (k) => `
-    <td class="cell-gray" data-chg-evo="${k}_27_26">—</td>
-    <td class="cell-gray" data-chg-evo="${k}_26_25">—</td>
     <td class="cell-gray" data-chg-evo="${k}_25_24">—</td>
+    <td class="cell-gray" data-chg-evo="${k}_26_25">—</td>
+    <td class="cell-gray" data-chg-evo="${k}_27_26">—</td>
   `;
 
   const calcRowCells = (calcKey) => YEARS.map((y) => `
@@ -241,22 +271,22 @@ export function renderChargesTab(container) {
             <th style="width:95px;">Compte</th>
             <th style="min-width:240px;">Libellé Charges</th>
             <th style="width:110px;">Périmètre</th>
-            <th class="col-green-head">BP 2027</th>
-            <th class="col-green-head">CR 31/12/2026</th>
-            <th class="col-gray-head">CR 31/12/2025</th>
             <th class="col-gray-head">CR 31/12/2024</th>
-            <th class="col-gray-head">Évol. 26/27</th>
-            <th class="col-gray-head">Évol. 25/26</th>
+            <th class="col-gray-head">CR 31/12/2025</th>
+            <th class="col-orange-head">CR 31/12/2026</th>
+            <th class="col-orange-head">BP 2027</th>
             <th class="col-gray-head">Évol. 24/25</th>
+            <th class="col-gray-head">Évol. 25/26</th>
+            <th class="col-gray-head">Évol. 26/27</th>
           </tr>
         </thead>
         <tbody>
           ${!isService ? `
             <tr class="row-blue-dark">
               <td class="lbl-cell">60, 61 et 62</td>
-              <td class="lbl-cell">Achats / services extérieurs / autres — TOTAL</td>
+              <td class="lbl-cell">Achats / services extérieurs / autres — TOTAL (calculé)</td>
               <td class="lbl-cell text-center">Tous</td>
-              ${rowInputs('total_60_61_62')}
+              ${calcRowCells('total_60_62_glob')}
               ${evoCells('total_60_61_62')}
             </tr>
           ` : `
@@ -281,9 +311,9 @@ export function renderChargesTab(container) {
 
           <tr>
             <td class="lbl-blue-light text-center">—</td>
-            <td class="lbl-blue-light">Autres 60 / 61 / 62 ${isService ? '(saisie directe service)' : '(calculé = Total − détail)'}</td>
+            <td class="lbl-blue-light">Autres 60 / 61 / 62 (saisie directe)</td>
             <td class="lbl-blue-light text-center">${isService ? esc(activeService.libelle) : 'Détail'}</td>
-            ${isService ? rowInputs('autres_60_61_62_saisi') : calcRowCells('autres_60_62')}
+            ${rowInputs('autres_60_61_62_saisi')}
             ${evoCells('autres_60_62')}
           </tr>
 
@@ -350,8 +380,8 @@ export function renderChargesTab(container) {
     </div>
 
     <div class="form-group mt-2">
-      <label>Commentaire(s) éventuel(s) sur les charges (refacturation, évolution, explications…)</label>
-      <textarea class="xl-textarea" id="chg-comment" ${dis}>${esc(dos.commentaire_charges || '')}</textarea>
+      <label>Commentaire(s) éventuel(s) sur les charges — ${isService ? esc(activeService.libelle) : 'Global Association'} (refacturation, évolution, explications…)</label>
+      <textarea class="xl-textarea" id="chg-comment" ${dis}>${esc(isService ? (activeService.details_2027?.commentaire_charges || '') : (dos.commentaire_charges || ''))}</textarea>
     </div>
 
     <div class="sheet-nav-footer">
@@ -379,6 +409,14 @@ export function renderChargesTab(container) {
         const f = e.target.dataset.field;
         const row = getOrCreateRow('charges', y, serviceKey);
         row[f] = parseNum(e.target.value);
+        if (!isService) {
+          row.total_60_61_62 = computeChargesSummary(row, false).total60_62;
+        }
+        const td = e.target.closest('td');
+        if (td && y >= 2026) {
+          td.classList.toggle('cell-filled', isFilledNum(e.target.value));
+          td.classList.toggle('cell-todo', !isFilledNum(e.target.value));
+        }
         if (isService && activeService && activeService.mode_ventilation === 'cle_pourcentage') {
           activeService.mode_ventilation = 'mixte';
         }
@@ -426,7 +464,12 @@ export function renderChargesTab(container) {
     });
 
     document.getElementById('chg-comment').addEventListener('input', (e) => {
-      dos.commentaire_charges = e.target.value;
+      if (isService && activeService) {
+        activeService.details_2027 = activeService.details_2027 || {};
+        activeService.details_2027.commentaire_charges = e.target.value;
+      } else {
+        dos.commentaire_charges = e.target.value;
+      }
       scheduleAutoSave();
     });
 

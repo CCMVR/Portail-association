@@ -75,25 +75,16 @@ export function renderCerfaFlow(container) {
         ${!ro ? `
           <div class="grid-3 mt-1">
             <div class="form-group">
-              <label>Formulaire CERFA 12156*06 (PDF) *</label>
-              <div class="flex-gap">
-                <input type="file" id="c-file-cerfa" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
-                <button type="button" class="btn btn-primary btn-sm" id="c-btn-up-cerfa">Envoyer CERFA</button>
-              </div>
+              <label>Formulaire CERFA 12156*06 (PDF) * (envoi auto)</label>
+              <input type="file" id="c-file-cerfa" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
             </div>
             <div class="form-group" id="c-rib-upload-group">
-              <label>RIB de l'association *</label>
-              <div class="flex-gap">
-                <input type="file" id="c-file-rib" accept=".pdf,.jpg,.jpeg,.png" ${decl.rib_par_mail ? 'disabled' : ''} class="form-control form-control-neutral">
-                <button type="button" class="btn btn-primary btn-sm" id="c-btn-up-rib" ${decl.rib_par_mail ? 'disabled' : ''}>Envoyer RIB</button>
-              </div>
+              <label>RIB de l'association * (envoi auto)</label>
+              <input type="file" id="c-file-rib" accept=".pdf,.jpg,.jpeg,.png" ${decl.rib_par_mail ? 'disabled' : ''} class="form-control form-control-neutral">
             </div>
             <div class="form-group">
-              <label>Plaquette comptable (Bilan &amp; CR, si disponible — optionnel)</label>
-              <div class="flex-gap">
-                <input type="file" id="c-file-plaquette" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
-                <button type="button" class="btn btn-outline btn-sm" id="c-btn-up-plaquette">Envoyer Plaquette</button>
-              </div>
+              <label>Plaquette comptable (Bilan &amp; CR — optionnel)</label>
+              <input type="file" id="c-file-plaquette" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
             </div>
           </div>
           <label class="flex-gap mt-1" style="cursor:pointer;">
@@ -207,12 +198,12 @@ export function renderCerfaFlow(container) {
         showToast(err.message, 'err');
       }
     };
-    document.getElementById('c-btn-up-cerfa').onclick = () => uploadFn('c-file-cerfa', 'cerfa');
-    document.getElementById('c-btn-up-rib').onclick = () => uploadFn('c-file-rib', 'rib');
-    document.getElementById('c-btn-up-plaquette').onclick = () => uploadFn('c-file-plaquette', 'autre', {
+    document.getElementById('c-file-cerfa').addEventListener('change', () => uploadFn('c-file-cerfa', 'cerfa'));
+    document.getElementById('c-file-rib').addEventListener('change', () => uploadFn('c-file-rib', 'rib'));
+    document.getElementById('c-file-plaquette').addEventListener('change', () => uploadFn('c-file-plaquette', 'autre', {
       fileNamePrefix: 'PLAQUETTE_',
       storagePrefix: 'plaquette',
-    });
+    }));
 
     document.getElementById('c-btn-submit').onclick = async () => {
       if (!window.confirm('Confirmer la transmission définitive de votre dossier CERFA ?')) return;

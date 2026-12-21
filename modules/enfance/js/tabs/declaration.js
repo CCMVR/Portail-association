@@ -1,6 +1,7 @@
-import { fmtNum } from '../calcul-compta.js';
+import { simulateDossier2027 } from '../admin/simulateur-2027.js';
+import { fmtEuro, fmtNum, parseNum } from '../calcul-compta.js';
 import { DECLARATION_ITEMS, SUPPORT_EMAIL } from '../config.js';
-import { canSubmitFinal, isReadOnly, notify, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
+import { canSubmitFinal, isReadOnly, notify, recomputeSubventionTotal, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
 import { uploadDocument, uploadDocumentAuth } from '../supabase-client.js';
 import { esc, formatDocTypeLabel, renderPrintReceipt, showToast } from '../ui-helpers.js';
 import { validateDossier } from '../validation.js';
@@ -10,14 +11,40 @@ export function renderDeclarationTab(container) {
   const dis = ro ? 'disabled' : '';
   const asso = state.data.association;
   const dos = state.data.dossier;
+  const services = state.data.services || [];
   dos.declaration = dos.declaration || {};
   const decl = dos.declaration;
   if (!ro && !decl.fait_a && asso.commune) {
     decl.fait_a = asso.commune;
     scheduleAutoSave();
   }
-  const docs = state.data.documents || [];
 
+  // Calcul indicatif selon les critères CCMVR 2027 & pré-remplissage modifiable
+  const sim = simulateDossier2027({
+    dossier: dos,
+    services,
+    charges: state.data.charges || [],
+    recettes: state.data.recettes || [],
+    bilans: state.data.bilan || [],
+  });
+  let didPrefillSubv = false;
+  if (!ro && services.length > 0) {
+    for (const srv of services) {
+      const simRow = sim.services.find((r) => (r.client_key && r.client_key === srv.client_key) || (r.service_id && r.service_id === srv.id));
+      if (simRow && simRow.theorique_final !== null && simRow.theorique_final > 0
+          && (Number(srv.subvention_demandee) || 0) === 0
+          && !srv.details_2027?._subv_user_edited) {
+        srv.subvention_demandee = Math.round(simRow.theorique_final);
+        didPrefillSubv = true;
+      }
+    }
+    if (didPrefillSubv) {
+      recomputeSubventionTotal();
+      scheduleAutoSave();
+    }
+  }
+
+  const docs = state.data.documents || [];
   const totalFmt = fmtNum(Number(dos.subvention_demandee_total) || 0);
   const checkRes = validateDossier(state);
 
@@ -44,6 +71,53 @@ export function renderDeclarationTab(container) {
       </div>
     ` : ''}
 
+    <div class="card mb-2" style="background:#F7F9FD;border-color:var(--xl-blue-strong);">
+      <div class="flex-between">
+        <div>
+          <h3 style="margin:0;">Montant de subvention demandé en 2027 (selon critères CCMVR 2027)</h3>
+          <p class="muted" style="margin:4px 0 0;">
+            Estimation indicative calculée à partir de vos indicateurs et du bilan saisis (modifiable librement avant transmission ; sous réserve de l'enveloppe handicap, de la trésorerie vérifiée et du vote du Conseil Communautaire).
+          </p>
+        </div>
+        ${!ro && sim.totalTheorique > 0 ? `
+          <button type="button" class="btn btn-outline btn-sm" id="btn-apply-sim-subv">Appliquer l'estimation CCMVR 2027</button>
+        ` : ''}
+      </div>
+      <div class="xl-table-wrap mt-1" style="margin-bottom:6px;">
+        <table class="xl-table">
+          <thead>
+            <tr>
+              <th>Service</th>
+              <th>Référentiel applicable</th>
+              <th style="width:170px;">Estimation CCMVR 2027</th>
+              <th class="col-orange-head" style="width:190px;">Subvention demandée 2027 (€) *</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${services.map((srv) => {
+              const simRow = sim.services.find((r) => (r.client_key && r.client_key === srv.client_key) || (r.service_id && r.service_id === srv.id));
+              const est = simRow && simRow.theorique_final !== null ? Math.round(simRow.theorique_final) : null;
+              return `
+                <tr>
+                  <td class="lbl-blue-light"><strong>${esc(srv.libelle)}</strong></td>
+                  <td class="lbl-blue-light" style="font-size:12px;">${esc(simRow?.methode || 'Instruction CCMVR')}</td>
+                  <td class="cell-calc">${est !== null ? fmtEuro(est) : '— (libre)'}</td>
+                  <td class="cell-green ${(Number(srv.subvention_demandee) || 0) > 0 ? 'cell-filled' : 'cell-todo'}">
+                    <input type="number" step="1" min="0" class="xl-input num decl-subv-inp" data-key="${esc(srv.client_key)}" value="${esc(srv.subvention_demandee ?? 0)}" ${dis}>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+            <tr class="row-total-dark">
+              <td colspan="2">TOTAL SUBVENTION 2027</td>
+              <td style="text-align:right;">${sim.totalTheorique > 0 ? fmtEuro(Math.round(sim.totalTheorique)) : '—'}</td>
+              <td style="text-align:right;" id="decl-total-subv-cell">${fmtEuro(Number(dos.subvention_demandee_total) || 0)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="xl-table-wrap">
       <table class="xl-table">
         <thead>
@@ -67,7 +141,7 @@ export function renderDeclarationTab(container) {
           ${DECLARATION_ITEMS.map((item, idx) => `
             <tr>
               ${idx === 0 ? `<td rowspan="${DECLARATION_ITEMS.length}" class="lbl-blue-dark text-center">Déclare :</td>` : ''}
-              <td class="lbl-blue-dark">${esc(item.texte.replace('{MONTANT}', totalFmt))}</td>
+              <td class="lbl-blue-dark" data-decl-item-text="${item.key}">${esc(item.texte.replace('{MONTANT}', totalFmt))}</td>
               <td class="cell-green text-center">
                 <input type="radio" name="decl_${item.key}" class="decl-rad" data-key="${item.key}" value="oui" ${decl[item.key] === 'oui' ? 'checked' : ''} ${dis}>
               </td>
@@ -96,26 +170,17 @@ export function renderDeclarationTab(container) {
       ${!ro ? `
         <div class="grid-3 mt-1">
           <div class="form-group">
-            <label>Déposer votre RIB *</label>
-            <div class="flex-gap">
-              <input type="file" id="inp-file-rib" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-up-rib">Envoyer RIB</button>
-            </div>
+            <label>Déposer votre RIB * (envoi automatique)</label>
+            <input type="file" id="inp-file-rib" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
           </div>
           <div class="form-group">
-            <label>Plaquette comptable (Bilan &amp; CR, si disponible — optionnel)</label>
-            <div class="flex-gap">
-              <input type="file" id="inp-file-plaquette" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-up-plaquette">Envoyer Plaquette</button>
-            </div>
+            <label>Plaquette comptable (Bilan &amp; CR — optionnel)</label>
+            <input type="file" id="inp-file-plaquette" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
             <span class="muted" style="font-size:11.5px;">PDF/image ≤ 3 Mo (sinon envoyez-la par mail à ${SUPPORT_EMAIL}).</span>
           </div>
           <div class="form-group">
             <label>Autre justificatif (optionnel : handicap, navette, bail…)</label>
-            <div class="flex-gap">
-              <input type="file" id="inp-file-autre" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
-              <button type="button" class="btn btn-outline btn-sm" id="btn-up-autre">Ajouter PJ</button>
-            </div>
+            <input type="file" id="inp-file-autre" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-neutral">
           </div>
         </div>
         <div id="decl-upload-feedback" class="mt-1"></div>
@@ -217,6 +282,52 @@ export function renderDeclarationTab(container) {
       if (btnSub) btnSub.disabled = !res.isValid || !canSubmitFinal();
     };
 
+    const refreshSubvTexts = () => {
+      const totCell = document.getElementById('decl-total-subv-cell');
+      if (totCell) totCell.textContent = fmtEuro(Number(dos.subvention_demandee_total) || 0);
+      const newTotFmt = fmtNum(Number(dos.subvention_demandee_total) || 0);
+      for (const item of DECLARATION_ITEMS) {
+        const td = container.querySelector(`[data-decl-item-text="${item.key}"]`);
+        if (td) td.textContent = item.texte.replace('{MONTANT}', newTotFmt);
+      }
+      updateDeclarationValidationUi();
+    };
+
+    container.querySelectorAll('.decl-subv-inp').forEach((inp) => {
+      inp.addEventListener('input', (e) => {
+        const srv = services.find((s) => s.client_key === e.target.dataset.key);
+        if (!srv) return;
+        srv.subvention_demandee = parseNum(e.target.value) || 0;
+        srv.details_2027 = srv.details_2027 || {};
+        srv.details_2027._subv_user_edited = true;
+        const td = e.target.closest('td');
+        if (td) {
+          td.classList.toggle('cell-filled', srv.subvention_demandee > 0);
+          td.classList.toggle('cell-todo', srv.subvention_demandee <= 0);
+        }
+        recomputeSubventionTotal();
+        refreshSubvTexts();
+        scheduleAutoSave();
+      });
+    });
+
+    const btnApplySim = document.getElementById('btn-apply-sim-subv');
+    if (btnApplySim) {
+      btnApplySim.onclick = () => {
+        for (const srv of services) {
+          const simRow = sim.services.find((r) => (r.client_key && r.client_key === srv.client_key) || (r.service_id && r.service_id === srv.id));
+          if (simRow && simRow.theorique_final !== null) {
+            srv.subvention_demandee = Math.round(simRow.theorique_final);
+            if (srv.details_2027) delete srv.details_2027._subv_user_edited;
+          }
+        }
+        recomputeSubventionTotal();
+        scheduleAutoSave();
+        renderDeclarationTab(container);
+        showToast('Estimation CCMVR 2027 appliquée aux services.', 'ok');
+      };
+    }
+
     container.querySelectorAll('.decl-rad').forEach((rad) => {
       rad.addEventListener('change', (e) => {
         dos.declaration = dos.declaration || {};
@@ -279,12 +390,12 @@ export function renderDeclarationTab(container) {
       }
     };
 
-    document.getElementById('btn-up-rib').onclick = () => handleUpload('inp-file-rib', 'rib', {}, 'btn-up-rib');
-    document.getElementById('btn-up-plaquette').onclick = () => handleUpload('inp-file-plaquette', 'autre', {
+    document.getElementById('inp-file-rib').addEventListener('change', () => handleUpload('inp-file-rib', 'rib', {}));
+    document.getElementById('inp-file-plaquette').addEventListener('change', () => handleUpload('inp-file-plaquette', 'autre', {
       fileNamePrefix: 'PLAQUETTE_',
       storagePrefix: 'plaquette',
-    }, 'btn-up-plaquette');
-    document.getElementById('btn-up-autre').onclick = () => handleUpload('inp-file-autre', 'autre', {}, 'btn-up-autre');
+    }));
+    document.getElementById('inp-file-autre').addEventListener('change', () => handleUpload('inp-file-autre', 'autre', {}));
 
     const btnSubmit = document.getElementById('btn-submit-final');
     if (btnSubmit) {

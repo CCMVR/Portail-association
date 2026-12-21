@@ -5,7 +5,7 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.4.4 — Durcissement Pré-Lancement Public (Verrou Sport 2027 post-soumission, droits vues, purge grille Sport, rattachement Sport auto & RLS `sql/14`)  
+**Version du document :** 6.5.0 — Retours Terrain Pré-Lancement (Enfance 2027 chronologique & barème pré-rempli, Checklist 100 % Le Compte Asso, Commission/Conseil Pôle+CdG, Annexe 1 Sport & `sql/15`)  
 **Date de révision :** 21 décembre 2026  
 
 ---

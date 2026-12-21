@@ -180,11 +180,10 @@ window.CCMVR.Modules.Asso = {
                     </div>
                 `;
                 actionsHtml = `
-                    <label class="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs cursor-pointer">
-                        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-                        <span>Téléverser</span>
-                        <input type="file" accept=".pdf,.doc,.docx" class="hidden" onchange="CCMVR.App.handleDocFileUpload(this, '${d.id}', '${structKey}')"/>
-                    </label>
+                    <a href="https://lecompteasso.associations.gouv.fr/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Déposer ce document sur votre espace Le Compte Asso puis actualiser">
+                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                        <span>Déposer sur Le Compte Asso ↗</span>
+                    </a>
                 `;
             } else if (d.status === 'YELLOW') {
                 rowClass = 'border-b border-amber-200 bg-amber-50/60 hover:bg-amber-100/60 border-l-4 border-l-amber-500 transition text-xs';
@@ -199,22 +198,13 @@ window.CCMVR.Modules.Asso = {
                 `;
                 actionsHtml = `
                     <div class="inline-flex items-center gap-1.5 justify-end">
-                        <label class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs cursor-pointer" title="Téléverser une version actualisée">
-                            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-                            <span>Téléverser</span>
-                            <input type="file" accept=".pdf,.doc,.docx" class="hidden" onchange="CCMVR.App.handleDocFileUpload(this, '${d.id}', '${structKey}')"/>
-                        </label>
+                        <a href="https://lecompteasso.associations.gouv.fr/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Mettre à jour ce document sur Le Compte Asso puis actualiser">
+                            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                            <span>Mettre à jour sur Le Compte Asso ↗</span>
+                        </a>
                         ${d.canConfirmUnchanged ? `
                             <button type="button" onclick="CCMVR.App.confirmDocUnchanged('${d.id}', '${structKey}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-extrabold inline-flex items-center gap-1 transition shadow-2xs" title="Certifier que ce document est toujours valable pour l'exercice en cours">
                                 ✓ Toujours valable
-                            </button>
-                        ` : ''}
-                        ${(d.url || d.storage_path) ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Visualiser le document PDF">
-                                <i data-lucide="eye" class="w-3.5 h-3.5 text-blue-600"></i>
-                            </button>
-                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Télécharger le fichier PDF">
-                                <i data-lucide="download" class="w-3.5 h-3.5 text-slate-700"></i>
                             </button>
                         ` : ''}
                     </div>
@@ -232,18 +222,9 @@ window.CCMVR.Modules.Asso = {
                 `;
                 actionsHtml = `
                     <div class="inline-flex items-center gap-1.5 justify-end">
-                        ${(d.url || d.storage_path) ? `
-                            <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs">
-                                <i data-lucide="eye" class="w-3.5 h-3.5 text-blue-600"></i> Visualiser
-                            </button>
-                            <button type="button" onclick="CCMVR.App.downloadDocumentOrAttestation({ title: '${safeNom}', url: '${d.url || ''}', storagePath: '${d.storage_path || ''}', date: '${d.dateCharge || ''}', type: '${safeDocType}', source: 'Le Compte Asso / DJEPVA', docId: '${d.id}', structKey: '${structKey}' })" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition shadow-2xs" title="Télécharger le vrai document PDF">
-                                <i data-lucide="download" class="w-3.5 h-3.5 text-blue-600"></i> Télécharger
-                            </button>
-                        ` : ''}
-                        <label class="px-2 py-1 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer" title="Remplacer le document">
-                            <span>Modifier</span>
-                            <input type="file" accept=".pdf,.doc,.docx" class="hidden" onchange="CCMVR.App.handleDocFileUpload(this, '${d.id}', '${structKey}')"/>
-                        </label>
+                        <a href="https://lecompteasso.associations.gouv.fr/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition" title="Consulter ou modifier sur Le Compte Asso">
+                            <span>Le Compte Asso ↗</span>
+                        </a>
                     </div>
                 `;
             }

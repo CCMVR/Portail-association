@@ -489,6 +489,28 @@ body {
   border: 1px solid #D97E3B;
 }
 
+.subtab-btn.is-todo {
+  background: #FCE4D6;
+  border-color: #DF8207;
+  color: #7F4F00;
+}
+
+.subtab-btn.is-todo:hover {
+  background: #FAD2BC;
+}
+
+.subtab-btn.is-todo.active {
+  background: #DF8207;
+  border-color: #B86904;
+  color: #FFFFFF;
+}
+
+.subtab-btn.is-done:not(.active) {
+  background: #E2EFDA;
+  border-color: #548235;
+  color: #274E13;
+}
+
 /* ---------- Tableaux style Excel 2026 ---------- */
 .xl-table-wrap {
   overflow-x: auto;
@@ -518,6 +540,12 @@ body {
 .xl-table th.col-green-head {
   background: var(--xl-green-head);
   color: #19360D;
+}
+
+.xl-table th.col-orange-head {
+  background: #FCE4D6;
+  color: #7F4F00;
+  border-color: #D97E3B;
 }
 
 .xl-table th.col-gray-head {

@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 21 décembre 2026 (v6.4.4 — Durcissement pré-lancement public : verrou Sport 2027 post-soumission, droits vues, purge grille Sport, rattachement Sport auto & nettoyage config)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 21 décembre 2026 (v6.5.0 — Retours terrain pré-lancement : ergonomie Enfance 2027, checklist 100 % Le Compte Asso, Commission/Conseil Pôles+CdG, Annexe 1 Sport & fix overflow `sql/15_v6_5_0_field_fixes.sql`)*
 
 ---
 
@@ -41,7 +41,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 11_sport_2027_hotfix.sql                 # Migration v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
 │   ├── 12_sport_rls_consolidation_v6_4_2.sql    # Migration v6.4.2 : consolidation RLS Sport (suppression policies permissives multiples) & lecture pièces Élus
 │   ├── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # Migration v6.4.3 : uploads Enfance Storage RLS, visibilité 10 pièces pôles & Supervision INCOMPLET
-│   └── 14_prelaunch_hardening_v6_4_4.sql            # Migration v6.4.4 : verrou Sport 2027 post-soumission, droits vues, purge grille Sport & profil Enfance
+│   ├── 14_prelaunch_hardening_v6_4_4.sql            # Migration v6.4.4 : verrou Sport 2027 post-soumission, droits vues, purge grille Sport & profil Enfance
+│   └── 15_v6_5_0_field_fixes.sql                  # Migration v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso & migration historique
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -306,3 +307,6 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 24. **Durcissement Pré-Lancement Public (`v6.4.4` — 21 décembre 2026) :**
     - **Sécurité BDD & RLS (`sql/14_prelaunch_hardening_v6_4_4.sql`) :** `sport2027_submit_my_dossier_auth` exige `submit_dossiers` et bloque la re-soumission sur statut `soumis`/`valide`, `sport_documents_2027` verrouille l'écriture association après soumission, `v_sport_dossiers_2027_elu` restreinte à `SELECT` pour `authenticated`, `v_dossiers_association` filtre `notes`/`notes_internes` dans `metadata`, purge des catégories de test résiduelles dans `_SYS_GRILLES_SPORT`, et renseignement de `nom_complet` sur `enfance@ccmvr.fr`.
     - **Edge Function `send-email` & Config :** rattachement automatique de `sport_dossiers_2027.structure_id` dès l'inscription (`complete_signup_with_otp`), URL de repli alignée sur `https://ccmvr.github.io/Portail-association/`, exercice dynamique dans `notifyDossierVotedCouncil`, e-mail support générique dans `modules/enfance/js/config.js`, et ajout de `scripts/import_sport_2026.py` dans `.githooks/pre-push`.
+25. **Retours Terrain Complets Pré-Lancement (`v6.5.0` — 21 décembre 2026) :**
+    - **Portail Principal (`app-core.js`, `app-asso.js`, `app-pole.js`, `modals-dossier.js`, `doc-generator.js`) :** verrou anti-double appel API Gouv + champ RNA éditable si absent, purge `_assoApiSyncedSirens` à la déconnexion, checklist association 100 % renvoi *Le Compte Asso* (`external-link`), ouverture de `VALIDE_COMMISSION` et `VOTE_CONSEIL` aux Pôles Métiers (en plus du CdG), et Annexe 1 Convention Sport alimentée depuis `metadata` sans lignes techniques `_SYS_*`.
+    - **Module Enfance 2027 (`modules/enfance/`) & SQL (`sql/15_v6_5_0_field_fixes.sql`) :** bornage `v_jours_treso` anti-overflow (`demandesub2027_sync_to_portail_dossier`), colonne `details_2025` (gris) → `Réalisé 2026` → `Prévisionnel 2027` (avec bouton de copie 2026→2027), chronologie `2024 → 2025 → 2026 → 2027` en Charges/Recettes, sous-onglets orange `.is-todo`, commentaires indépendants par sous-onglet, calcul par addition automatique unifié (Global & Services), estimation CCMVR 2027 modifiable en Déclaration, et upload automatique dès sélection du fichier.

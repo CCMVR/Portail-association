@@ -881,6 +881,7 @@ window.CCMVR.Modules.Core = {
     },
 
     async triggerSignupApiGouvLookup() {
+        if (this._signupLookupInProgress) return;
         const siretInput = document.getElementById('signup-siret');
         const btn = document.getElementById('btn-signup-apigouv');
         const statusBox = document.getElementById('signup-apigouv-status');
@@ -892,7 +893,12 @@ window.CCMVR.Modules.Core = {
             return;
         }
 
-        const originalBtnHtml = btn ? btn.innerHTML : 'Auto-compléter via API Gouv';
+        this._signupLookupInProgress = true;
+        const defaultBtnHtml = '<i data-lucide="search" class="w-4 h-4"></i><span>Auto-compléter via API Gouv</span>';
+        if (btn && !btn.dataset.origHtml) {
+            btn.dataset.origHtml = btn.innerHTML || defaultBtnHtml;
+        }
+        const originalBtnHtml = (btn && btn.dataset.origHtml) || defaultBtnHtml;
         if (btn) {
             btn.disabled = true;
             btn.classList.add('opacity-80', 'cursor-wait');
@@ -948,7 +954,16 @@ window.CCMVR.Modules.Core = {
             if (document.getElementById('signup-nom')) document.getElementById('signup-nom').value = res.nom_officiel || '';
             if (document.getElementById('signup-siret')) document.getElementById('signup-siret').value = res.siret || query;
             if (document.getElementById('signup-siret-display')) document.getElementById('signup-siret-display').value = res.siret || query;
-            if (document.getElementById('signup-rna')) document.getElementById('signup-rna').value = res.rna || '';
+            const rnaEl = document.getElementById('signup-rna');
+            if (rnaEl) {
+                rnaEl.value = res.rna || '';
+                if (!res.rna) {
+                    rnaEl.readOnly = false;
+                    rnaEl.classList.remove('bg-slate-100', 'cursor-not-allowed');
+                    rnaEl.classList.add('bg-white');
+                    rnaEl.placeholder = 'Optionnel — ex : W431000123';
+                }
+            }
             if (document.getElementById('signup-adresse')) document.getElementById('signup-adresse').value = res.adresse_siege || '';
             if (document.getElementById('signup-cp')) document.getElementById('signup-cp').value = res.code_postal || '';
             if (document.getElementById('signup-ville')) document.getElementById('signup-ville').value = res.ville || '';
@@ -986,12 +1001,14 @@ window.CCMVR.Modules.Core = {
             this.signupSirenValidated = true;
             this.applyFormVisualFeedback(document.getElementById('auth-screen'));
         } finally {
+            this._signupLookupInProgress = false;
             this.showLoader(false);
             if (btn) {
                 btn.disabled = false;
                 btn.classList.remove('opacity-80', 'cursor-wait');
                 btn.innerHTML = originalBtnHtml;
             }
+            if (window.lucide) window.lucide.createIcons();
         }
     },
 
@@ -1294,6 +1311,7 @@ window.CCMVR.Modules.Core = {
     },
 
     async handleLogout() {
+        if (this._assoApiSyncedSirens) this._assoApiSyncedSirens.clear();
         await window.CCMVR.Store.logout();
         this.renderAuthScreen();
         this.toast('Vous êtes déconnecté.', 'info');

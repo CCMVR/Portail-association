@@ -66,11 +66,12 @@ window.CCMVR.Modules.Pole = {
                 : fin.evaluatePoleFormula(formulaObj.expression, varsDict);
             const isHigh = store.isDossierSoumisCdg(d);
             const isRetourCdg = d.statut_workflow === 'RETOUR_CDG_POLE';
+            const canCommissionOrVote = isAdmin || store.currentUser?.role === 'pole_metier';
             const needsPoleAction = (
                 (!isHigh && ['DEPOSE', 'EN_INSTRUCTION', 'RETOUR_INCOMPLET_SOUMIS'].includes(d.statut_workflow)) ||
                 (isHigh && d.statut_workflow === 'VISE_CDG') ||
                 isRetourCdg ||
-                (isAdmin && d.statut_workflow === 'VALIDE_COMMISSION')
+                (canCommissionOrVote && ['AVIS_POLE_FAVORABLE', 'VALIDE_COMMISSION'].includes(d.statut_workflow))
             );
 
             let rowClass = 'hover:bg-slate-50 transition border-b border-slate-100';
@@ -136,7 +137,7 @@ window.CCMVR.Modules.Pole = {
                             ` : ''}
 
                             ${d.statut_workflow === 'AVIS_POLE_FAVORABLE' ? `
-                                ${isAdmin ? `
+                                ${canCommissionOrVote ? `
                                     <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VALIDE_COMMISSION')" class="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-md text-xs font-bold transition shadow-xs flex items-center gap-1" title="Valider en commission thématique">
                                         🏛️ Commission
                                     </button>
@@ -149,7 +150,7 @@ window.CCMVR.Modules.Pole = {
                             ` : ''}
 
                             ${d.statut_workflow === 'VALIDE_COMMISSION' ? `
-                                ${isAdmin ? `
+                                ${canCommissionOrVote ? `
                                     <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VOTE_CONSEIL')" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-bold transition shadow-xs flex items-center gap-1" title="Acter le vote du Conseil Communautaire">
                                         ★ Acter Vote Conseil
                                     </button>
@@ -341,15 +342,15 @@ window.CCMVR.Modules.Pole = {
                             <h3 class="text-base font-bold text-slate-900">Enregistrer l'arbitrage en séance</h3>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Montant retenu et voté (€)</label>
-                                <input type="number" id="comm-montant-vote" step="50" ${isAdmin ? '' : 'disabled'} value="${d.montant_vote || d.montant_propose_pole || d.montant_demande}" class="input-clean font-mono-code text-base font-bold"/>
+                                <input type="number" id="comm-montant-vote" step="50" ${(isAdmin || store.currentUser?.role === 'pole_metier') ? '' : 'disabled'} value="${d.montant_vote || d.montant_propose_pole || d.montant_demande}" class="input-clean font-mono-code text-base font-bold"/>
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Observation de la Commission</label>
-                                <textarea id="comm-notes" rows="3" ${isAdmin ? '' : 'disabled'} class="input-clean text-xs" placeholder="Mentionner l'avis de la commission...">${esc(notesPoleText)}</textarea>
+                                <textarea id="comm-notes" rows="3" ${(isAdmin || store.currentUser?.role === 'pole_metier') ? '' : 'disabled'} class="input-clean text-xs" placeholder="Mentionner l'avis de la commission...">${esc(notesPoleText)}</textarea>
                             </div>
                         </div>
                         <div class="space-y-2 pt-2">
-                            ${isAdmin ? `
+                            ${(isAdmin || store.currentUser?.role === 'pole_metier') ? `
                                 <button onclick="CCMVR.App.handleCommissionVote('${d.id}', 'VALIDE_COMMISSION')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition">
                                     ✓ Valider l'avis favorable en Commission
                                 </button>
@@ -358,7 +359,7 @@ window.CCMVR.Modules.Pole = {
                                 </button>
                             ` : `
                                 <div class="p-3 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-600 font-semibold text-center">
-                                    🔒 L'enregistrement de la décision Commission / Vote du Conseil est réservé au Contrôle de Gestion / Admin.
+                                    🔒 L'enregistrement de la décision Commission / Vote du Conseil est réservé aux Pôles Métiers et au Contrôle de Gestion.
                                 </div>
                             `}
                         </div>
@@ -379,8 +380,8 @@ window.CCMVR.Modules.Pole = {
 
     async handleCommissionVote(dossierId, newStatut) {
         const store = window.CCMVR.Store;
-        if (store.currentUser?.role !== 'admin') {
-            this.toast('Seul le Contrôle de Gestion / Admin peut enregistrer une validation Commission ou un Vote du Conseil.', 'error');
+        if (!['admin', 'pole_metier'].includes(store.currentUser?.role)) {
+            this.toast('Action réservée aux Pôles Métiers et au Contrôle de Gestion.', 'error');
             return;
         }
         const montantVote = parseFloat(document.getElementById('comm-montant-vote').value) || 0;

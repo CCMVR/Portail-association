@@ -1,4 +1,4 @@
-# Règles Workspace — Portail CCMVR (v6.4.3)
+# Règles Workspace — Portail CCMVR (v6.5.0)
 
 Ce fichier est chargé automatiquement par l'agent IA sur tout ce dépôt.
 

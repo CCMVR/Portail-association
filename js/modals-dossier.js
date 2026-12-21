@@ -823,6 +823,8 @@ window.CCMVR.Modules.ModalsDossier = {
                                 <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'RETOUR_CDG_POLE')" class="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition shadow-2xs" title="Renvoyer le dossier au Pôle Métier avec des réserves CdG">
                                     ↩️ Retour Pôle (Réserves CdG)
                                 </button>
+                            ` : ''}
+                            ${(isAdminRole || store.currentUser?.role === 'pole_metier') ? `
                                 <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VALIDE_COMMISSION')" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
                                     🏛️ Valider en Commission d'Arbitrage
                                 </button>
@@ -850,7 +852,7 @@ window.CCMVR.Modules.ModalsDossier = {
 
                         ${!isReadOnlyModal && d.statut_workflow === 'VALIDE_COMMISSION' ? `
                             <span class="text-xs text-purple-800 font-bold px-2 py-1 bg-purple-50 border border-purple-200 rounded-md">Validé en Commission</span>
-                            ${isAdminRole ? `
+                            ${(isAdminRole || store.currentUser?.role === 'pole_metier') ? `
                                 <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VOTE_CONSEIL')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
                                     ★ Acter Vote Conseil & Générer Convention
                                 </button>
@@ -910,11 +912,11 @@ window.CCMVR.Modules.ModalsDossier = {
         const actorName = store.currentUser?.nom || store.currentUser?.email || 'Instructeur';
         const actorRole = store.currentUser?.role || 'pole_metier';
 
-        if (['VISE_CDG', 'RETOUR_CDG_POLE', 'VALIDE_COMMISSION', 'VOTE_CONSEIL'].includes(realStatut) && actorRole !== 'admin') {
+        if (['VISE_CDG', 'RETOUR_CDG_POLE'].includes(realStatut) && actorRole !== 'admin') {
             this.toast('Action réservée au Contrôle de Gestion (CDG).', 'error');
             return;
         }
-        if (['AVIS_POLE_FAVORABLE', 'DEPOSE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
+        if (['VALIDE_COMMISSION', 'VOTE_CONSEIL', 'AVIS_POLE_FAVORABLE', 'DEPOSE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
             this.toast('Action réservée aux instructeurs de la collectivité.', 'error');
             return;
         }
@@ -1218,11 +1220,11 @@ window.CCMVR.Modules.ModalsDossier = {
         const actorName = store.currentUser?.nom || store.currentUser?.email || 'Instructeur';
         const actorRole = store.currentUser?.role || 'pole_metier';
 
-        if (['VISE_CDG', 'RETOUR_CDG_POLE', 'VALIDE_COMMISSION', 'VOTE_CONSEIL'].includes(realStatut) && actorRole !== 'admin') {
+        if (['VISE_CDG', 'RETOUR_CDG_POLE'].includes(realStatut) && actorRole !== 'admin') {
             this.toast('Action réservée au Contrôle de Gestion (CDG).', 'error');
             return;
         }
-        if (['AVIS_POLE_FAVORABLE', 'DEPOSE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
+        if (['VALIDE_COMMISSION', 'VOTE_CONSEIL', 'AVIS_POLE_FAVORABLE', 'DEPOSE', 'INCOMPLET', 'REJETE'].includes(realStatut) && !['admin', 'pole_metier'].includes(actorRole)) {
             this.toast('Action réservée aux instructeurs de la collectivité.', 'error');
             return;
         }

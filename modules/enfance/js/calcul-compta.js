@@ -73,10 +73,17 @@ export function computeChargesSummary(row = {}, isService = false) {
   let sousTotal1 = null;
 
   if (!isService) {
+    const a60 = parseNum(row.autres_60_61_62_saisi);
     const t60 = parseNum(row.total_60_61_62);
-    total60_62 = t60 !== null ? t60 : (hasDetail60_62 ? detail60_62 : null);
-    if (t60 !== null) {
-      autres60_62 = Math.round((t60 - detail60_62) * 100) / 100;
+    if (a60 !== null) {
+      autres60_62 = a60;
+      total60_62 = Math.round((detail60_62 + a60) * 100) / 100;
+    } else if (t60 !== null) {
+      // Compatibilité historique (lignes 2024/2025 ou import avec total saisi)
+      autres60_62 = hasDetail60_62 ? Math.max(0, Math.round((t60 - detail60_62) * 100) / 100) : t60;
+      total60_62 = Math.round((detail60_62 + autres60_62) * 100) / 100;
+    } else if (hasDetail60_62) {
+      total60_62 = Math.round(detail60_62 * 100) / 100;
     }
     const c63 = parseNum(row.c63_impots);
     const c64 = parseNum(row.c64_personnel);
@@ -133,20 +140,32 @@ export function computeRecettesSummary(row = {}, heuresBenevolat = null, isServi
   let sousTotal1 = null;
 
   if (!isService) {
+    const a70 = parseNum(row.autres_70_73_saisi);
     const t70 = parseNum(row.total_70_73);
     const hasDet70 = [fam, ps, ctg, autresCaf, cotis].some((v) => v !== null);
     const det70 = (fam || 0) + (ps || 0) + (ctg || 0) + (autresCaf || 0) + (cotis || 0);
-    total70_73 = t70 !== null ? t70 : (hasDet70 ? Math.round(det70 * 100) / 100 : null);
-    if (t70 !== null) {
-      autres70_73 = Math.round((t70 - det70) * 100) / 100;
+    if (a70 !== null) {
+      autres70_73 = a70;
+      total70_73 = Math.round((det70 + a70) * 100) / 100;
+    } else if (t70 !== null) {
+      autres70_73 = hasDet70 ? Math.max(0, Math.round((t70 - det70) * 100) / 100) : t70;
+      total70_73 = Math.round((det70 + autres70_73) * 100) / 100;
+    } else if (hasDet70) {
+      total70_73 = Math.round(det70 * 100) / 100;
     }
 
+    const a74 = parseNum(row.autres_74_saisi);
     const t74 = parseNum(row.total_74);
     const hasDet74 = [ccmvr, ajc].some((v) => v !== null);
     const det74 = (ccmvr || 0) + (ajc || 0);
-    total74 = t74 !== null ? t74 : (hasDet74 ? Math.round(det74 * 100) / 100 : null);
-    if (t74 !== null) {
-      autres74 = Math.round((t74 - det74) * 100) / 100;
+    if (a74 !== null) {
+      autres74 = a74;
+      total74 = Math.round((det74 + a74) * 100) / 100;
+    } else if (t74 !== null) {
+      autres74 = hasDet74 ? Math.max(0, Math.round((t74 - det74) * 100) / 100) : t74;
+      total74 = Math.round((det74 + autres74) * 100) / 100;
+    } else if (hasDet74) {
+      total74 = Math.round(det74 * 100) / 100;
     }
 
     const r76 = parseNum(row.r76_financiers);

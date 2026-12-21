@@ -31,6 +31,7 @@ try {
         --windowed `
         --onefile `
         --name "CCMVR_Portail_Desktop" `
+        --icon "ccmvr_icon.ico" `
         --add-data "build\web_root;web_root" `
         --hidden-import "webview" `
         --hidden-import "clr" `

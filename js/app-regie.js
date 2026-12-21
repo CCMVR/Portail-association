@@ -650,12 +650,7 @@ window.CCMVR.Modules.Regie = {
         const tarifKm = parseFloat(p.tarif_unitaire_applique) || 0.48;
 
         const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
-        const printWindow = window.open('', '_blank');
-        if (!printWindow) {
-            this.toast('Fenêtre d\'impression bloquée par votre navigateur. Autorisez les pop-ups pour imprimer la fiche.', 'warning');
-            return;
-        }
-        printWindow.document.write(`
+        const htmlDoc = `
             <!DOCTYPE html>
             <html>
             <head>
@@ -731,11 +726,14 @@ window.CCMVR.Modules.Regie = {
                         <p style="margin: 4px 0 0; font-size: 10px; color: #64748b;">Signature précédée de la mention « Bon pour accord »</p>
                     </div>
                 </div>
-                <script>window.onload = function() { window.print(); };</script>
             </body>
             </html>
-        `);
-        printWindow.document.close();
+        `;
+        if (window.CCMVR?.DocGenerator?.printHtmlViaIframe) {
+            window.CCMVR.DocGenerator.printHtmlViaIframe(htmlDoc);
+        } else {
+            window.print();
+        }
     },
 
     // Pointage Régie (Bâtiments, Agents Techniques, Salles, Informatique),

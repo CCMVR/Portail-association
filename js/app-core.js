@@ -1605,6 +1605,34 @@ window.CCMVR.Modules.Core = {
         `;
     },
 
+    async refreshAllData() {
+        const store = window.CCMVR.Store;
+        const btn = document.getElementById('btn-header-refresh');
+        const icon = btn ? btn.querySelector('svg, i') : null;
+        if (btn) btn.disabled = true;
+        if (icon) icon.classList.add('animate-spin');
+        try {
+            if (typeof store.refreshCurrentProfile === 'function') {
+                await store.refreshCurrentProfile().catch(() => {});
+            }
+            if (typeof store.fetchAllFromSupabase === 'function') {
+                await store.fetchAllFromSupabase();
+            }
+            this.renderHeader();
+            this.renderNavigation();
+            this.renderMainView();
+            this.toast('✓ Données actualisées depuis Supabase.', 'success');
+        } catch (err) {
+            console.warn('Erreur actualisation Supabase :', err);
+            this.toast(err?.message || 'Impossible d’actualiser les données depuis Supabase.', 'error');
+        } finally {
+            const btnAfter = document.getElementById('btn-header-refresh');
+            const iconAfter = btnAfter ? btnAfter.querySelector('svg, i') : null;
+            if (btnAfter) btnAfter.disabled = false;
+            if (iconAfter) iconAfter.classList.remove('animate-spin');
+        }
+    },
+
     renderHeader() {
         const store = window.CCMVR.Store;
         const user = store.currentUser;
@@ -1654,8 +1682,12 @@ window.CCMVR.Modules.Core = {
                     </div>
                 </div>
 
-                <!-- Contrôles Droite : Installer PWA + Supervision Admin + Déconnexion -->
+                <!-- Contrôles Droite : Actualiser + Installer PWA + Supervision Admin + Déconnexion -->
                 <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-header-refresh" type="button" onclick="CCMVR.App.refreshAllData()" title="Recharger les dossiers, conventions et notifications depuis Supabase" class="px-3 py-1.5 rounded-xl bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-indigo-600"></i>
+                        <span class="hidden sm:inline">Actualiser</span>
+                    </button>
                     <button id="btn-header-pwa-install" type="button" onclick="CCMVR.App.triggerPwaInstall()" class="${window.CCMVR_PWA?.isStandalone ? 'hidden' : ''} px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold flex items-center gap-1.5 transition">
                         <span>📲</span>
                         <span class="hidden sm:inline">Installer l'app</span>

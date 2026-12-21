@@ -89,6 +89,23 @@ window.CCMVR.Modules.SportBridge = {
                 return;
             }
 
+            if (msg.type === 'CCMVR_OPEN_STORAGE_DOC') {
+                let handled = false;
+                let localPath = null;
+                if (store && typeof store.openDesktopLocalFileIfAvailable === 'function' && msg.storage_path) {
+                    const res = await store.openDesktopLocalFileIfAvailable(msg.storage_path, msg.bucket || 'justificatifs-subventions');
+                    handled = Boolean(res?.opened);
+                    localPath = res?.local_path || null;
+                }
+                iframe.contentWindow.postMessage({
+                    type: 'CCMVR_OPEN_STORAGE_DOC_RESULT',
+                    request_id: msg.request_id || null,
+                    handled,
+                    local_path: localPath,
+                }, window.location.origin);
+                return;
+            }
+
             if (msg.type === 'CCMVR_SPORT_PROPOSITION_APPLIED') {
                 try {
                     if (store && typeof store.fetchAllFromSupabase === 'function') {

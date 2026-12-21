@@ -1,6 +1,6 @@
 import { SPORT_DOC_TYPES } from '../config.js';
 import { canSubmit, getCurrentScore, isReadOnly, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
-import { deleteSportDocument, getSportDocumentSignedUrl, uploadSportDocument } from '../supabase-client.js';
+import { deleteSportDocument, getSportDocumentSignedUrl, tryOpenLocalDesktopDocument, uploadSportDocument } from '../supabase-client.js';
 import { esc, fmtEuro, fmtNum, showToast } from '../ui-helpers.js';
 
 export function renderDeclarationTab(container) {
@@ -158,6 +158,11 @@ export function renderDeclarationTab(container) {
   container.querySelectorAll('.btn-view-doc').forEach((btn) => {
     btn.onclick = async () => {
       try {
+        const local = await tryOpenLocalDesktopDocument(btn.dataset.path);
+        if (local?.handled) {
+          showToast('📂 Document ouvert depuis le dossier local synchronisé.', 'ok');
+          return;
+        }
         const url = await getSportDocumentSignedUrl(btn.dataset.path);
         window.open(url, '_blank', 'noopener,noreferrer');
       } catch (err) {

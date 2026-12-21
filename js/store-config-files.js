@@ -452,6 +452,19 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
         }
     },
 
+    async openDesktopLocalFileIfAvailable(storagePath, bucket = 'justificatifs-subventions') {
+        if (!storagePath || !window.pywebview?.api?.open_local_storage_file) {
+            return { found: false, opened: false };
+        }
+        try {
+            const res = await window.pywebview.api.open_local_storage_file(String(storagePath), String(bucket || 'justificatifs-subventions'));
+            return res || { found: false, opened: false };
+        } catch (err) {
+            console.warn('[Desktop] Ouverture locale impossible :', err);
+            return { found: false, opened: false };
+        }
+    },
+
     async getSignedStorageUrl(storagePath, expiresIn = 3600) {
         if (!storagePath || !this.supabase || !this.supabase.storage) return null;
         try {

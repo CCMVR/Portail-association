@@ -1175,6 +1175,13 @@ window.CCMVR.Modules.ModalsConvention = {
         const store = window.CCMVR.Store;
         const conv = store.state.conventions.find(c => c.id === convId);
         const storagePath = conv?.scan_storage_path || store.getConventionCustomMeta(conv || { id: convId })?.scan_storage_path;
+        if (storagePath && typeof store.openDesktopLocalFileIfAvailable === 'function') {
+            const localRes = await store.openDesktopLocalFileIfAvailable(storagePath, 'justificatifs-subventions');
+            if (localRes?.opened) {
+                this.toast('📂 Convention signée ouverte depuis le dossier synchronisé local.', 'success');
+                return;
+            }
+        }
         if (storagePath && store.supabase && store.supabase.storage) {
             try {
                 const { data, error } = await store.supabase.storage

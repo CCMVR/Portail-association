@@ -12,6 +12,7 @@ import {
   signOutAdmin,
   staffFetchAllData,
   staffSetDossierStatut,
+  tryOpenLocalDesktopDocument,
 } from '../supabase-client.js';
 import { closeModal, esc, formatDocTypeLabel, openModal, showToast } from '../ui-helpers.js';
 import { renderCommissionSummaryView } from './commission-view.js';
@@ -701,6 +702,11 @@ function renderAdminDetailView(container, bundle, onBackHome) {
     body.querySelectorAll('.btn-dl-doc').forEach((btn) => {
       btn.onclick = async () => {
         try {
+          const local = await tryOpenLocalDesktopDocument(btn.dataset.path);
+          if (local?.handled) {
+            showToast('Document ouvert depuis le dossier local synchronisé.', 'ok');
+            return;
+          }
           const url = await adminGetSignedDocUrl(btn.dataset.path);
           window.open(url, '_blank', 'noopener');
         } catch (err) {

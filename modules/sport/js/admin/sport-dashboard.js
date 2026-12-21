@@ -7,6 +7,7 @@ import {
   listSportDocuments,
   saveCampagneConfig,
   setStatutStaff,
+  tryOpenLocalDesktopDocument,
 } from '../supabase-client.js';
 import { closeModal, esc, fmtEuro, fmtNum, openModal, showToast } from '../ui-helpers.js';
 
@@ -296,6 +297,11 @@ async function openClubDetailModal(row, container, isElu) {
   document.querySelectorAll('.mdl-view-sport-doc').forEach((btn) => {
     btn.onclick = async () => {
       try {
+        const local = await tryOpenLocalDesktopDocument(btn.dataset.path);
+        if (local?.handled) {
+          showToast('📂 Document ouvert depuis le dossier local synchronisé.', 'ok');
+          return;
+        }
         const url = await getSportDocumentSignedUrl(btn.dataset.path);
         window.open(url, '_blank', 'noopener,noreferrer');
       } catch (err) {

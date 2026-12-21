@@ -538,6 +538,186 @@ def build_csv_bytes(headers: List[str], rows: List[List[Any]]) -> bytes:
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
+def _build_storage_routing_context(
+    dataset: Dict[str, List[Dict[str, Any]]],
+    layout_mode: str = "ANNEE_POLE",
+    allowed_pole_code: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Construit les tables de correspondance pour classer et nommer les pièces Storage par association/dossier."""
+    poles_by_id = {p["id"]: p for p in dataset.get("poles", []) if p.get("id")}
+    structs_by_id = {s["id"]: s for s in dataset.get("structures", []) if s.get("id")}
+    closed_dossier_statuses = {"VOTE_CONSEIL", "REJETE", "REFUSE", "ARCHIVE"}
+
+    def folder_prefix(annee_str: str, pole_code: str) -> str:
+        if layout_mode == "POLE_ANNEE":
+            return f"{pole_code}/{annee_str}"
+        return f"{annee_str}/{pole_code}"
+
+    dossier_dirs: Dict[str, str] = {}
+    dossier_statuts: Dict[str, str] = {}
+    sport_dir_by_struct_year: Dict[Tuple[str, str], Tuple[str, bool]] = {}
+    sport_dir_by_struct: Dict[str, Tuple[str, bool]] = {}
+
+    for d in dataset.get("dossiers_subventions", []):
+        did = str(d.get("id") or "")
+        if not did:
+            continue
+        annee_str = str(d.get("annee") or "2027")
+        pole = poles_by_id.get(d.get("pole_id") or "", {})
+        pole_code = sanitize_name(pole.get("code") or "AUTRE", 30)
+        if allowed_pole_code and pole_code != allowed_pole_code:
+            continue
+        struct = structs_by_id.get(d.get("structure_id") or "", {})
+        nom_asso = sanitize_name(struct.get("nom_officiel") or "Association", 45)
+        code_hex = sanitize_name(d.get("code_hex") or did[:8], 24)
+        base_dir = f"{folder_prefix(annee_str, pole_code)}/{nom_asso}_{code_hex}"
+        dossier_dirs[did] = base_dir
+        statut_up = str(d.get("statut_workflow") or "").upper()
+        dossier_statuts[did] = statut_up
+        is_closed = statut_up in closed_dossier_statuses
+        if pole_code == "SPORT" and d.get("structure_id"):
+            sid = str(d["structure_id"])
+            sport_dir_by_struct_year[(sid, annee_str)] = (base_dir, is_closed)
+            sport_dir_by_struct[sid] = (base_dir, is_closed)
+
+    conv_scan_dirs: Dict[str, Tuple[str, bool]] = {}
+    for c in dataset.get("conventions", []):
+        scan_p = normalize_storage_path(str(c.get("scan_storage_path") or ""))
+        if not scan_p:
+            continue
+        did = str(c.get("dossier_id") or "")
+        sig_closed = str(c.get("statut_signature") or "").upper() == "VALIDE"
+        if did and did in dossier_dirs:
+            conv_scan_dirs[scan_p] = (dossier_dirs[did], sig_closed or (dossier_statuts.get(did, "") in closed_dossier_statuses))
+        elif not did:
+            pole = poles_by_id.get(c.get("pole_id") or "", {})
+            p_code = sanitize_name(pole.get("code") or "CONVENTIONS", 30)
+            if allowed_pole_code and p_code != allowed_pole_code:
+                continue
+            yr_c = str((c.get("date_debut") or "2027")[:4])
+            st = structs_by_id.get(c.get("structure_id") or "", {})
+            n_asso = sanitize_name(st.get("nom_officiel") or "Association", 45)
+            c_hex = sanitize_name(c.get("code_hex") or "ACT", 28)
+            conv_scan_dirs[scan_p] = (f"{folder_prefix(yr_c, p_code)}/{n_asso}_{c_hex}", sig_closed)
+
+    sport_dossiers_by_id = {
+        str(sd["id"]): sd for sd in dataset.get("sport_dossiers_2027", []) if sd.get("id")
+    }
+    sport_doc_meta_by_path: Dict[str, Tuple[str, str, bool]] = {}
+    for sdoc in dataset.get("sport_documents_2027", []):
+        sp = normalize_storage_path(str(sdoc.get("storage_path") or ""))
+        if not sp:
+            continue
+        sd = sport_dossiers_by_id.get(str(sdoc.get("dossier_id") or ""), {})
+        sid = str(sd.get("structure_id") or "")
+        yr_s = str(sd.get("annee") or "2027")
+        portail_id = str(sd.get("portail_dossier_id") or "")
+
+        target_dir = ""
+        is_closed = False
+        if portail_id and portail_id in dossier_dirs:
+            target_dir = dossier_dirs[portail_id]
+            is_closed = dossier_statuts.get(portail_id, "") in closed_dossier_statuses
+        elif sid and (sid, yr_s) in sport_dir_by_struct_year:
+            target_dir, is_closed = sport_dir_by_struct_year[(sid, yr_s)]
+        elif sid and sid in sport_dir_by_struct:
+            target_dir, is_closed = sport_dir_by_struct[sid]
+        elif not allowed_pole_code or allowed_pole_code == "SPORT":
+            st = structs_by_id.get(sid, {})
+            n_asso = sanitize_name(st.get("nom_officiel") or sd.get("nom_club") or "Association", 45)
+            sd_hex = sanitize_name(str(sd.get("id") or "SPORT")[:8], 24)
+            target_dir = f"{folder_prefix(yr_s, 'SPORT')}/{n_asso}_{sd_hex}"
+            is_closed = str(sd.get("statut") or "").lower() in ("valide", "rejete", "refuse", "archive")
+
+        if target_dir:
+            doc_type = sanitize_name(sdoc.get("doc_type") or "SPORT", 20).upper()
+            doc_uid = sanitize_name(str(sdoc.get("id") or "")[:8], 8)
+            uid_prefix = f"{doc_uid}_" if doc_uid else ""
+            raw_fname = sanitize_name(sdoc.get("file_name") or Path(sp).name or "document.pdf", 80)
+            sport_doc_meta_by_path[sp] = (target_dir, f"{doc_type}_{uid_prefix}{raw_fname}", is_closed)
+
+    justif_meta_by_path: Dict[str, Tuple[str, str, bool]] = {}
+    for j in dataset.get("justificatifs_dossiers", []):
+        sp = normalize_storage_path(str(j.get("storage_path") or ""))
+        did = str(j.get("dossier_id") or "")
+        if not sp or not did or did not in dossier_dirs:
+            continue
+        j_type = sanitize_name(j.get("type_piece") or "PJ", 20).upper()
+        j_uid = sanitize_name(str(j.get("id") or "")[:8], 8)
+        uid_prefix = f"{j_uid}_" if j_uid else ""
+        raw_fname = sanitize_name(j.get("nom_fichier") or Path(sp).name or "document.pdf", 80)
+        justif_meta_by_path[sp] = (
+            dossier_dirs[did],
+            f"{j_type}_{uid_prefix}{raw_fname}",
+            dossier_statuts.get(did, "") in closed_dossier_statuses,
+        )
+
+    return {
+        "dossier_dirs": dossier_dirs,
+        "dossier_statuts": dossier_statuts,
+        "closed_dossier_statuses": closed_dossier_statuses,
+        "conv_scan_dirs": conv_scan_dirs,
+        "sport_doc_meta_by_path": sport_doc_meta_by_path,
+        "sport_dir_by_struct": sport_dir_by_struct,
+        "justif_meta_by_path": justif_meta_by_path,
+        "structs_by_id": structs_by_id,
+    }
+
+
+def _resolve_storage_destination(clean_rel: str, routing: Dict[str, Any]) -> Tuple[str, bool]:
+    """Résout le chemin local cible et si la pièce est éligible à la purge cloud (dossier clôturé)."""
+    parts = [p for p in clean_rel.split("/") if p]
+    dossier_dirs = routing["dossier_dirs"]
+    dossier_statuts = routing["dossier_statuts"]
+    closed_statuses = routing["closed_dossier_statuses"]
+    conv_scan_dirs = routing["conv_scan_dirs"]
+    sport_doc_meta_by_path = routing["sport_doc_meta_by_path"]
+    sport_dir_by_struct = routing["sport_dir_by_struct"]
+    justif_meta_by_path = routing["justif_meta_by_path"]
+    structs_by_id = routing["structs_by_id"]
+
+    if clean_rel in conv_scan_dirs:
+        conv_dir, is_closed = conv_scan_dirs[clean_rel]
+        fname = sanitize_name(parts[-1] if parts else "convention_signee.pdf", 80)
+        return f"{conv_dir}/Conventions_Signees/{fname}", is_closed
+
+    if clean_rel in sport_doc_meta_by_path:
+        target_dir, dest_fname, is_closed = sport_doc_meta_by_path[clean_rel]
+        return f"{target_dir}/Justificatifs/{dest_fname}", is_closed
+
+    if clean_rel in justif_meta_by_path:
+        target_dir, dest_fname, is_closed = justif_meta_by_path[clean_rel]
+        return f"{target_dir}/Justificatifs/{dest_fname}", is_closed
+
+    dossier_key = None
+    sub_parts: List[str] = []
+    if len(parts) > 1 and parts[0] in dossier_dirs:
+        dossier_key = parts[0]
+        sub_parts = parts[1:]
+    elif len(parts) > 2 and parts[1] in dossier_dirs:
+        dossier_key = parts[1]
+        sub_parts = parts[2:]
+    if dossier_key:
+        safe_sub = [sanitize_name(p, 80) for p in sub_parts if p] or ["document.pdf"]
+        return (
+            f"{dossier_dirs[dossier_key]}/Justificatifs/{'/'.join(safe_sub)}",
+            dossier_statuts.get(dossier_key, "") in closed_statuses,
+        )
+
+    if len(parts) >= 3 and parts[1].lower() == "sport2027" and parts[0] in sport_dir_by_struct:
+        target_dir, is_closed = sport_dir_by_struct[parts[0]]
+        fname = sanitize_name(parts[-1] if parts else "document.pdf", 80)
+        return f"{target_dir}/Justificatifs/SPORT_{fname}", is_closed
+
+    if len(parts) >= 2 and parts[0] in structs_by_id:
+        n_asso = sanitize_name(structs_by_id[parts[0]].get("nom_officiel") or "Association", 45)
+        safe_sub = [sanitize_name(p, 80) for p in parts[1:] if p] or ["document.pdf"]
+        return f"Associations/{n_asso}/Justificatifs/{'/'.join(safe_sub)}", False
+
+    safe_rel = "/".join(sanitize_name(part, 80) for part in parts)
+    return f"Justificatifs_Storage/{safe_rel}", False
+
+
 def compute_sync_plan(
     dataset: Dict[str, List[Dict[str, Any]]],
     layout_mode: str = "ANNEE_POLE",
@@ -546,6 +726,8 @@ def compute_sync_plan(
     enfance_docs_blobs: Optional[List[Tuple[Dict[str, Any], bytes]]] = None,
     out_enfance_rel_paths: Optional[set] = None,
     allowed_pole_code: Optional[str] = None,
+    out_purgeable_rels: Optional[set] = None,
+    out_enfance_source_map: Optional[Dict[str, str]] = None,
 ) -> Dict[str, bytes]:
     """Construit la carte complète {chemin_relatif_posix: contenu_octets} à synchroniser."""
     files: Dict[str, bytes] = {}
@@ -703,51 +885,19 @@ def compute_sync_plan(
         files[f"{nat_prefix}/{nom_asso}/Attestation_Aides_Nature_{yr_int}.html"] = build_attestation_nature_html(struct, yr_int, lines)
 
     # 3. Pièces justificatives & scans conventions (Supabase Storage — relais avec classement par dossier)
-    conv_scan_dirs: Dict[str, str] = {}
-    for c in dataset.get("conventions", []):
-        scan_p = normalize_storage_path(str(c.get("scan_storage_path") or ""))
-        if not scan_p:
-            continue
-        did = str(c.get("dossier_id") or "")
-        if did and did in dossier_dirs:
-            conv_scan_dirs[scan_p] = dossier_dirs[did]
-        elif not did:
-            pole = poles_by_id.get(c.get("pole_id") or "", {})
-            p_code = sanitize_name(pole.get("code") or "CONVENTIONS", 30)
-            if allowed_pole_code and p_code != allowed_pole_code:
-                continue
-            yr_c = str((c.get("date_debut") or "2027")[:4])
-            st = structs_by_id.get(c.get("structure_id") or "", {})
-            n_asso = sanitize_name(st.get("nom_officiel") or "Association", 45)
-            c_hex = sanitize_name(c.get("code_hex") or "ACT", 28)
-            conv_scan_dirs[scan_p] = f"{folder_prefix(yr_c, p_code)}/{n_asso}_{c_hex}"
+    routing = _build_storage_routing_context(dataset, layout_mode=layout_mode, allowed_pole_code=allowed_pole_code)
 
     if storage_blobs:
         for rel_name, content in storage_blobs.items():
             clean_rel = normalize_storage_path(rel_name)
             if not clean_rel:
                 continue
-            parts = [p for p in clean_rel.split("/") if p]
-            dossier_key = None
-            sub_parts: List[str] = []
-            if len(parts) > 1 and parts[0] in dossier_dirs:
-                dossier_key = parts[0]
-                sub_parts = parts[1:]
-            elif len(parts) > 2 and parts[1] in dossier_dirs:
-                dossier_key = parts[1]
-                sub_parts = parts[2:]
-            if clean_rel in conv_scan_dirs:
-                fname = sanitize_name(parts[-1] if parts else "convention_signee.pdf", 80)
-                dest_rel = f"{conv_scan_dirs[clean_rel]}/Conventions_Signees/{fname}"
-            elif dossier_key:
-                safe_sub = [sanitize_name(p, 80) for p in sub_parts if p] or ["document.pdf"]
-                dest_rel = f"{dossier_dirs[dossier_key]}/Justificatifs/{'/'.join(safe_sub)}"
-            else:
-                safe_rel = "/".join(sanitize_name(part, 80) for part in parts)
-                dest_rel = f"Justificatifs_Storage/{safe_rel}"
+            dest_rel, is_purgeable = _resolve_storage_destination(clean_rel, routing)
             files[dest_rel] = content
             if out_storage_rel_map is not None:
                 out_storage_rel_map[dest_rel] = clean_rel
+            if out_purgeable_rels is not None and is_purgeable:
+                out_purgeable_rels.add(dest_rel)
 
     # 4. Pièces Enfance-Jeunesse 2027 (demandesub2027_docs — copie seule, jamais purgées du cloud)
     if enfance_docs_blobs:
@@ -771,6 +921,8 @@ def compute_sync_plan(
             files[dest_rel] = content
             if out_enfance_rel_paths is not None:
                 out_enfance_rel_paths.add(dest_rel)
+            if out_enfance_source_map is not None and doc_meta.get("storage_path"):
+                out_enfance_source_map[dest_rel] = normalize_storage_path(str(doc_meta.get("storage_path")), bucket="demandesub2027_docs")
 
     return files
 
@@ -826,6 +978,7 @@ def sync_folder(
 
         old_scope_managed: Dict[str, str] = dict(managed_by_scope.get(scope_key) or {})
         archived_storage: Dict[str, str] = dict(old_manifest.get("archived_storage") or {})
+        storage_path_map: Dict[str, str] = dict(old_manifest.get("storage_path_map") or {})
 
         api = client
         storage_blobs: Dict[str, bytes] = {}
@@ -838,6 +991,7 @@ def sync_folder(
                 "structures": api.fetch_table("structures"),
                 "dossiers_subventions": api.fetch_table("dossiers_subventions"),
                 "conventions": api.fetch_table("conventions"),
+                "justificatifs_dossiers": api.fetch_table("justificatifs_dossiers", select="id,dossier_id,type_piece,nom_fichier,storage_path", optional=True),
                 "types_prestations_nature": api.fetch_table("types_prestations_nature", optional=True),
                 "prestations_nature_consommees": api.fetch_table("prestations_nature_consommees"),
                 "interventions_techniques": api.fetch_table("interventions_techniques", optional=True),
@@ -845,15 +999,21 @@ def sync_folder(
             if allowed_pole_code in (None, "ENFANCE"):
                 dataset["demandesub2027_dossiers"] = api.fetch_table("demandesub2027_dossiers", select="id,portail_dossier_id", optional=True)
                 dataset["demandesub2027_documents"] = api.fetch_table("demandesub2027_documents", optional=True)
+            if allowed_pole_code in (None, "SPORT"):
+                dataset["sport_dossiers_2027"] = api.fetch_table("sport_dossiers_2027", select="id,structure_id,portail_dossier_id,annee,nom_club,statut", optional=True)
+                dataset["sport_documents_2027"] = api.fetch_table("sport_documents_2027", select="id,dossier_id,doc_type,file_name,storage_path", optional=True)
             if download_storage:
                 poles_map = {p["id"]: p for p in dataset.get("poles", []) if p.get("id")}
                 allowed_dossier_ids = set()
+                allowed_sport_struct_ids = set()
                 for d in dataset.get("dossiers_subventions", []):
                     if not d.get("id"):
                         continue
                     d_pole = sanitize_name(poles_map.get(d.get("pole_id") or "", {}).get("code") or "AUTRE", 30)
                     if not allowed_pole_code or d_pole == allowed_pole_code:
                         allowed_dossier_ids.add(str(d["id"]))
+                        if d_pole == "SPORT" and d.get("structure_id"):
+                            allowed_sport_struct_ids.add(str(d["structure_id"]))
                 allowed_conv_scans = set()
                 for c in dataset.get("conventions", []):
                     sp = normalize_storage_path(str(c.get("scan_storage_path") or ""))
@@ -862,6 +1022,16 @@ def sync_folder(
                     c_pole = sanitize_name(poles_map.get(c.get("pole_id") or "", {}).get("code") or "AUTRE", 30)
                     if not allowed_pole_code or c_pole == allowed_pole_code:
                         allowed_conv_scans.add(sp)
+                allowed_justif_paths = {
+                    normalize_storage_path(str(j.get("storage_path") or ""))
+                    for j in dataset.get("justificatifs_dossiers", [])
+                    if j.get("storage_path") and str(j.get("dossier_id") or "") in allowed_dossier_ids
+                }
+                allowed_sport_doc_paths = {
+                    normalize_storage_path(str(sd.get("storage_path") or ""))
+                    for sd in dataset.get("sport_documents_2027", [])
+                    if sd.get("storage_path")
+                }
 
                 for obj in api.list_storage_files():
                     name = obj.get("name")
@@ -873,7 +1043,12 @@ def sync_folder(
                         segs = [s for s in clean_name.split("/") if s]
                         matches_dossier = (segs and segs[0] in allowed_dossier_ids) or (len(segs) > 1 and segs[1] in allowed_dossier_ids)
                         matches_conv_scan = clean_name in allowed_conv_scans
-                        if not matches_dossier and not matches_conv_scan:
+                        matches_justif = clean_name in allowed_justif_paths
+                        matches_sport = allowed_pole_code == "SPORT" and (
+                            clean_name in allowed_sport_doc_paths
+                            or (len(segs) >= 3 and segs[1].lower() == "sport2027" and (not allowed_sport_struct_ids or segs[0] in allowed_sport_struct_ids))
+                        )
+                        if not matches_dossier and not matches_conv_scan and not matches_justif and not matches_sport:
                             continue
                     blob = api.download_storage_file("justificatifs-subventions", clean_name)
                     if blob is not None:
@@ -897,6 +1072,8 @@ def sync_folder(
 
         storage_rel_map: Dict[str, str] = {}
         enfance_rel_paths: set = set()
+        purgeable_rels: set = set()
+        enfance_source_map: Dict[str, str] = {}
         desired_files = compute_sync_plan(
             dataset,
             layout_mode=layout_mode,
@@ -905,6 +1082,8 @@ def sync_folder(
             enfance_docs_blobs=enfance_docs_blobs,
             out_enfance_rel_paths=enfance_rel_paths,
             allowed_pole_code=allowed_pole_code,
+            out_purgeable_rels=purgeable_rels,
+            out_enfance_source_map=enfance_source_map,
         )
 
         written = 0
@@ -932,6 +1111,10 @@ def sync_folder(
                 if os.path.isfile(dest_l) and sha256_file(dest) == digest:
                     archived_storage[rel_posix] = digest
                     old_scope_managed.pop(rel_posix, None)
+                    src_spath = enfance_source_map.get(rel_posix)
+                    if src_spath:
+                        storage_path_map[f"demandesub2027_docs:{src_spath}"] = rel_posix
+                        storage_path_map[src_spath] = rel_posix
                 continue
 
             if rel_posix in storage_rel_map:
@@ -948,8 +1131,11 @@ def sync_folder(
                 if disk_verified:
                     archived_storage[rel_posix] = digest
                     old_scope_managed.pop(rel_posix, None)
-                    if purge_storage and api is not None:
-                        remote_name = storage_rel_map[rel_posix]
+                    remote_name = storage_rel_map[rel_posix]
+                    storage_path_map[remote_name] = rel_posix
+                    storage_path_map[f"justificatifs-subventions:{remote_name}"] = rel_posix
+                    # Garde-fou : ne purger du cloud que les pièces appartenant à un dossier clôturé
+                    if purge_storage and api is not None and rel_posix in purgeable_rels:
                         if api.delete_storage_file("justificatifs-subventions", remote_name):
                             purged_from_cloud += 1
                 continue
@@ -960,6 +1146,43 @@ def sync_folder(
                 continue
             atomic_write_bytes(dest, content)
             written += 1
+
+        # Auto-reclassement local des anciens fichiers déjà purgés du cloud placés sous Justificatifs_Storage/
+        routing = _build_storage_routing_context(dataset, layout_mode=layout_mode, allowed_pole_code=allowed_pole_code)
+        for old_arch_rel in sorted(list(archived_storage.keys())):
+            if not old_arch_rel.startswith("Justificatifs_Storage/"):
+                continue
+            remote_guess = old_arch_rel[len("Justificatifs_Storage/"):]
+            new_rel, _ = _resolve_storage_destination(remote_guess, routing)
+            if not new_rel or new_rel == old_arch_rel or new_rel.startswith("Justificatifs_Storage/"):
+                continue
+            try:
+                src_path = safe_resolve_under(root, *old_arch_rel.split("/"))
+                dst_path = safe_resolve_under(root, *new_rel.split("/"))
+            except ValueError:
+                continue
+            src_l = _win_long_path(src_path)
+            if not os.path.isfile(src_l):
+                continue
+            try:
+                data_bytes = Path(src_l).read_bytes()
+                atomic_write_bytes(dst_path, data_bytes)
+                digest_reclass = sha256_bytes(data_bytes)
+                if os.path.isfile(_win_long_path(dst_path)) and sha256_file(dst_path) == digest_reclass:
+                    os.unlink(src_l)
+                    archived_storage.pop(old_arch_rel, None)
+                    archived_storage[new_rel] = digest_reclass
+                    storage_path_map[remote_guess] = new_rel
+                    storage_path_map[f"justificatifs-subventions:{remote_guess}"] = new_rel
+                    written += 1
+                    parent = src_path.parent
+                    while parent != root and os.path.exists(_win_long_path(parent)):
+                        if os.listdir(_win_long_path(parent)):
+                            break
+                        os.rmdir(_win_long_path(parent))
+                        parent = parent.parent
+            except OSError:
+                pass
 
         # Mise à jour du manifeste cloisonné par périmètre (aucune suppression inter-pôles sur dossier partagé)
         managed_by_scope[scope_key] = dict(new_managed)
@@ -1003,6 +1226,7 @@ def sync_folder(
             "managed_files": flat_managed,
             "managed_by_scope": managed_by_scope,
             "archived_storage": archived_storage,
+            "storage_path_map": storage_path_map,
         }
         atomic_write_bytes(manifest_path, json.dumps(new_manifest, ensure_ascii=False, indent=2).encode("utf-8"))
 

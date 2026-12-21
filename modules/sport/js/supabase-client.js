@@ -136,6 +136,40 @@ export async function listSportDocuments(dossierId) {
   return Array.isArray(rows) ? rows : [];
 }
 
+export function tryOpenLocalDesktopDocument(storagePath, bucket = STORAGE_BUCKET) {
+  if (!storagePath || typeof window === 'undefined' || !window.parent || window.parent === window) {
+    return Promise.resolve({ handled: false });
+  }
+  return new Promise((resolve) => {
+    const reqId = `sport-doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const timer = setTimeout(() => {
+      window.removeEventListener('message', onMsg);
+      resolve({ handled: false });
+    }, 800);
+    const onMsg = (ev) => {
+      if (ev.origin !== window.location.origin) return;
+      const d = ev.data;
+      if (!d || d.type !== 'CCMVR_OPEN_STORAGE_DOC_RESULT' || d.request_id !== reqId) return;
+      clearTimeout(timer);
+      window.removeEventListener('message', onMsg);
+      resolve({ handled: Boolean(d.handled), local_path: d.local_path || null });
+    };
+    window.addEventListener('message', onMsg);
+    try {
+      window.parent.postMessage({
+        type: 'CCMVR_OPEN_STORAGE_DOC',
+        request_id: reqId,
+        storage_path: storagePath,
+        bucket,
+      }, window.location.origin);
+    } catch (_) {
+      clearTimeout(timer);
+      window.removeEventListener('message', onMsg);
+      resolve({ handled: false });
+    }
+  });
+}
+
 export async function getSportDocumentSignedUrl(storagePath, expiresIn = 300) {
   if (!storagePath) throw new Error('Chemin de fichier manquant.');
   const encodedPath = String(storagePath).split('/').map(encodeURIComponent).join('/');

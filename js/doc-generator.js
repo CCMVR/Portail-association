@@ -975,15 +975,59 @@ window.CCMVR.DocGenerator = {
         `;
     },
 
-    printOfficialDocument(htmlContent, documentTitle = 'Convention_CCMVR') {
-        const printWin = window.open('', '_blank', 'width=1020,height=920');
-        if (!printWin) {
+    printHtmlViaIframe(fullHtml) {
+        const old = document.getElementById('ccmvr-hidden-print-frame');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+
+        const iframe = document.createElement('iframe');
+        iframe.id = 'ccmvr-hidden-print-frame';
+        iframe.setAttribute('aria-hidden', 'true');
+        iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;pointer-events:none;';
+        document.body.appendChild(iframe);
+
+        const cleanup = () => {
+            setTimeout(() => {
+                if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+            }, 300);
+        };
+
+        let printed = false;
+        const triggerPrint = () => {
+            if (printed) return;
+            printed = true;
+            try {
+                const win = iframe.contentWindow;
+                if (!win) {
+                    cleanup();
+                    window.print();
+                    return;
+                }
+                win.onafterprint = cleanup;
+                win.focus();
+                win.print();
+                setTimeout(cleanup, 60000);
+            } catch (_) {
+                cleanup();
+                window.print();
+            }
+        };
+
+        iframe.onload = () => setTimeout(triggerPrint, 250);
+        const doc = iframe.contentDocument || iframe.contentWindow?.document;
+        if (!doc) {
+            cleanup();
             window.print();
             return;
         }
-        printWin.document.open();
-        printWin.document.write(this.wrapOfficialDocumentHTML(htmlContent, documentTitle, false));
-        printWin.document.close();
+        doc.open();
+        doc.write(fullHtml);
+        doc.close();
+        setTimeout(triggerPrint, 450);
+    },
+
+    printOfficialDocument(htmlContent, documentTitle = 'Convention_CCMVR') {
+        const fullHtml = this.wrapOfficialDocumentHTML(htmlContent, documentTitle, true);
+        this.printHtmlViaIframe(fullHtml);
     },
 
     // 4. Exportation en fichier Microsoft Word (.doc) réservée aux brouillons si autorisée

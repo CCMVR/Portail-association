@@ -117,6 +117,19 @@ window.CCMVR.Modules.ModalsAnnuaire = {
             if (!bodyEl) return;
 
             try {
+                let storagePath = doc?.storagePath || doc?.storage_path || '';
+                if (!storagePath && typeof url === 'string' && url.includes('/justificatifs-subventions/')) {
+                    const m = url.match(/\/justificatifs-subventions\/([^?]+)/);
+                    if (m && m[1]) storagePath = decodeURIComponent(m[1]);
+                }
+                if (storagePath && typeof store?.openDesktopLocalFileIfAvailable === 'function') {
+                    const localRes = await store.openDesktopLocalFileIfAvailable(storagePath, 'justificatifs-subventions');
+                    if (localRes?.opened) {
+                        this.closeModal?.();
+                        this.toast?.('📂 Document ouvert depuis le dossier local synchronisé.', 'success');
+                        return;
+                    }
+                }
                 const resolvedUrl = await this._resolveDocSignedUrl(doc);
                 const res = await window.CCMVR.FinanceEngine.fetchDocumentBlob({
                     ...doc,
@@ -399,6 +412,18 @@ window.CCMVR.Modules.ModalsAnnuaire = {
         const docId = doc.docId || doc.id || window.CCMVR.FinanceEngine?.detectDocIdFromTitle(title) || 'STATUTS';
 
         try {
+            let storagePath = doc?.storagePath || doc?.storage_path || '';
+            if (!storagePath && typeof doc?.url === 'string' && doc.url.includes('/justificatifs-subventions/')) {
+                const m = doc.url.match(/\/justificatifs-subventions\/([^?]+)/);
+                if (m && m[1]) storagePath = decodeURIComponent(m[1]);
+            }
+            if (storagePath && typeof store?.openDesktopLocalFileIfAvailable === 'function') {
+                const localRes = await store.openDesktopLocalFileIfAvailable(storagePath, 'justificatifs-subventions');
+                if (localRes?.opened) {
+                    this.toast('📂 Document ouvert depuis le dossier local synchronisé.', 'success');
+                    return;
+                }
+            }
             this.toast('📥 Récupération sécurisée du document officiel...', 'info');
             const resolvedUrl = await this._resolveDocSignedUrl(doc);
             const res = await window.CCMVR.FinanceEngine.fetchDocumentBlob({

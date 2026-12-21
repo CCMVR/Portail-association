@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 import subprocess
 import sys
@@ -19,9 +20,13 @@ from typing import Any, Dict
 import webview
 
 from sync_engine import (
+    MANIFEST_FILENAME,
     SyncLockError,
+    _win_long_path,
     load_sync_config,
+    normalize_storage_path,
     save_sync_config,
+    safe_resolve_under,
     sync_folder,
 )
 
@@ -179,6 +184,68 @@ class DesktopBridge:
         else:
             subprocess.Popen(["xdg-open", target])
         return {"ok": True}
+
+    def open_local_storage_file(
+        self, storage_path: str, bucket: str = "justificatifs-subventions"
+    ) -> Dict[str, Any]:
+        cfg = load_sync_config()
+        target = cfg.get("target_dir")
+        if not target or not os.path.isdir(target):
+            return {"found": False, "opened": False}
+        clean = normalize_storage_path(str(storage_path or ""), bucket or "justificatifs-subventions")
+        if not clean:
+            return {"found": False, "opened": False}
+
+        root = Path(target).expanduser().resolve()
+        manifest_path = root / MANIFEST_FILENAME
+        manifest: Dict[str, Any] = {}
+        if manifest_path.exists():
+            try:
+                loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    manifest = loaded
+            except Exception:
+                manifest = {}
+
+        path_map = manifest.get("storage_path_map") or {}
+        archived = manifest.get("archived_storage") or {}
+        candidates: list[str] = []
+        bucket_key = f"{bucket or 'justificatifs-subventions'}:{clean}"
+        if isinstance(path_map, dict):
+            if bucket_key in path_map:
+                candidates.append(str(path_map[bucket_key]))
+            if clean in path_map:
+                candidates.append(str(path_map[clean]))
+        candidates.append(f"Justificatifs_Storage/{clean}")
+
+        base_name = clean.split("/")[-1]
+        if base_name and isinstance(archived, dict):
+            matches = [
+                rel for rel in archived.keys()
+                if rel.endswith(f"/{base_name}") or rel.endswith(f"_{base_name}")
+            ]
+            if len(matches) == 1:
+                candidates.append(matches[0])
+
+        for rel_posix in candidates:
+            if not rel_posix:
+                continue
+            try:
+                local_path = safe_resolve_under(root, *rel_posix.split("/"))
+            except ValueError:
+                continue
+            if os.path.isfile(_win_long_path(local_path)):
+                try:
+                    if sys.platform.startswith("win"):
+                        os.startfile(str(local_path))  # type: ignore[attr-defined]
+                    elif sys.platform == "darwin":
+                        subprocess.Popen(["open", str(local_path)])
+                    else:
+                        subprocess.Popen(["xdg-open", str(local_path)])
+                    return {"found": True, "opened": True, "local_path": str(local_path)}
+                except Exception as exc:
+                    return {"found": True, "opened": False, "message": str(exc)}
+        return {"found": False, "opened": False}
 
 
 def start_background_sync_loop(bridge: DesktopBridge, stop_event: threading.Event) -> None:

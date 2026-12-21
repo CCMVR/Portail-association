@@ -120,7 +120,7 @@ function constantTimeEqualHex(a: string, b: string): boolean {
 }
 
 function sanitizePortalUrl(raw: unknown): string {
-  const fallback = "https://mjacquiot.github.io/Conventions-mutualisation-2026/";
+  const fallback = "https://ccmvr.github.io/Portail-association/";
   const str = String(raw || "").trim();
   if (!str) return fallback;
   try {
@@ -683,6 +683,16 @@ Deno.serve(async (req) => {
             })
             .eq("id", enfAsso.id);
         }
+
+        // Rattacher également les éventuels dossiers Sport 2027 historiques présents sur ce SIREN
+        await adminClient
+          .from("sport_dossiers_2027")
+          .update({
+            structure_id: savedStruct!.id,
+            updated_at: nowIso,
+          })
+          .eq("siren", siren)
+          .is("structure_id", null);
 
         await adminClient.from("ccmvr_otps").update({ consumed_at: nowIso, user_id: newUserId }).eq("id", otpRow.id);
       } catch (dbErr) {

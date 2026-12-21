@@ -230,14 +230,15 @@ window.CCMVR.NotificationService = {
         const nomAsso = structure?.nom_officiel || 'Association';
         const formattedMontant = window.CCMVR.FinanceEngine.formatCurrency(montant);
         const codeDossier = dossier.code_hex || dossier.id?.substring(0, 8);
-        const refDelib = delibRef || window.CCMVR.CONFIG.DELIBERATION_CADRE || 'Délibération du Conseil Communautaire 2026';
+        const anneeExercice = dossier?.annee || window.CCMVR.CONFIG.ANNEE_PAR_DEFAUT || new Date().getFullYear();
+        const refDelib = delibRef || window.CCMVR.CONFIG.DELIBERATION_CADRE || `Délibération du Conseil Communautaire ${anneeExercice}`;
 
         const subject = `[CCMVR] Subvention adoptée en Conseil Communautaire — ${nomAsso} (${formattedMontant})`;
         const contentHtml = `
             <p style="font-size: 15px; color: #1e293b; margin-top: 0;">Madame, Monsieur le Président,</p>
             <p style="font-size: 14px; color: #334155; line-height: 1.6;">
                 Nous avons le plaisir de vous informer que le <b>Conseil Communautaire de la Communauté de Communes Marches du Velay Rochebaron</b> 
-                a officiellement adopté l'attribution de votre concours public pour l'exercice <b>2026/2027</b>.
+                a officiellement adopté l'attribution de votre concours public pour l'exercice <b>${esc(anneeExercice)}</b>.
             </p>
 
             <div style="background: #f0fdfa; border-left: 4px solid #0f766e; padding: 18px; border-radius: 8px; margin: 20px 0;">

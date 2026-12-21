@@ -24,7 +24,7 @@ SPORT_DIR = ROOT_DIR / "module sport"
 
 CLUB_FILES = [
     ("1- TIR A L'ARC", "3-_grille_devaluation_subventions_sportives_2025-2026_0.xlsx", "LES ARCHERS DE LA JEUNE LOIRE", "510773112"),
-    ("2- ESCALADE", "3-_grille_devaluation_subventions_sportives_2025-2026 Monistrol Verticale.xlsx", "MONISTROL VERTICALE", None),
+    ("2- ESCALADE", "3-_grille_devaluation_subventions_sportives_2025-2026 Monistrol Verticale.xlsx", "MONISTROL VERTICALE", "437883671"),
     ("3- ATHLE 43", "3-_grille_devaluation_subventions_sportives_2025-2026_athle43_3.xlsx", "ATHLE 43", "437922529"),
     ("4- ACSM", "03_Grille_Evaluation_subventions_sportives_2025-2026_ACSM_version-corrigee_CM.xlsx", "ATHLETIC CLUB SECTEUR MONISTROL (ACSM)", "814888715"),
     ("5- REVE XV", "3-_grille_devaluation_subventions_sportives_2025-2026 VF.xlsx", "RUGBY ENTENTE VELAY EST (REVE XV)", "494186349"),
@@ -109,8 +109,19 @@ def extract_club_grille(xlsx_path: Path, default_name: str):
                 be_sal_2e.append({"nom_prenom": np, "diplome": str(ws2.cell(r, 4).value or "").strip(), "heures_mensuelles": h})
         for r in range(17, ws2.max_row + 1):
             np = str(ws2.cell(r, 1).value or "").strip()
-            if np and "total" not in np.lower():
-                form_2f.append({"nom_prenom": np, "intitule": str(ws2.cell(r, 4).value or "").strip()})
+            intit = str(ws2.cell(r, 4).value or "").strip()
+            np_low = np.lower()
+            if (
+                np
+                and "total" not in np_low
+                and not np_low.startswith("f-")
+                and "formation des b" not in np_low
+                and "nom / pr" not in np_low
+                and "nom/pr" not in np_low
+                and "plafond" not in np_low
+                and intit.lower() not in {"nature du be", "intitulé", "intitule"}
+            ):
+                form_2f.append({"nom_prenom": np, "intitule": intit})
 
     # Sheet 3-4: Volet 3 & 4
     act_3a, mat_3b, sel_4b = [], [], []
@@ -119,8 +130,14 @@ def extract_club_grille(xlsx_path: Path, default_name: str):
         ws3 = wb[wb.sheetnames[2]]
         for r in range(4, 6):
             nat = str(ws3.cell(r, 1).value or "").strip()
-            if nat and "exemple" not in nat.lower():
-                act_3a.append({"nature": nat, "public_cible": str(ws3.cell(r, 4).value or "").strip(), "sport_adapte": "adapt" in nat.lower()})
+            nat_low = nat.lower()
+            if (
+                nat
+                and "exemple" not in nat_low
+                and bool(nat.strip(" -–—_./"))
+                and nat_low not in {"néant", "neant", "aucun", "aucune", "ras", "n/a"}
+            ):
+                act_3a.append({"nature": nat, "public_cible": str(ws3.cell(r, 4).value or "").strip(), "sport_adapte": "adapt" in nat_low})
         for r in range(8, 11):
             nat = str(ws3.cell(r, 1).value or "").strip()
             mt = num(ws3.cell(r, 6).value)
@@ -269,8 +286,8 @@ def main():
             "nom_club": info["nom_club"],
             "statut": "non_commence",
             "historique_2026_json": histo,
-            "total_points": info["total_points"],
-            "total_aides_directes": info["total_aides_directes"],
+            "total_points": 0,
+            "total_aides_directes": 0,
         }
         eid = by_name.get(info["nom_club"].upper())
         if eid:

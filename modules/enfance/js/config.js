@@ -6,7 +6,7 @@ export const SUPABASE_PUBLISHABLE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ey
 
 export const ADMIN_EMAIL = 'controle@ccmvr.fr';
 export const PORTAL_EMBEDDED_ROLES = ['admin', 'pole_metier', 'elu', 'association'];
-export const SUPPORT_EMAIL = 'mjacquiot@marchesduvelayrochebaron.fr';
+export const SUPPORT_EMAIL = 'contact@marchesduvelayrochebaron.fr';
 export const STORAGE_BUCKET = 'demandesub2027_docs';
 export const MAX_FILE_BYTES = 3 * 1024 * 1024; // 3 Mo
 export const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];

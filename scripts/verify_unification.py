@@ -1,12 +1,12 @@
 """
-Audit statique & anti-régression du Portail CCMVR v6.4.2.
+Audit statique & anti-régression du Portail CCMVR v6.4.4.
 Vérifie :
 - Références HTML / SW / ES6 (Enfance & Sport) et synchronisation exhaustive index.html <-> sw.js
 - Splits modulaires (app-asso*, app-pole*, store*) et async/await critiques
 - Lexer JS complet : délimiteurs + détection redéclarations const/let dans un même bloc
 - Collisions de méthodes et propriétés dans Object.assign(CCMVR.App, ...)
 - Références d'appels CCMVR.App.*(), Store.*(), FinanceEngine.*(), DocGenerator.*(), NotificationService.*()
-- SQL (00 à 12), sécurité Git, et cohérence documentaire (.md)
+- SQL (00 à 14), sécurité Git, et cohérence documentaire (.md)
 - Exécution moteur V8 réel optionnelle via --browser
 """
 
@@ -206,6 +206,7 @@ def check_sql_sanity():
         "sql/11_sport_2027_hotfix.sql",
         "sql/12_sport_rls_consolidation_v6_4_2.sql",
         "sql/13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql",
+        "sql/14_prelaunch_hardening_v6_4_4.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name
@@ -675,8 +676,8 @@ def check_object_assign_and_api_calls():
 
 def check_docs_coherence():
     doc_checks = [
-        ("README.md", ["6.4.3", "13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql", "app-sport-bridge.js"]),
-        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.4.3", "13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql", "app-sport-bridge.js"]),
+        ("README.md", ["6.4.4", "14_prelaunch_hardening_v6_4_4.sql", "app-sport-bridge.js"]),
+        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.4.4", "14_prelaunch_hardening_v6_4_4.sql", "app-sport-bridge.js"]),
     ]
     for rel, markers in doc_checks:
         p = ROOT / rel
@@ -686,7 +687,7 @@ def check_docs_coherence():
         txt = p.read_text(encoding="utf-8")
         for mk in markers:
             if mk not in txt:
-                errors.append(f"[Doc:{rel}] Marqueur v6.4.2 manquant : {mk}")
+                errors.append(f"[Doc:{rel}] Marqueur v6.4.4 manquant : {mk}")
 
 
 def main():

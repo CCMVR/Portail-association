@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 11 décembre 2026 (v6.4.3 — Retours terrain Pirouette : uploads Enfance & Sport, synchro 10 pièces Le Compte Asso, barèmes 2027 réels en audit, clé % recettes, résultats hors 86, hub épuré & RLS `sql/13`)*
+*Dernière mise à jour : 21 décembre 2026 (v6.4.4 — Durcissement pré-lancement public : verrou Sport 2027 post-soumission, droits vues, purge grille Sport, rattachement Sport auto à l'inscription & nettoyage config)*
 
 ---
 
@@ -108,7 +108,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.4.3)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 13)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 14)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
 │   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
@@ -122,7 +122,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── 10_module_sport_2027.sql             # v6.4.0 : tables Sport 2027, vue Élus, simulateur & pont atomique Portail
 │   ├── 11_sport_2027_hotfix.sql             # v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
 │   ├── 12_sport_rls_consolidation_v6_4_2.sql # v6.4.2 : consolidation RLS Sport & lecture pièces Élus
-│   └── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # v6.4.3 : uploads Enfance Storage RLS, synchro 10 pièces & retour INCOMPLET
+│   ├── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # v6.4.3 : uploads Enfance Storage RLS, synchro 10 pièces & retour INCOMPLET
+│   └── 14_prelaunch_hardening_v6_4_4.sql # v6.4.4 : verrou Sport 2027 post-soumission, droits vues & purge grille Sport
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -198,7 +199,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
   * `economie@ccmvr.fr` : Pôle Développement Économique (`role = 'pole_metier'`, `pole_code = 'ECONOMIE'`)
   * `accueil@ccmvr.fr` : Service Accueil Minibus (`role = 'pole_accueil'`, `pole_code = 'ACCUEIL'`)
   * `batiments@ccmvr.fr` : Pôle Bâtiments & Logistique (`role = 'pole_batiments'`, `pole_code = 'BATIMENTS'`)
-  * `technique@ccmvr.fr` : Chef des Services Techniques (`role = 'service_technique'`, `pole_code = 'TECHNIQUE'`)
+  * `<identifiant>@tech.ccmvr.local` (ex. `j.andre@tech.ccmvr.local`) : Chef des Services Techniques (`role = 'service_technique'`, `pole_code = 'TECHNIQUE'`, géré via `manage-tech-agent`)
   * **Agents Techniques terrain (`role = 'agent_technique'`)** : créés depuis l'interface *Équipe Tech, Sites & Tarif* (Edge Function `manage-tech-agent` créant un compte Auth `<identifiant>@tech.ccmvr.local` avec code ≥ 6 caractères)
   * `elus@ccmvr.fr` : Élus & Commission (`role = 'elu'`, lecture seule stricte)
   * **Associations externes (`role = 'association'`)** : pré-créées en masse pour la campagne 2027 via `import_unifie_enfance_2027.py --provision-accounts` ou créées en autonomie par SIRET/SIREN
@@ -207,9 +208,9 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ---
 
-## 🚀 Mise en Production v6.4.3 (Checklist Complète)
+## 🚀 Mise en Production v6.4.4 (Checklist Complète)
 
-1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/12_sport_rls_consolidation_v6_4_2.sql`, scripts idempotents).
+1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/14_prelaunch_hardening_v6_4_4.sql`, scripts idempotents).
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :
    ```powershell
    supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_PORTAL_ORIGINS=https://ccmvr.github.io,http://127.0.0.1
@@ -225,7 +226,7 @@ Portail-association/ (Racine du dépôt & de l'application web)
    python scripts/import_unifie_enfance_2027.py --apply --provision-accounts
    ```
    *(Génère `scripts/publipostage_portail_2027.csv` localement, ignoré par Git).*
-5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-4-2` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
+5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-4-4` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
 
 ---
 

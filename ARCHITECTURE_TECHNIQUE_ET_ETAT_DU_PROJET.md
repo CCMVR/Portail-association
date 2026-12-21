@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 11 décembre 2026 (v6.4.3 — Retours terrain : uploads Enfance & Sport, synchro 10 pièces, barèmes réels 2027 en audit, clé % recettes, résultats hors 86 & RLS `sql/13`)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 21 décembre 2026 (v6.4.4 — Durcissement pré-lancement public : verrou Sport 2027 post-soumission, droits vues, purge grille Sport, rattachement Sport auto & nettoyage config)*
 
 ---
 
@@ -26,7 +26,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.4.3)
 ├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.4.3)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 13)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 14)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -40,7 +40,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 10_module_sport_2027.sql                 # Migration v6.4.0 : tables sport_campagnes_config, sport_dossiers_2027, sport_documents_2027, vue Élus & RPCs atomiques
 │   ├── 11_sport_2027_hotfix.sql                 # Migration v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
 │   ├── 12_sport_rls_consolidation_v6_4_2.sql    # Migration v6.4.2 : consolidation RLS Sport (suppression policies permissives multiples) & lecture pièces Élus
-│   └── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # Migration v6.4.3 : uploads Enfance Storage RLS, visibilité 10 pièces pôles & Supervision INCOMPLET
+│   ├── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # Migration v6.4.3 : uploads Enfance Storage RLS, visibilité 10 pièces pôles & Supervision INCOMPLET
+│   └── 14_prelaunch_hardening_v6_4_4.sql            # Migration v6.4.4 : verrou Sport 2027 post-soumission, droits vues, purge grille Sport & profil Enfance
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -56,7 +57,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │       ├── index.html, css/sport.css            # Point d'entrée & charte Sport 2027
 │       └── js/                                  # calcul-sport.js (7 volets + Nouveau mandat), 5 onglets, sport-dashboard.js (Simulateur & Export .xlsx)
 ├── tests/
-│   └── smoke_and_unit_tests.html                # Suite de 22 tests unitaires & smoke exécutée dans V8 réel (JS global + ES6 Enfance)
+│   └── smoke_and_unit_tests.html                # Suite de 23 tests unitaires & smoke exécutée dans V8 réel (JS global + ES6 Enfance/Sport)
 ├── scripts/
 │   ├── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local (pagination REST, vérification HTTP + SHA-256)
 │   ├── verify_unification.py                    # Audit statique CI complet + option --browser (Edge/Chrome headless)
@@ -229,7 +230,7 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 | `economie@ccmvr.fr` | `pole_metier` | `ECONOMIE` | Instruction unions commerciales, artisanat, tiers-lieux, synchro Pôle Économie. |
 | `accueil@ccmvr.fr` | `pole_accueil` | `ACCUEIL` | Gestion du calendrier minibus, états des lieux contradictoires (départ/retour) et valorisation kilométrique. |
 | `batiments@ccmvr.fr` | `pole_batiments` | `BATIMENTS` | Pointage des heures d'agents techniques, valorisation des salles/locaux, gestion équipe & tarif technique. |
-| `technique@ccmvr.fr` | `service_technique` | `TECHNIQUE` | Chef des Services Techniques : agenda partagé, création/réinitialisation codes agents, pilotage interventions. |
+| `<identifiant>@tech.ccmvr.local` (ex. `j.andre@tech.ccmvr.local`) | `service_technique` | `TECHNIQUE` | Chef des Services Techniques : agenda partagé, création/réinitialisation codes agents, pilotage interventions (géré via `manage-tech-agent`). |
 | `<identifiant>@tech.ccmvr.local` | `agent_technique` | `TECHNIQUE` | Agent technique terrain (PWA mobile, connexion identifiant + code ≥ 6 car. via `manage-tech-agent`, file hors-ligne). |
 | `elus@ccmvr.fr` | `elu` | `null` | **Consultation Commission & Conseil (100 % Lecture Seule) :** synthèse multi-pôles (`elu_synthese`), tableau & graphiques Commission Enfance 2027 (`commission-view.js`), zéro droit d'écriture/suppression/réouverture (RLS + UI). |
 | Comptes associations externes | `association` | `null` | Extranet isolé (`v_dossiers_association`) : fiche légale certifiée, multi-signataires, demande standard ou module analytique Enfance 2027 (`asso_enfance_2027`), conventions actives 2/2, accès minibus conditionné. |
@@ -302,3 +303,6 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 23. **Correctifs Retours Terrain (`v6.4.3` — 11 décembre 2026) :**
     - **Uploads, Checklist 10 Pièces & Retour Incomplet (`sql/13`) :** fonction `demandesub2027_asso_can_upload_2027()` pour débloquer l'upload RIB/Plaquette Enfance, persistance Supabase des 10 pièces Le Compte Asso dans `justificatifs_dossiers` (`dossier_id IS NULL`) visibles par les Pôles/CdG, filtre par défaut sur `Tous (10)`, et support du mode Supervision Admin dans `ccmvr_asso_update_dossier`.
     - **Enfance 2027 & Sport 2027 :** hub « Déposer une demande » épuré, zone « Remarques » agrandie, résultat hors compte 86, coloration des évolutions %, clé de répartition % recettes, sous-totaux 70–73/74 par service, autosave Sport sans écrasement de référence (`flushSave`), suppression des 4 pièces Compte Asso en doublon dans Sport, scroll top & confirmation inline, et calcul réel des barèmes Enfance 2027 / Sport 2027 dans `modals-dossier.js`.
+24. **Durcissement Pré-Lancement Public (`v6.4.4` — 21 décembre 2026) :**
+    - **Sécurité BDD & RLS (`sql/14_prelaunch_hardening_v6_4_4.sql`) :** `sport2027_submit_my_dossier_auth` exige `submit_dossiers` et bloque la re-soumission sur statut `soumis`/`valide`, `sport_documents_2027` verrouille l'écriture association après soumission, `v_sport_dossiers_2027_elu` restreinte à `SELECT` pour `authenticated`, `v_dossiers_association` filtre `notes`/`notes_internes` dans `metadata`, purge des catégories de test résiduelles dans `_SYS_GRILLES_SPORT`, et renseignement de `nom_complet` sur `enfance@ccmvr.fr`.
+    - **Edge Function `send-email` & Config :** rattachement automatique de `sport_dossiers_2027.structure_id` dès l'inscription (`complete_signup_with_otp`), URL de repli alignée sur `https://ccmvr.github.io/Portail-association/`, exercice dynamique dans `notifyDossierVotedCouncil`, e-mail support générique dans `modules/enfance/js/config.js`, et ajout de `scripts/import_sport_2026.py` dans `.githooks/pre-push`.

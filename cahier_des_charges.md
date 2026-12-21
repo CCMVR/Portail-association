@@ -5,8 +5,8 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.4.3 — Retours terrain & Consolidation (Uploads Enfance/Sport, synchro 10 pièces Le Compte Asso, barèmes 2027 réels en audit, clé % recettes, résultats hors 86, RLS `sql/13`)  
-**Date de révision :** 11 décembre 2026  
+**Version du document :** 6.4.4 — Durcissement Pré-Lancement Public (Verrou Sport 2027 post-soumission, droits vues, purge grille Sport, rattachement Sport auto & RLS `sql/14`)  
+**Date de révision :** 21 décembre 2026  
 
 ---
 
@@ -43,7 +43,7 @@ L'application repose sur un contrôle d'accès par rôles (Role-Based Access Con
 | **Pôle Développement Économique** | `economie@ccmvr.fr` | Commerces, artisanat, tiers-lieux | Instruction des associations de commerçants et initiatives économiques, Annexe 1 Économie. |
 | **Service Accueil (Minibus)** | `accueil@ccmvr.fr` | Flotte des minibus communautaires | Validation du planning des minibus, états des lieux contradictoires (départ/retour 100% textuels) et calcul automatique de l'avantage en nature. |
 | **Pôle Bâtiments & Logistique** | `batiments@ccmvr.fr` | Salles, gymnases & agents techniques | Pointage des créneaux d'occupation de locaux et des heures d'agents techniques (tarif horaire millésimé). |
-| **Chef des Services Techniques** | `technique@ccmvr.fr` | Équipe terrain & agenda partagé | Pilotage des interventions techniques, création/gestion des comptes Agents Techniques (`manage-tech-agent`), paramétrage sites et tarifs horaires millésimés. |
+| **Chef des Services Techniques** | `<identifiant>@tech.ccmvr.local` *(ex. `j.andre@tech.ccmvr.local`)* | Équipe terrain & agenda partagé | Pilotage des interventions techniques, création/gestion des comptes Agents Techniques (`manage-tech-agent`), paramétrage sites et tarifs horaires millésimés. |
 | **Agent Technique Terrain** | `<identifiant>@tech.ccmvr.local` | PWA mobile & interventions | Saisie terrain sur smartphone (mode hors-ligne + synchronisation automatique), transformation des interventions prévisionnelles en réalisées. |
 | **Élus & Commission** | `elus@ccmvr.fr` | Consultation 100 % lecture seule | Consultation transversale multi-pôles (`v_dossiers_elu`, `v_structures_elu`) et synthèse Commission Enfance 2027 (`v_demandesub2027_*_elu`) sans aucun droit d'écriture ni d'accès aux notes internes. |
 

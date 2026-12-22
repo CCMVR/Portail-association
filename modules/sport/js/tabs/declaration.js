@@ -45,7 +45,9 @@ export function renderDeclarationTab(container) {
 
       <div class="banner banner-info">
         <strong>Récapitulatif de votre demande 2027 :</strong>
-        ${fmtNum(score.totalPoints)} points • Aides directes : ${fmtEuro(score.totalAidesDirectes)} • Estimation grille : <strong>${fmtEuro(score.montantTotal)}</strong>
+        ${fmtNum(score.totalPoints)} points × ${fmtEuro(score.valeurPoint)} / pt
+        ${!score.aidesConvertiesEnPoints && score.totalAidesDirectes > 0 ? ` + Aides directes : ${fmtEuro(score.totalAidesDirectes)}` : ''}
+        • Subvention estimée : <strong>${fmtEuro(score.montantTotal)}</strong>
       </div>
 
       <h3>Pièces justificatives du dossier Sport</h3>

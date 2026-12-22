@@ -152,21 +152,25 @@ window.CCMVR.Modules.ModalsDossier = {
             </div>
         ` : `
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                ${justifsDossier.map(j => `
+                ${justifsDossier.map(j => {
+                    const rawDate = j.date_depot || j.created_at || '';
+                    const fmtDate = rawDate ? new Date(rawDate).toLocaleDateString('fr-FR') : 'Récent';
+                    return `
                     <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2 shadow-2xs">
                         <div class="min-w-0">
                             <div class="text-xs font-bold text-slate-900 truncate" title="${window.CCMVR.escapeHtml(j.nom_fichier)}">
                                 📎 ${window.CCMVR.escapeHtml(j.nom_fichier)}
                             </div>
                             <div class="text-[10px] text-slate-500">
-                                ${j.volet_id ? window.CCMVR.escapeHtml(j.volet_id.toUpperCase()) : 'Pièce'} • ${j.taille_octets ? Math.round(j.taille_octets / 1024) + ' Ko' : 'Fichier'} • Déposé le ${new Date(j.date_depot).toLocaleDateString()}
+                                ${j.volet_id ? window.CCMVR.escapeHtml(j.volet_id.toUpperCase()) : 'Pièce'} • ${j.taille_octets ? Math.round(j.taille_octets / 1024) + ' Ko' : 'Fichier'} • Déposé le ${fmtDate}
                             </div>
                         </div>
-                        <button type="button" onclick="CCMVR.App.openDocumentPreviewModal({ title: '${window.CCMVR.escapeHtml(j.nom_fichier).replace(/'/g, "\\'")}', url: '${(j.url || '').replace(/'/g, "\\'")}', storagePath: '${(j.storage_path || '').replace(/'/g, "\\'")}', date: '${new Date(j.date_depot).toLocaleDateString()}', type: 'Justificatif Subvention', source: 'Dossier #${window.CCMVR.escapeHtml(d.code_hex)}' })" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-xs font-extrabold flex items-center gap-1 transition shrink-0">
+                        <button type="button" onclick="CCMVR.App.openJustificatifById('${j.id}', '${d.id}')" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-xs font-extrabold flex items-center gap-1 transition shrink-0">
                             <i data-lucide="eye" class="w-3.5 h-3.5"></i> Voir
                         </button>
                     </div>
-                `).join('')}
+                    `;
+                }).join('')}
             </div>
         `;
 
@@ -183,15 +187,17 @@ window.CCMVR.Modules.ModalsDossier = {
             const aides = Number(d.metadata?.total_aides_directes) || 0;
             const sim = Number(d.metadata?.montant_simule) || 0;
             scoringSectionHtml = `
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="grid grid-cols-1 ${aides > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3">
                     <div class="p-3 bg-white rounded-xl border border-orange-200">
                         <span class="text-[10px] font-bold uppercase text-slate-400 block">Total Points Grille (7 Volets)</span>
                         <strong class="font-mono-code text-base text-orange-700">${pts.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} pts</strong>
                     </div>
-                    <div class="p-3 bg-white rounded-xl border border-orange-200">
-                        <span class="text-[10px] font-bold uppercase text-slate-400 block">Aides Directes (2a, 2e, 3b)</span>
-                        <strong class="font-mono-code text-base text-indigo-700">${fin.formatCurrency(aides)}</strong>
-                    </div>
+                    ${aides > 0 ? `
+                        <div class="p-3 bg-white rounded-xl border border-orange-200">
+                            <span class="text-[10px] font-bold uppercase text-slate-400 block">Aides Directes (2a, 2e, 3b)</span>
+                            <strong class="font-mono-code text-base text-indigo-700">${fin.formatCurrency(aides)}</strong>
+                        </div>
+                    ` : ''}
                     <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-300">
                         <span class="text-[10px] font-bold uppercase text-emerald-800 block">Estimation Grille Sport 2027</span>
                         <strong class="font-mono-code text-base text-emerald-800">${fin.formatCurrency(sim)}</strong>
@@ -823,8 +829,10 @@ window.CCMVR.Modules.ModalsDossier = {
                                 <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'RETOUR_CDG_POLE')" class="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition shadow-2xs" title="Renvoyer le dossier au Pôle Métier avec des réserves CdG">
                                     ↩️ Retour Pôle (Réserves CdG)
                                 </button>
-                            ` : ''}
-                            ${(isAdminRole || store.currentUser?.role === 'pole_metier') ? `
+                                <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VALIDE_COMMISSION')" class="px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-semibold transition flex items-center gap-1.5" title="Secours CDG uniquement en cas d'absence du Pôle Métier">
+                                    🏛️ Valider Commission (Secours CDG)
+                                </button>
+                            ` : store.currentUser?.role === 'pole_metier' ? `
                                 <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VALIDE_COMMISSION')" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
                                     🏛️ Valider en Commission d'Arbitrage
                                 </button>
@@ -852,9 +860,13 @@ window.CCMVR.Modules.ModalsDossier = {
 
                         ${!isReadOnlyModal && d.statut_workflow === 'VALIDE_COMMISSION' ? `
                             <span class="text-xs text-purple-800 font-bold px-2 py-1 bg-purple-50 border border-purple-200 rounded-md">Validé en Commission</span>
-                            ${(isAdminRole || store.currentUser?.role === 'pole_metier') ? `
+                            ${store.currentUser?.role === 'pole_metier' ? `
                                 <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VOTE_CONSEIL')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
                                     ★ Acter Vote Conseil & Générer Convention
+                                </button>
+                            ` : isAdminRole ? `
+                                <button type="button" onclick="CCMVR.App.executeDirectDossierDecision('${d.id}', 'VOTE_CONSEIL')" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold transition flex items-center gap-1.5" title="Secours CDG uniquement en cas d'absence du Pôle Métier">
+                                    ★ Acter Vote Conseil (Secours CDG)
                                 </button>
                             ` : ''}
                         ` : ''}
@@ -1630,6 +1642,56 @@ window.CCMVR.Modules.ModalsDossier = {
         } catch (err) {
             this.toast('Erreur : ' + err.message, 'error');
         }
+    },
+
+    openJustificatifById(justifId, dossierId) {
+        const store = window.CCMVR.Store;
+        const d = (store.state.dossiers_subventions || []).find(x => x.id === dossierId);
+        const all = [
+            ...(store.state.justificatifs_dossiers || []),
+            ...(dossierId ? (store.getJustificatifsForDossier(dossierId) || []) : [])
+        ];
+        const j = all.find(x => x.id === justifId);
+        if (!j) {
+            this.toast('Pièce justificative introuvable.', 'warning');
+            return;
+        }
+        const rawDate = j.date_depot || j.created_at || '';
+        const fmtDate = rawDate ? new Date(rawDate).toLocaleDateString('fr-FR') : 'Récent';
+        this.openDocumentPreviewModal({
+            title: j.nom_fichier || 'Pièce justificative',
+            url: j.url || '',
+            storagePath: j.storage_path || '',
+            date: fmtDate,
+            type: j.volet_id === 'complement_instruction' ? 'Pièce Complémentaire' : 'Justificatif Subvention',
+            source: d ? `Dossier #${d.code_hex}` : 'Portail CCMVR',
+            structKey: j.structure_id || d?.structure_id
+        });
+    },
+
+    openDossierComplementDoc(dossierId) {
+        const store = window.CCMVR.Store;
+        const d = (store.state.dossiers_subventions || []).find(x => x.id === dossierId);
+        if (!d) return;
+        const comp = (store.getJustificatifsForDossier(dossierId) || []).find(j => j.volet_id === 'complement_instruction');
+        if (comp) {
+            this.openJustificatifById(comp.id, dossierId);
+            return;
+        }
+        const path = d.metadata?.document_complementaire_path;
+        if (!path) {
+            this.toast('Aucune pièce complémentaire attachée à ce dossier.', 'warning');
+            return;
+        }
+        this.openDocumentPreviewModal({
+            title: d.metadata?.document_complementaire_nom || 'Pièce complémentaire',
+            url: '',
+            storagePath: path,
+            date: 'Complément',
+            type: 'Pièce Complémentaire',
+            source: `Dossier #${d.code_hex}`,
+            structKey: d.structure_id
+        });
     },
 
     async handleInstructorEmergencyUpload(input, dossierId) {

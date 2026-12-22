@@ -15,9 +15,12 @@ window.CCMVR.Modules.ModalsAnnuaire = {
             const m = rawUrl.match(/\/justificatifs-subventions\/([^?]+)/);
             if (m && m[1]) storagePath = decodeURIComponent(m[1]);
         }
-        if (storagePath && window.CCMVR?.Store?.getSignedJustificatifUrl) {
-            const signed = await window.CCMVR.Store.getSignedJustificatifUrl(storagePath);
-            if (signed) return signed;
+        if (storagePath && window.CCMVR?.Store) {
+            const fn = window.CCMVR.Store.getSignedJustificatifUrl || window.CCMVR.Store.getSignedStorageUrl;
+            if (typeof fn === 'function') {
+                const signed = await fn.call(window.CCMVR.Store, storagePath);
+                if (signed) return signed;
+            }
         }
         return rawUrl;
     },
@@ -999,6 +1002,38 @@ window.CCMVR.Modules.ModalsAnnuaire = {
                         <tbody>${rows}</tbody>
                     </table>
                 </div>
+
+                ${(() => {
+                    const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
+                    const dossierJustifs = (store.state.justificatifs_dossiers || []).filter(j => j.structure_id === s.id && j.dossier_id);
+                    if (dossierJustifs.length === 0) return '';
+                    return `
+                        <div class="border border-indigo-200 rounded-xl bg-indigo-50/40 p-3 space-y-2">
+                            <div class="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                                <i data-lucide="folder-open" class="w-4 h-4 text-indigo-600"></i>
+                                Pièces justificatives &amp; compléments de dossiers (${dossierJustifs.length})
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+                                ${dossierJustifs.map(j => {
+                                    const dRef = (store.state.dossiers_subventions || []).find(x => x.id === j.dossier_id);
+                                    const rawDate = j.date_depot || j.created_at || '';
+                                    const fmtDate = rawDate ? new Date(rawDate).toLocaleDateString('fr-FR') : 'Récent';
+                                    return `
+                                        <div class="p-2 bg-white rounded-lg border border-indigo-100 flex items-center justify-between gap-2 text-xs">
+                                            <div class="min-w-0">
+                                                <div class="font-bold text-slate-900 truncate" title="${esc(j.nom_fichier)}">📎 ${esc(j.nom_fichier)}</div>
+                                                <div class="text-[10px] text-slate-500">${dRef ? '#' + esc(dRef.code_hex) + ' • ' : ''}${esc(j.volet_id === 'complement_instruction' ? 'Complément Incomplet' : (j.volet_id || 'Justificatif'))} • ${fmtDate}</div>
+                                            </div>
+                                            <button type="button" onclick="CCMVR.App.openJustificatifById('${j.id}', '${j.dossier_id || ''}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-bold shrink-0">
+                                                👁️ Voir
+                                            </button>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    `;
+                })()}
 
                 <div class="flex items-center justify-between pt-3 border-t border-slate-200 text-xs">
                     <a href="https://lecompteasso.associations.gouv.fr/" target="_blank" rel="noopener" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition">

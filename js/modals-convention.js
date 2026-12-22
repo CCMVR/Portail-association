@@ -1015,6 +1015,62 @@ window.CCMVR.Modules.ModalsConvention = {
         this.toast('Document Word (.doc) généré et téléchargé !');
     },
 
+    _askPdfSignaturePageChoice(totalPages, fileName) {
+        return new Promise((resolve) => {
+            const existing = document.getElementById('pdf-page-picker-overlay');
+            if (existing) existing.remove();
+            const esc = window.CCMVR?.escapeHtml || ((v) => String(v ?? ''));
+            const overlay = document.createElement('div');
+            overlay.id = 'pdf-page-picker-overlay';
+            overlay.className = 'fixed inset-0 z-[70] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4';
+            overlay.innerHTML = `
+                <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-slate-900">📄 PDF scanné multipage (${totalPages} pages)</h3>
+                            <p class="text-[11px] text-slate-500 truncate max-w-xs">${esc(fileName)}</p>
+                        </div>
+                        <button type="button" id="pdf-picker-close" class="p-1 text-slate-400 hover:text-slate-700 rounded-lg">✕</button>
+                    </div>
+                    <p class="text-xs text-slate-700 leading-relaxed">
+                        Quelle page contient la feuille de signature de Madame la Présidente ?
+                        <span class="block text-[11px] text-slate-500 mt-1">Par défaut : la dernière page (${totalPages}). Saisissez ${Math.max(1, totalPages - 1)} si votre scanner recto-verso a ajouté une page blanche finale.</span>
+                    </p>
+                    <div class="flex items-center gap-2">
+                        <label for="pdf-picker-page-input" class="text-xs font-bold text-slate-700">Page à extraire :</label>
+                        <input type="number" id="pdf-picker-page-input" min="1" max="${totalPages}" value="${totalPages}" class="w-20 px-2.5 py-1.5 text-sm font-mono-code font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                        <button type="button" id="pdf-picker-last-btn" class="px-2 py-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md">p.${totalPages}</button>
+                        ${totalPages > 1 ? `<button type="button" id="pdf-picker-prev-btn" class="px-2 py-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md">p.${totalPages - 1}</button>` : ''}
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" id="pdf-picker-full-btn" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold transition">
+                            📎 Importer tout le PDF (${totalPages} p.)
+                        </button>
+                        <div class="flex items-center gap-2 justify-end">
+                            <button type="button" id="pdf-picker-cancel-btn" class="px-3 py-2 text-slate-600 hover:text-slate-900 text-xs font-semibold">Annuler</button>
+                            <button type="button" id="pdf-picker-extract-btn" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg text-xs font-extrabold shadow-xs transition">
+                                ✂️ Extraire cette page
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(overlay);
+            const inp = document.getElementById('pdf-picker-page-input');
+            const finish = (val) => { overlay.remove(); resolve(val); };
+            document.getElementById('pdf-picker-close').onclick = () => finish(null);
+            document.getElementById('pdf-picker-cancel-btn').onclick = () => finish(null);
+            document.getElementById('pdf-picker-last-btn').onclick = () => { if (inp) inp.value = String(totalPages); };
+            const prevBtn = document.getElementById('pdf-picker-prev-btn');
+            if (prevBtn) prevBtn.onclick = () => { if (inp) inp.value = String(Math.max(1, totalPages - 1)); };
+            document.getElementById('pdf-picker-full-btn').onclick = () => finish({ mode: 'full' });
+            document.getElementById('pdf-picker-extract-btn').onclick = () => {
+                const n = Math.max(1, Math.min(totalPages, parseInt(inp?.value || String(totalPages), 10) || totalPages));
+                finish({ mode: 'extract', page: n });
+            };
+        });
+    },
+
     async handleUploadSignedConventionScan(inputEl, convId) {
         const file = inputEl?.files?.[0];
         if (!file || !convId) return;
@@ -1029,35 +1085,43 @@ window.CCMVR.Modules.ModalsConvention = {
             const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
             if (isPdf && window.PDFLib && window.PDFLib.PDFDocument) {
-                const arrayBuffer = await file.arrayBuffer();
-                const srcDoc = await window.PDFLib.PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
-                const totalPages = srcDoc.getPageCount();
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const srcDoc = await window.PDFLib.PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+                    const totalPages = srcDoc.getPageCount();
 
-                if (totalPages > 1) {
-                    const chosenInput = window.prompt(
-                        `Ce PDF scanné contient ${totalPages} pages.\n` +
-                        `Quelle page contient la feuille de signature de Madame la Présidente ?\n` +
-                        `(Par défaut : la dernière page ${totalPages} — saisissez ${totalPages - 1} si votre scanner recto-verso a ajouté une page blanche finale)`,
-                        String(totalPages)
-                    );
-                    if (chosenInput === null) return;
-                    const chosenNum = Math.max(1, Math.min(totalPages, parseInt(chosenInput, 10) || totalPages));
-                    const singleDoc = await window.PDFLib.PDFDocument.create();
-                    const [pickedPage] = await singleDoc.copyPages(srcDoc, [chosenNum - 1]);
-                    singleDoc.addPage(pickedPage);
+                    if (totalPages > 1) {
+                        const choice = await this._askPdfSignaturePageChoice(totalPages, file.name);
+                        if (!choice) return;
+                        if (choice.mode === 'extract') {
+                            const chosenNum = choice.page;
+                            const singleDoc = await window.PDFLib.PDFDocument.create();
+                            const [pickedPage] = await singleDoc.copyPages(srcDoc, [chosenNum - 1]);
+                            singleDoc.addPage(pickedPage);
 
-                    const pdfBytes = await singleDoc.save();
-                    finalFileName = `${file.name.replace(/\.pdf$/i, '')}_page_${chosenNum}_sur_${totalPages}_signee.pdf`;
-                    uploadFile = new File([pdfBytes], finalFileName, { type: 'application/pdf' });
-                    stamp = `${finalFileName} (feuille signature p.${chosenNum}/${totalPages} extraite le ${new Date().toLocaleDateString('fr-FR')})`;
+                            const pdfBytes = await singleDoc.save();
+                            finalFileName = `${file.name.replace(/\.pdf$/i, '')}_page_${chosenNum}_sur_${totalPages}_signee.pdf`;
+                            uploadFile = new File([pdfBytes], finalFileName, { type: 'application/pdf' });
+                            stamp = `${finalFileName} (feuille signature p.${chosenNum}/${totalPages} extraite le ${new Date().toLocaleDateString('fr-FR')})`;
 
-                    const origKb = Math.round(file.size / 1024);
-                    const finalKb = Math.round(pdfBytes.byteLength / 1024);
-                    const pctSaved = Math.max(0, Math.round((1 - (pdfBytes.byteLength / file.size)) * 100));
-                    this.toast(`✓ Scan multipage analysé (${totalPages} pages) : la feuille de signature (p.${chosenNum}/${totalPages}) a été extraite (${finalKb} Ko au lieu de ${origKb} Ko, -${pctSaved}%) !`, 'success');
-                } else {
-                    stamp = `${file.name} (déposé le ${new Date().toLocaleDateString('fr-FR')})`;
-                    this.toast(`✓ Feuille de signature scannée archivée (${Math.round(file.size / 1024)} Ko) !`, 'success');
+                            const origKb = Math.round(file.size / 1024);
+                            const finalKb = Math.round(pdfBytes.byteLength / 1024);
+                            const pctSaved = Math.max(0, Math.round((1 - (pdfBytes.byteLength / file.size)) * 100));
+                            this.toast(`✓ Scan multipage analysé (${totalPages} pages) : la feuille de signature (p.${chosenNum}/${totalPages}) a été extraite (${finalKb} Ko au lieu de ${origKb} Ko, -${pctSaved}%) !`, 'success');
+                        } else {
+                            stamp = `${file.name} (${totalPages} pages, déposé le ${new Date().toLocaleDateString('fr-FR')})`;
+                            this.toast(`✓ PDF complet (${totalPages} pages, ${Math.round(file.size / 1024)} Ko) prêt à être archivé !`, 'success');
+                        }
+                    } else {
+                        stamp = `${file.name} (déposé le ${new Date().toLocaleDateString('fr-FR')})`;
+                        this.toast(`✓ Feuille de signature scannée archivée (${Math.round(file.size / 1024)} Ko) !`, 'success');
+                    }
+                } catch (pdfErr) {
+                    console.warn('[PDF-Lib] Extraction impossible, import du PDF original complet :', pdfErr);
+                    uploadFile = file;
+                    finalFileName = file.name;
+                    stamp = `${file.name} (PDF complet déposé le ${new Date().toLocaleDateString('fr-FR')})`;
+                    this.toast('ℹ️ Découpe automatique indisponible sur ce PDF scanné : import du fichier complet.', 'info');
                 }
             } else {
                 stamp = `${file.name} (déposé le ${new Date().toLocaleDateString('fr-FR')})`;
@@ -1097,7 +1161,11 @@ window.CCMVR.Modules.ModalsConvention = {
                 if (store.supabase) {
                     const { error: updErr } = await store.supabase
                         .from('conventions')
-                        .update({ nom_fichier_pdf: finalFileName, date_signature_ccmvr: conv.date_signature_ccmvr })
+                        .update({
+                            nom_fichier_pdf: finalFileName,
+                            date_signature_ccmvr: conv.date_signature_ccmvr,
+                            scan_storage_path: conv.scan_storage_path || null
+                        })
                         .eq('id', convId);
                     if (updErr) console.warn('Erreur mise à jour scan convention:', updErr);
                 }
@@ -1120,6 +1188,8 @@ window.CCMVR.Modules.ModalsConvention = {
         } catch (err) {
             console.error('Erreur téléversement scan:', err);
             this.toast('Erreur lors du traitement du scan : ' + (err.message || err), 'error');
+        } finally {
+            if (inputEl) inputEl.value = '';
         }
     },
 

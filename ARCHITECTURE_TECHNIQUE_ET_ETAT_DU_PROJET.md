@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 21 décembre 2026 (v6.5.1 — Desktop & Ergonomie Terrain : bouton Actualiser, impression iframe, classement Sport par association, ouverture locale prioritaire Desktop & garde-fou purge cloud)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 22 décembre 2026 (v6.6.0 — Retours Test Pôle Sport & Demandes d'Avance 25 % CDG ; migration `sql/16_v6_6_0_sport_workflow_avances.sql`)*
 
 ---
 
@@ -42,7 +42,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 12_sport_rls_consolidation_v6_4_2.sql    # Migration v6.4.2 : consolidation RLS Sport (suppression policies permissives multiples) & lecture pièces Élus
 │   ├── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # Migration v6.4.3 : uploads Enfance Storage RLS, visibilité 10 pièces pôles & Supervision INCOMPLET
 │   ├── 14_prelaunch_hardening_v6_4_4.sql            # Migration v6.4.4 : verrou Sport 2027 post-soumission, droits vues, purge grille Sport & profil Enfance
-│   └── 15_v6_5_0_field_fixes.sql                  # Migration v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso & migration historique
+│   ├── 15_v6_5_0_field_fixes.sql                  # Migration v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso & migration historique
+│   └── 16_v6_6_0_sport_workflow_avances.sql       # Migration v6.6.0 : déblocage Commission/Conseil Pôle, Sport 5,10 € + conversion aides, scans 25 Mo & tables avances 25 %
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4

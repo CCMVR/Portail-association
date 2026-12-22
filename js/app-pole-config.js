@@ -31,7 +31,7 @@ window.CCMVR.Modules.PoleConfig = {
                 this.currentPoleCategory = categories[0].id;
             }
             const activeCategory = categories.find(c => c.id === this.currentPoleCategory) || categories[0];
-            const valeurPoint = activeCategory.valeur_point || 5.25;
+            const valeurPoint = activeCategory.valeur_point || 5.10;
             const modeCalcul = activeCategory.mode_calcul || 'POINTS';
 
             const categoryTabsHtml = `
@@ -683,7 +683,7 @@ window.CCMVR.Modules.PoleConfig = {
                 nom: nom,
                 description: description,
                 mode_calcul: modeCalcul,
-                valeur_point: 5.25,
+                valeur_point: 5.10,
                 forfait_socle: 0,
                 volets: [
                     {
@@ -737,7 +737,7 @@ window.CCMVR.Modules.PoleConfig = {
     async handleSaveSportPointValue() {
         const input = document.getElementById('pole-sport-point-valeur');
         if (!input) return;
-        const val = parseFloat(input.value) || 5.25;
+        const val = parseFloat(input.value) || 5.10;
         const store = window.CCMVR.Store;
         const poleCode = store.currentUser?.pole_code || 'SPORT';
         const category = store.getPoleCategory(poleCode, this.currentPoleCategory);

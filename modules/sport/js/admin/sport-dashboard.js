@@ -1,9 +1,10 @@
 import { computeSportScore } from '../calcul-sport.js';
-import { DEFAULT_SPORT_BAREME, SPORT_DOC_TYPES, STATUT_LABELS } from '../config.js';
+import { DEFAULT_SPORT_BAREME, DEFAULT_VALEUR_POINT, SPORT_DOC_TYPES, STATUT_LABELS } from '../config.js';
 import {
   applyPropositionToPortail,
   getSportDocumentSignedUrl,
   listAdminSportDossiers,
+  listPortailDossierJustificatifs,
   listSportDocuments,
   saveCampagneConfig,
   setStatutStaff,
@@ -19,7 +20,7 @@ export async function renderSportAdmin(container, isElu = false, focusSiren = nu
   container.innerHTML = `<div class="card"><div class="muted">Chargement de la campagne Sport 2027…</div></div>`;
   try {
     const res = await listAdminSportDossiers(isElu);
-    adminConfig = res.config || { annee: 2027, valeur_point: 5.25, enveloppe_cible: 60000, bareme_json: { ...DEFAULT_SPORT_BAREME } };
+    adminConfig = res.config || { annee: 2027, valeur_point: DEFAULT_VALEUR_POINT, enveloppe_cible: 60000, bareme_json: { ...DEFAULT_SPORT_BAREME } };
     adminConfig.bareme_json = { ...DEFAULT_SPORT_BAREME, ...(adminConfig.bareme_json || {}) };
     adminDossiers = res.dossiers || [];
     drawDashboard(container, isElu, focusSiren);
@@ -30,36 +31,46 @@ export async function renderSportAdmin(container, isElu = false, focusSiren = nu
 
 function computeAllSimulations() {
   const b = adminConfig.bareme_json;
-  const raw = adminDossiers.map((d) => {
+  const rawBase = adminDossiers.map((d) => {
     const has2027Input = d.statut !== 'non_commence';
     const baseGrille = has2027Input ? (d.grille_json || {}) : (d.historique_2026_json?.grille_json || {});
-    const calc = computeSportScore(baseGrille, { valeur_point: 1, bareme_json: b });
+    const baseCalc = computeSportScore(baseGrille, { valeur_point: 1, bareme_json: { ...b, convertir_aides_en_points: false } });
     return {
       dossier: d,
       has2027Input,
       baseGrille,
-      totalPoints: calc.totalPoints,
-      totalAidesDirectes: calc.totalAidesDirectes,
-      volets: calc.volets,
+      rawBasePoints: baseCalc.totalPoints,
+      rawAides: baseCalc.totalAidesDirectes,
     };
   });
 
-  const sumPoints = raw.reduce((s, r) => s + r.totalPoints, 0);
-  const sumAides = raw.reduce((s, r) => s + r.totalAidesDirectes, 0);
+  const sumBasePoints = rawBase.reduce((s, r) => s + r.rawBasePoints, 0);
+  const sumRawAides = rawBase.reduce((s, r) => s + r.rawAides, 0);
 
-  let valPoint = Number(adminConfig.valeur_point) || 5.25;
-  if (simMode === 'enveloppe' && sumPoints > 0) {
-    const restePoints = Math.max(0, (Number(adminConfig.enveloppe_cible) || 0) - sumAides);
-    valPoint = Math.round((restePoints / sumPoints) * 10000) / 10000;
+  let valPoint = Number(adminConfig.valeur_point) || DEFAULT_VALEUR_POINT;
+  if (simMode === 'enveloppe' && sumBasePoints > 0) {
+    const restePoints = Math.max(0, (Number(adminConfig.enveloppe_cible) || 0) - sumRawAides);
+    valPoint = Math.round((restePoints / sumBasePoints) * 10000) / 10000;
     adminConfig.valeur_point = valPoint;
   }
 
-  const rows = raw.map((r) => {
-    const montantSimule = Math.round(((r.totalPoints * valPoint) + r.totalAidesDirectes) * 100) / 100;
-    return { ...r, montantSimule };
+  const rows = rawBase.map((r) => {
+    const calc = computeSportScore(r.baseGrille, { valeur_point: valPoint, bareme_json: b });
+    return {
+      dossier: r.dossier,
+      has2027Input: r.has2027Input,
+      baseGrille: r.baseGrille,
+      totalPoints: calc.totalPoints,
+      totalAidesDirectes: calc.totalAidesDirectes,
+      volets: calc.volets,
+      montantsVolets: calc.montantsVolets,
+      montantSimule: calc.montantTotal,
+    };
   });
 
-  const totalSimule = rows.reduce((s, r) => s + r.montantSimule, 0);
+  const sumPoints = Math.round(rows.reduce((s, r) => s + r.totalPoints, 0) * 100) / 100;
+  const sumAides = Math.round(rows.reduce((s, r) => s + r.totalAidesDirectes, 0) * 100) / 100;
+  const totalSimule = Math.round(rows.reduce((s, r) => s + r.montantSimule, 0) * 100) / 100;
   return { rows, valPoint, sumPoints, sumAides, totalSimule };
 }
 
@@ -197,22 +208,40 @@ async function openClubDetailModal(row, container, isElu) {
   });
 
   let docs = [];
+  let portailJustifs = [];
   let docsErr = null;
   try {
-    docs = await listSportDocuments(d.id);
+    const [spDocs, pDocs] = await Promise.all([
+      listSportDocuments(d.id),
+      d.portail_dossier_id ? listPortailDossierJustificatifs(d.portail_dossier_id) : Promise.resolve([]),
+    ]);
+    docs = spDocs;
+    portailJustifs = pDocs;
   } catch (err) {
     docsErr = err.message;
   }
 
   const docLabels = Object.fromEntries(SPORT_DOC_TYPES.map((t) => [t.id, t.label]));
+  const allDocsRows = [
+    ...docs.map((doc) => ({
+      label: docLabels[doc.doc_type] || doc.doc_type,
+      file_name: doc.file_name,
+      storage_path: doc.storage_path,
+    })),
+    ...portailJustifs.map((j) => ({
+      label: j.volet_id === 'complement_instruction' ? 'Pièce complémentaire (Incomplet)' : (j.volet_id || 'Justificatif Portail'),
+      file_name: j.nom_fichier,
+      storage_path: j.storage_path,
+    })),
+  ];
   const docsHtml = docsErr
     ? `<div class="banner banner-danger">Impossible de charger les pièces : ${esc(docsErr)}</div>`
-    : docs.length === 0
+    : allDocsRows.length === 0
       ? `<div class="muted">Aucune pièce justificative déposée.</div>`
       : `<div class="sp-table-wrap"><table class="sp-table"><thead><tr><th>Pièce</th><th>Fichier</th><th style="width:110px;">Action</th></tr></thead><tbody>
-          ${docs.map((doc) => `
+          ${allDocsRows.map((doc) => `
             <tr>
-              <td>${esc(docLabels[doc.doc_type] || doc.doc_type)}</td>
+              <td>${esc(doc.label)}</td>
               <td>📎 ${esc(doc.file_name)}</td>
               <td><button type="button" class="btn btn-outline btn-sm mdl-view-sport-doc" data-path="${esc(doc.storage_path)}">👁️ Ouvrir</button></td>
             </tr>
@@ -239,7 +268,7 @@ async function openClubDetailModal(row, container, isElu) {
       <h4 class="mt-1 mb-1">Détail de la Grille 7 Volets</h4>
       <div class="sp-table-wrap">
         <table class="sp-table">
-          <thead><tr><th>Volet</th><th>Éléments déclarés</th><th class="text-right">Points</th></tr></thead>
+          <thead><tr><th>Volet</th><th>Éléments déclarés</th><th class="text-right">Points</th><th class="text-right">Montant (€)</th></tr></thead>
           <tbody>
             <tr>
               <td>1. Licences</td>
@@ -247,21 +276,24 @@ async function openClubDetailModal(row, container, isElu) {
                 Séniors 26-59: ${fmtNum(v1.seniors_26_59 || 0)} • 60+: ${fmtNum(v1.seniors_60_plus || 0)} • Adultes 18-25: ${fmtNum(v1.adultes_18_25 || 0)} • Jeunes 7-17: ${fmtNum(v1.jeunes_7_17 || 0)} • Enfants ≤6: ${fmtNum(v1.enfants_6_moins || 0)} • Adapté: ${fmtNum(v1.sport_adapte || 0)} • Hors comp.: ${fmtNum(v1.hors_competition || 0)}
               </td>
               <td class="text-right">${fmtNum(row.volets.v1)}</td>
+              <td class="text-right">${fmtEuro(row.montantsVolets?.v1 || 0)}</td>
             </tr>
             <tr>
               <td>2. Formation &amp; Encadrement</td>
               <td class="muted">Initiateurs: ${(v2.initiateurs_2a || []).length} • Fédéraux: ${(v2.federaux_2b || []).length} • BE non sal.: ${(v2.be_non_sal_2c || []).length} • Alt.: ${(v2.be_alternance_2d || []).length} • BE sal.: ${(v2.be_salaries_2e || []).length} • Form.: ${(v2.formations_2f || []).length}</td>
               <td class="text-right">${fmtNum(row.volets.v2)}</td>
+              <td class="text-right">${fmtEuro(row.montantsVolets?.v2 || 0)}</td>
             </tr>
             <tr>
               <td>3. Initiatives / Actions locales</td>
               <td class="muted">Nouvelles activités: ${(v3.nouvelles_activites_3a || []).length} • Matériel handicap: ${(v3.materiel_handicap_3b || []).length}</td>
               <td class="text-right">${fmtNum(row.volets.v3)}</td>
+              <td class="text-right">${fmtEuro(row.montantsVolets?.v3 || 0)}</td>
             </tr>
-            <tr><td>4. Labels &amp; Sélections</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v4)}</td></tr>
-            <tr><td>5. Participation citoyenne</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v5)}</td></tr>
-            <tr><td>6. Manifestations &amp; Stages</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v6)}</td></tr>
-            <tr><td>7. Mixité sociale</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v7)}</td></tr>
+            <tr><td>4. Labels &amp; Sélections</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v4)}</td><td class="text-right">${fmtEuro(row.montantsVolets?.v4 || 0)}</td></tr>
+            <tr><td>5. Participation citoyenne</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v5)}</td><td class="text-right">${fmtEuro(row.montantsVolets?.v5 || 0)}</td></tr>
+            <tr><td>6. Manifestations &amp; Stages</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v6)}</td><td class="text-right">${fmtEuro(row.montantsVolets?.v6 || 0)}</td></tr>
+            <tr><td>7. Mixité sociale</td><td class="muted">—</td><td class="text-right">${fmtNum(row.volets.v7)}</td><td class="text-right">${fmtEuro(row.montantsVolets?.v7 || 0)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -279,7 +311,7 @@ async function openClubDetailModal(row, container, isElu) {
         </div>
       </div>
 
-      <h4 class="mt-2 mb-1">Pièces justificatives (${docs.length})</h4>
+      <h4 class="mt-2 mb-1">Pièces justificatives (${allDocsRows.length})</h4>
       ${docsHtml}
 
       ${!isElu ? `
@@ -427,10 +459,14 @@ function drawDashboard(container, isElu, focusSiren = null) {
           <strong style="font-size:12.5px;color:#9A3412;">Options « Nouveau mandat » (simulation instantanée sans modifier les saisies des clubs)</strong>
           ${isElu ? '' : '<button type="button" class="btn btn-orange btn-sm" id="btn-save-sport-cfg">💾 Enregistrer la config 2027</button>'}
         </div>
-        <div class="grid-3 mt-1">
+        <div class="grid-2 mt-1">
           <label class="flex-gap">
             <input type="checkbox" id="opt-seniors-60" ${b.activer_seniors_60_plus ? 'checked' : ''} ${dis}>
             Activer catégorie Séniors 60+ (${b.pts_seniors_60_plus || 4} pts)
+          </label>
+          <label class="flex-gap">
+            <input type="checkbox" id="opt-convert-aides" ${b.convertir_aides_en_points !== false ? 'checked' : ''} ${dis}>
+            Convertir les aides directes (2a, 2e, 3b) en points
           </label>
           <div class="form-group" style="margin-bottom:0;">
             <label>Plafond interv. écoles (vide = illimité)</label>
@@ -477,6 +513,7 @@ function drawDashboard(container, isElu, focusSiren = null) {
     document.getElementById('sim-val-point').oninput = (e) => { adminConfig.valeur_point = Number(e.target.value) || 0; refreshSimulatorView(container, isElu, focusSiren); };
     document.getElementById('sim-enveloppe').oninput = (e) => { adminConfig.enveloppe_cible = Number(e.target.value) || 0; refreshSimulatorView(container, isElu, focusSiren); };
     document.getElementById('opt-seniors-60').onchange = (e) => { b.activer_seniors_60_plus = e.target.checked; refreshSimulatorView(container, isElu, focusSiren); };
+    document.getElementById('opt-convert-aides').onchange = (e) => { b.convertir_aides_en_points = e.target.checked; refreshSimulatorView(container, isElu, focusSiren); };
     document.getElementById('opt-cap-ecole').oninput = (e) => { b.plafond_interventions_ecole = e.target.value === '' ? null : Number(e.target.value); refreshSimulatorView(container, isElu, focusSiren); };
     document.getElementById('opt-cap-alsh').oninput = (e) => { b.plafond_interventions_alsh = e.target.value === '' ? null : Number(e.target.value); refreshSimulatorView(container, isElu, focusSiren); };
 

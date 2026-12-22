@@ -1700,7 +1700,7 @@ window.CCMVR.FinanceEngine = {
     evaluateGrilleSport(rawAnswers = {}, customConfig = null) {
         const store = window.CCMVR.Store;
         const config = customConfig || (store ? store.getPoleGrille('SPORT') : null) || window.CCMVR.CONFIG.GRILLES_POLES?.SPORT || {};
-        const valeurPoint = Number(config.valeur_point) || 5.25;
+        const valeurPoint = Number(config.valeur_point) || 5.10;
         const modeGlobal = config.mode_calcul || 'POINTS';
         const answers = {};
 

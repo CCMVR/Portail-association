@@ -1,6 +1,7 @@
 export const SUPABASE_URL = 'https://fnudhgwtgqznstnmzdfp.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZudWRoZ3d0Z3F6bnN0bm16ZGZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2ODY4NjUsImV4cCI6MjA5MjI2Mjg2NX0.KfZ0U0sM62bEoCLZVgETorMuHrlODXVjIyXg_ro1nAY';
 export const STORAGE_BUCKET = 'justificatifs-subventions';
+export const DEFAULT_VALEUR_POINT = 5.10;
 
 export const STATUT_LABELS = {
   non_commence: 'Non commencé',
@@ -61,6 +62,7 @@ export const DEFAULT_SPORT_BAREME = {
 
   pts_7_mixite_bureau: 10,
   pts_7_mixite_encadrement: 10,
+  convertir_aides_en_points: true,
 };
 
 export const SPORT_DOC_TYPES = [

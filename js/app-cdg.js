@@ -156,16 +156,18 @@ window.CCMVR.Modules.Cdg = {
                     <td class="py-3 px-4 text-right">
                         <div class="inline-flex items-center gap-1.5 justify-end">
                             ${d.statut_workflow === 'AVIS_POLE_FAVORABLE' ? `
-                                <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VALIDE_COMMISSION')" class="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs font-bold transition shadow-2xs flex items-center gap-1" title="Valider en commission d'arbitrage">
-                                    🏛️ Commission
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200" title="Validation habituellement assurée par le Pôle Métier">⏳ Commission (Pôle)</span>
+                                <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VALIDE_COMMISSION')" class="px-2 py-1 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded text-[11px] font-semibold transition flex items-center gap-1" title="Secours CDG uniquement en cas d'absence du Pôle Métier">
+                                    🏛️ Secours
                                 </button>
                             ` : d.statut_workflow === 'VISE_CDG' ? `
                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">✓ Visé CDG (Attente Pôle)</span>
                             ` : ''}
 
                             ${d.statut_workflow === 'VALIDE_COMMISSION' ? `
-                                <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VOTE_CONSEIL')" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold transition shadow-2xs flex items-center gap-1" title="Acter le vote du Conseil et générer l'acte/convention">
-                                    ★ Vote Conseil
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200" title="Validation habituellement assurée par le Pôle Métier">⏳ Vote Conseil (Pôle)</span>
+                                <button onclick="CCMVR.App.openWorkflowStepTransitionModal('${d.id}', 'VOTE_CONSEIL')" class="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded text-[11px] font-semibold transition flex items-center gap-1" title="Secours CDG uniquement en cas d'absence du Pôle Métier">
+                                    ★ Secours
                                 </button>
                             ` : ''}
 
@@ -2063,6 +2065,248 @@ Read-Host
         } catch (err) {
             this.toast('Erreur lors de la mise à jour Supabase : ' + err.message, 'error');
         }
+    },
+
+    renderCdgAvances(container) {
+        const store = window.CCMVR.Store;
+        const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((v) => String(v ?? ''));
+        const annee = Number(store.activeMillesime || new Date().getFullYear());
+        const cfg = store.getAvanceCampagneConfig(annee);
+        const isOpenNow = store.isAvanceCampagneOpen(annee);
+
+        const demandes = (store.state.demandes_avances || []).filter(d => Number(d.annee) === annee);
+        const structures = store.state.structures || [];
+        const conventions = store.state.conventions || [];
+        const poles = store.state.poles || [];
+
+        const totalBaseN1 = demandes.reduce((s, d) => s + (Number(d.montant_subvention_n1) || 0), 0);
+        const totalAvance = demandes.filter(d => d.statut !== 'REFUSEE').reduce((s, d) => s + (Number(d.montant_avance) || 0), 0);
+        const totalPaye = demandes.filter(d => d.statut === 'PAYEE').reduce((s, d) => s + (Number(d.montant_avance) || 0), 0);
+        const nbPending = demandes.filter(d => d.statut === 'DEMANDEE').length;
+
+        const statutBadge = (st) => {
+            if (st === 'PAYEE') return '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-extrabold">🟢 Payée</span>';
+            if (st === 'VALIDEE') return '<span class="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 border border-blue-300 text-[10px] font-extrabold">✓ Validée (À payer)</span>';
+            if (st === 'REFUSEE') return '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-900 border border-rose-300 text-[10px] font-extrabold">✕ Refusée</span>';
+            return '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">⏳ Demandée</span>';
+        };
+
+        const rowsHtml = demandes.map(dem => {
+            const st = structures.find(x => x.id === dem.structure_id) || {};
+            const conv = conventions.find(x => x.id === dem.convention_id) || {};
+            const pole = poles.find(x => x.id === (dem.pole_id || conv.pole_id)) || {};
+            return `
+                <tr class="border-b border-slate-100 hover:bg-slate-50 transition text-xs">
+                    <td class="py-3 px-4">
+                        <div class="font-bold text-slate-900">${esc(st.nom_officiel || st.nom_dusage || 'Association')}</div>
+                        <div class="text-[10px] text-slate-500 font-mono-code">SIRET ${esc(st.siret || '—')} • Par ${esc(dem.demandeur_nom || 'Association')}</div>
+                    </td>
+                    <td class="py-3 px-4 font-mono-code font-bold text-slate-800">#${esc(conv.code_hex || '—')}</td>
+                    <td class="py-3 px-4 text-slate-600">${esc(pole.libelle || pole.code || 'CCMVR')}</td>
+                    <td class="py-3 px-4 text-right font-mono-code font-semibold text-slate-700">${fin.formatCurrency(dem.montant_subvention_n1)}</td>
+                    <td class="py-3 px-4 text-right font-mono-code font-extrabold text-indigo-700">${fin.formatCurrency(dem.montant_avance)}</td>
+                    <td class="py-3 px-4 text-center">${new Date(dem.date_demande).toLocaleDateString('fr-FR')}</td>
+                    <td class="py-3 px-4 text-center">${statutBadge(dem.statut)}</td>
+                    <td class="py-3 px-4 text-right">
+                        <div class="inline-flex items-center gap-1 justify-end">
+                            ${dem.statut === 'DEMANDEE' ? `
+                                <button type="button" onclick="CCMVR.App.handleUpdateDemandeAvanceStatut('${dem.id}', 'VALIDEE')" class="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold">✓ Valider</button>
+                                <button type="button" onclick="CCMVR.App.handleUpdateDemandeAvanceStatut('${dem.id}', 'PAYEE')" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold">💶 Payée</button>
+                                <button type="button" onclick="CCMVR.App.handleUpdateDemandeAvanceStatut('${dem.id}', 'REFUSEE')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[11px] font-bold">✕</button>
+                            ` : dem.statut === 'VALIDEE' ? `
+                                <button type="button" onclick="CCMVR.App.handleUpdateDemandeAvanceStatut('${dem.id}', 'PAYEE')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold">💶 Marquer Payée (${esc(cfg.mois_paiement_prevu || 'Mars')})</button>
+                            ` : dem.statut === 'PAYEE' ? `
+                                <span class="text-[11px] text-emerald-700 font-semibold">${dem.date_paiement ? 'Payée le ' + new Date(dem.date_paiement).toLocaleDateString('fr-FR') : 'Réglée'}</span>
+                            ` : `
+                                <button type="button" onclick="CCMVR.App.handleUpdateDemandeAvanceStatut('${dem.id}', 'DEMANDEE')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold">Réouvrir</button>
+                            `}
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        container.innerHTML = `
+            <div class="space-y-6">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <h1 class="text-xl font-bold text-slate-900">Demandes d'Avance de Trésorerie — Exercice ${annee}</h1>
+                        <p class="text-xs text-slate-500">Ouverture temporaire (ex. 1er au 31 janvier) du bouton de demande d'avance (${cfg.taux_avance || 25} % de la subvention N-1) sur les conventions financières actives 2/2.</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-3 py-1.5 rounded-full text-xs font-extrabold ${isOpenNow ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-slate-100 text-slate-700 border border-slate-300'}">
+                            ${isOpenNow ? '🟢 Campagne Ouverte aux Associations' : '🔒 Campagne Fermée'}
+                        </span>
+                        <button type="button" onclick="CCMVR.App.exportDemandesAvancesCsv(${annee})" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="download" class="w-4 h-4"></i> Export CSV (Excel)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Paramétrage de la période d'ouverture -->
+                <form onsubmit="CCMVR.App.handleSaveAvanceCampagneConfig(event)" class="card-minimal p-5 space-y-4 border border-indigo-200 bg-indigo-50/30">
+                    <div class="flex items-center justify-between border-b border-indigo-100 pb-2">
+                        <strong class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">⚙️ Paramétrage de la Période d'Ouverture (${annee})</strong>
+                        <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-extrabold text-indigo-950 bg-white px-3 py-1.5 rounded-lg border border-indigo-200 shadow-2xs">
+                            <input type="checkbox" id="avance-cfg-actif" ${cfg.actif ? 'checked' : ''} class="w-4 h-4 text-indigo-600 rounded" />
+                            <span>Ouvrir le bouton « Demander l'avance » aux associations</span>
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Date d'ouverture</label>
+                            <input type="date" id="avance-cfg-debut" value="${esc(cfg.date_ouverture || `${annee}-01-01`)}" required class="input-clean text-xs" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Date de clôture</label>
+                            <input type="date" id="avance-cfg-fin" value="${esc(cfg.date_cloture || `${annee}-01-31`)}" required class="input-clean text-xs" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Taux d'avance (%)</label>
+                            <input type="number" step="0.5" min="1" max="100" id="avance-cfg-taux" value="${esc(cfg.taux_avance ?? 25)}" required class="input-clean text-xs font-mono-code font-bold" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Mois de paiement prévu</label>
+                            <input type="text" id="avance-cfg-mois" value="${esc(cfg.mois_paiement_prevu || 'Mars')}" required class="input-clean text-xs" />
+                        </div>
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-end gap-3 text-xs">
+                        <div class="flex-1">
+                            <label class="block font-bold text-slate-700 mb-1">Message informatif affiché aux associations</label>
+                            <input type="text" id="avance-cfg-msg" value="${esc(cfg.message_associations || '')}" class="input-clean text-xs" placeholder="Ex : Avance de 25 % versée en mars sur les conventions actives..." />
+                        </div>
+                        <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-extrabold shadow-sm shrink-0">
+                            💾 Enregistrer la période
+                        </button>
+                    </div>
+                </form>
+
+                <!-- KPIs -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div class="card-minimal p-4">
+                        <div class="text-[11px] font-bold uppercase text-slate-500">Demandes reçues</div>
+                        <div class="text-2xl font-black text-slate-900 mt-1">${demandes.length} <span class="text-xs font-semibold text-amber-700">(${nbPending} à traiter)</span></div>
+                    </div>
+                    <div class="card-minimal p-4">
+                        <div class="text-[11px] font-bold uppercase text-slate-500">Base Subventions N-1</div>
+                        <div class="text-xl font-black text-slate-800 mt-1 font-mono-code">${fin.formatCurrency(totalBaseN1)}</div>
+                    </div>
+                    <div class="card-minimal p-4 border-indigo-200 bg-indigo-50/40">
+                        <div class="text-[11px] font-bold uppercase text-indigo-800">Total Avances (${cfg.taux_avance || 25} %)</div>
+                        <div class="text-xl font-black text-indigo-700 mt-1 font-mono-code">${fin.formatCurrency(totalAvance)}</div>
+                    </div>
+                    <div class="card-minimal p-4 border-emerald-200 bg-emerald-50/40">
+                        <div class="text-[11px] font-bold uppercase text-emerald-800">Total Déjà Payé</div>
+                        <div class="text-xl font-black text-emerald-700 mt-1 font-mono-code">${fin.formatCurrency(totalPaye)}</div>
+                    </div>
+                </div>
+
+                <!-- Tableau des demandes -->
+                <div class="card-minimal overflow-hidden">
+                    <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                        <strong class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Associations ayant sollicité l'avance (${demandes.length})</strong>
+                        <span class="text-[11px] text-slate-500">Paiement prévu : ${esc(cfg.mois_paiement_prevu || 'Mars')} ${annee}</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase bg-slate-50/50">
+                                    <th class="py-2.5 px-4">Association</th>
+                                    <th class="py-2.5 px-4">Convention</th>
+                                    <th class="py-2.5 px-4">Pôle</th>
+                                    <th class="py-2.5 px-4 text-right">Subv. N-1</th>
+                                    <th class="py-2.5 px-4 text-right">Avance (${cfg.taux_avance || 25} %)</th>
+                                    <th class="py-2.5 px-4 text-center">Date demande</th>
+                                    <th class="py-2.5 px-4 text-center">Statut</th>
+                                    <th class="py-2.5 px-4 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rowsHtml || `<tr><td colspan="8" class="py-10 text-center text-xs text-slate-400">Aucune demande d'avance enregistrée pour ${annee}.</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        `;
+        if (window.lucide) window.lucide.createIcons();
+    },
+
+    async handleSaveAvanceCampagneConfig(e) {
+        e.preventDefault();
+        const store = window.CCMVR.Store;
+        try {
+            await store.saveAvanceCampagneConfig({
+                annee: Number(store.activeMillesime || new Date().getFullYear()),
+                actif: Boolean(document.getElementById('avance-cfg-actif')?.checked),
+                date_ouverture: document.getElementById('avance-cfg-debut')?.value,
+                date_cloture: document.getElementById('avance-cfg-fin')?.value,
+                taux_avance: parseFloat(document.getElementById('avance-cfg-taux')?.value) || 25,
+                mois_paiement_prevu: document.getElementById('avance-cfg-mois')?.value || 'Mars',
+                message_associations: document.getElementById('avance-cfg-msg')?.value || ''
+            });
+            this.toast('✓ Configuration de la période d\'avance enregistrée !', 'success');
+            this.renderMainView();
+        } catch (err) {
+            this.toast('Erreur : ' + (err.message || err), 'error');
+        }
+    },
+
+    async handleUpdateDemandeAvanceStatut(id, newStatut) {
+        const store = window.CCMVR.Store;
+        try {
+            await store.updateDemandeAvanceStatut(id, newStatut);
+            this.toast('✓ Statut de la demande d\'avance mis à jour.', 'success');
+            this.renderMainView();
+        } catch (err) {
+            this.toast('Erreur : ' + (err.message || err), 'error');
+        }
+    },
+
+    exportDemandesAvancesCsv(annee) {
+        const store = window.CCMVR.Store;
+        const y = Number(annee || store.activeMillesime || new Date().getFullYear());
+        const demandes = (store.state.demandes_avances || []).filter(d => Number(d.annee) === y);
+        if (demandes.length === 0) {
+            this.toast('Aucune demande d\'avance à exporter pour cette année.', 'warning');
+            return;
+        }
+        const structures = store.state.structures || [];
+        const conventions = store.state.conventions || [];
+        const poles = store.state.poles || [];
+        const headers = ['Annee', 'Association', 'SIRET', 'Convention', 'Pole', 'Subvention_N_1', 'Taux_Pct', 'Montant_Avance', 'Statut', 'Date_Demande', 'Date_Paiement', 'Demandeur'];
+        const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const lines = [headers.join(';')];
+        demandes.forEach(dem => {
+            const st = structures.find(x => x.id === dem.structure_id) || {};
+            const conv = conventions.find(x => x.id === dem.convention_id) || {};
+            const pole = poles.find(x => x.id === (dem.pole_id || conv.pole_id)) || {};
+            lines.push([
+                dem.annee,
+                st.nom_officiel || st.nom_dusage || '',
+                st.siret || '',
+                conv.code_hex || '',
+                pole.code || '',
+                dem.montant_subvention_n1,
+                dem.taux_avance,
+                dem.montant_avance,
+                dem.statut,
+                dem.date_demande ? new Date(dem.date_demande).toLocaleDateString('fr-FR') : '',
+                dem.date_paiement || '',
+                dem.demandeur_nom || ''
+            ].map(escCsv).join(';'));
+        });
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Demandes_Avances_${y}_CCMVR.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        this.toast('✓ Export CSV des demandes d\'avance téléchargé.', 'success');
     },
 
 };

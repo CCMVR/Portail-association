@@ -1,17 +1,23 @@
-import { DEFAULT_SPORT_BAREME } from './config.js';
+import { DEFAULT_SPORT_BAREME, DEFAULT_VALEUR_POINT } from './config.js';
 
 function num(v) {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function r2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
 /**
  * Calcule les points des 7 volets et les aides directes en € selon le barème Sport CCMVR.
- * Supporte fidèlement la grille 2025-2026 ainsi que les options configurables Nouveau mandat.
+ * Lorsque `convertir_aides_en_points` est actif (défaut), les aides 2a/2e/3b sont converties
+ * en points (aide / valeur_point) afin d'unifier l'ensemble de la subvention en points.
  */
 export function computeSportScore(grille = {}, config = {}) {
   const b = { ...DEFAULT_SPORT_BAREME, ...(config?.bareme_json || config || {}) };
-  const valeurPoint = Number(config?.valeur_point) > 0 ? Number(config.valeur_point) : 5.25;
+  const valeurPoint = Number(config?.valeur_point) > 0 ? Number(config.valeur_point) : DEFAULT_VALEUR_POINT;
+  const convertAides = b.convertir_aides_en_points !== false && valeurPoint > 0;
 
   // 1. Licences compétition & hors-compétition
   const lic = grille.volet1 || {};
@@ -136,26 +142,68 @@ export function computeSportScore(grille = {}, config = {}) {
   const pts7Enc = isBalanced(v7.enc_femmes, v7.enc_hommes) ? num(b.pts_7_mixite_encadrement) : 0;
   const v7Points = pts7Bureau + pts7Enc;
 
-  const totalPoints = Math.round((v1Points + v2Points + pts3a + v4Points + v5Points + v6Points + v7Points) * 100) / 100;
-  const totalAidesDirectes = Math.round((aide2a + aide2e + aide3b) * 100) / 100;
-  const montantPoints = Math.round(totalPoints * valeurPoint * 100) / 100;
-  const montantTotal = Math.round((montantPoints + totalAidesDirectes) * 100) / 100;
+  const rawBasePoints = v1Points + v2Points + pts3a + v4Points + v5Points + v6Points + v7Points;
+  const rawTotalAides = aide2a + aide2e + aide3b;
+
+  const pts2a = convertAides ? aide2a / valeurPoint : 0;
+  const pts2e = convertAides ? aide2e / valeurPoint : 0;
+  const pts3b = convertAides ? aide3b / valeurPoint : 0;
+
+  const v1OutPts = r2(v1Points);
+  const v2OutPts = r2(v2Points + pts2a + pts2e);
+  const v3OutPts = r2(pts3a + pts3b);
+  const v4OutPts = r2(v4Points);
+  const v5OutPts = r2(v5Points);
+  const v6OutPts = r2(v6Points);
+  const v7OutPts = r2(v7Points);
+
+  const totalPoints = convertAides ? r2(rawBasePoints + pts2a + pts2e + pts3b) : r2(rawBasePoints);
+  const totalAidesDirectes = convertAides ? 0 : r2(rawTotalAides);
+  const montantPoints = r2(rawBasePoints * valeurPoint + (convertAides ? rawTotalAides : 0));
+  const montantTotal = convertAides ? montantPoints : r2(montantPoints + totalAidesDirectes);
 
   return {
     volets: {
-      v1: Math.round(v1Points * 100) / 100,
-      v2: Math.round(v2Points * 100) / 100,
-      v3: Math.round(pts3a * 100) / 100,
-      v4: Math.round(v4Points * 100) / 100,
-      v5: Math.round(v5Points * 100) / 100,
-      v6: Math.round(v6Points * 100) / 100,
-      v7: Math.round(v7Points * 100) / 100,
+      v1: v1OutPts,
+      v2: v2OutPts,
+      v3: v3OutPts,
+      v4: v4OutPts,
+      v5: v5OutPts,
+      v6: v6OutPts,
+      v7: v7OutPts,
+    },
+    montantsVolets: {
+      v1: r2(v1Points * valeurPoint),
+      v2: r2(v2Points * valeurPoint + aide2a + aide2e),
+      v3: r2(pts3a * valeurPoint + aide3b),
+      v4: r2(v4Points * valeurPoint),
+      v5: r2(v5Points * valeurPoint),
+      v6: r2(v6Points * valeurPoint),
+      v7: r2(v7Points * valeurPoint),
+    },
+    v1Details: {
+      seniors_26_59: { pts: r2(ptsSeniors26_59), montant: r2(ptsSeniors26_59 * valeurPoint) },
+      seniors_60_plus: { pts: r2(ptsSeniors60), montant: r2(ptsSeniors60 * valeurPoint) },
+      adultes_18_25: { pts: r2(ptsAdultes), montant: r2(ptsAdultes * valeurPoint) },
+      jeunes_7_17: { pts: r2(ptsJeunes), montant: r2(ptsJeunes * valeurPoint) },
+      enfants_6_moins: { pts: r2(ptsEnfants), montant: r2(ptsEnfants * valeurPoint) },
+      sport_adapte: { pts: r2(ptsAdapte), montant: r2(ptsAdapte * valeurPoint) },
+      hors_competition: { pts: r2(ptsHorsComp), montant: r2(ptsHorsComp * valeurPoint) },
     },
     aides: {
-      aide2a: Math.round(aide2a * 100) / 100,
-      aide2e: Math.round(aide2e * 100) / 100,
-      aide3b: Math.round(aide3b * 100) / 100,
+      aide2a: r2(aide2a),
+      aide2e: r2(aide2e),
+      aide3b: r2(aide3b),
     },
+    pointsAidesDirectes: {
+      pts2a: r2(pts2a),
+      pts2e: r2(pts2e),
+      pts3b: r2(pts3b),
+      total: r2(pts2a + pts2e + pts3b),
+    },
+    aidesConvertiesEnPoints: convertAides,
+    rawBasePoints: r2(rawBasePoints),
+    rawTotalAides: r2(rawTotalAides),
     totalPoints,
     totalAidesDirectes,
     valeurPoint,

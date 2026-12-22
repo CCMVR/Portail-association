@@ -31,13 +31,27 @@ function updateLiveBar(g, cfg) {
   set('kpi-total-pts', `${fmtNum(res.totalPoints)} pts`);
   set('kpi-total-aides', fmtEuro(res.totalAidesDirectes));
   set('kpi-total-est', fmtEuro(res.montantTotal));
-  set('v1-pts-badge', `${fmtNum(res.volets.v1)} pts`);
-  set('v2-pts-badge', `${fmtNum(res.volets.v2)} pts | ${fmtEuro(res.aides.aide2a + res.aides.aide2e)}`);
-  set('v3-pts-badge', `${fmtNum(res.volets.v3)} pts | ${fmtEuro(res.aides.aide3b)}`);
-  set('v4-pts-badge', `${fmtNum(res.volets.v4)} pts`);
-  set('v5-pts-badge', `${fmtNum(res.volets.v5)} pts`);
-  set('v6-pts-badge', `${fmtNum(res.volets.v6)} pts`);
-  set('v7-pts-badge', `${fmtNum(res.volets.v7)} pts`);
+  set('v1-pts-badge', `${fmtNum(res.volets.v1)} pts • ${fmtEuro(res.montantsVolets.v1)}`);
+  set('v2-pts-badge', `${fmtNum(res.volets.v2)} pts • ${fmtEuro(res.montantsVolets.v2)}`);
+  set('v3-pts-badge', `${fmtNum(res.volets.v3)} pts • ${fmtEuro(res.montantsVolets.v3)}`);
+  set('v4-pts-badge', `${fmtNum(res.volets.v4)} pts • ${fmtEuro(res.montantsVolets.v4)}`);
+  set('v5-pts-badge', `${fmtNum(res.volets.v5)} pts • ${fmtEuro(res.montantsVolets.v5)}`);
+  set('v6-pts-badge', `${fmtNum(res.volets.v6)} pts • ${fmtEuro(res.montantsVolets.v6)}`);
+  set('v7-pts-badge', `${fmtNum(res.volets.v7)} pts • ${fmtEuro(res.montantsVolets.v7)}`);
+  if (res.v1Details) {
+    Object.entries(res.v1Details).forEach(([k, d]) => {
+      set(`v1-line-${k}`, `${fmtNum(d.pts)} pts (${fmtEuro(d.montant)})`);
+    });
+  }
+  set('v2a-sub-badge', res.aidesConvertiesEnPoints
+    ? `${fmtNum(res.pointsAidesDirectes.pts2a)} pts (${fmtEuro(res.aides.aide2a)})`
+    : fmtEuro(res.aides.aide2a));
+  set('v2e-sub-badge', res.aidesConvertiesEnPoints
+    ? `${fmtNum(res.pointsAidesDirectes.pts2e)} pts (${fmtEuro(res.aides.aide2e)})`
+    : fmtEuro(res.aides.aide2e));
+  set('v3b-sub-badge', res.aidesConvertiesEnPoints
+    ? `${fmtNum(res.pointsAidesDirectes.pts3b)} pts (${fmtEuro(res.aides.aide3b)})`
+    : fmtEuro(res.aides.aide3b));
 }
 
 export function renderGrilleTab(container) {
@@ -83,12 +97,12 @@ export function renderGrilleTab(container) {
     <div class="sticky-score-bar">
       <div>
         <strong style="font-size:13.5px;">Grille d'évaluation Sport 2027 (7 Volets)</strong>
-        <div class="muted" style="color:#CBD5E1;">Valeur du point indicative : ${fmtEuro(score.valeurPoint)} / pt</div>
+        <div class="muted" style="color:#CBD5E1;">Valeur du point : ${fmtEuro(score.valeurPoint)} / pt${score.aidesConvertiesEnPoints ? ' • Toutes les aides sont converties en points' : ''}</div>
       </div>
       <div class="score-kpis">
         <div class="score-kpi"><span>Total Points</span><strong id="kpi-total-pts">${fmtNum(score.totalPoints)} pts</strong></div>
-        <div class="score-kpi"><span>Aides directes (€)</span><strong id="kpi-total-aides">${fmtEuro(score.totalAidesDirectes)}</strong></div>
-        <div class="score-kpi highlight"><span>Estimation brute</span><strong id="kpi-total-est">${fmtEuro(score.montantTotal)}</strong></div>
+        ${score.aidesConvertiesEnPoints ? '' : `<div class="score-kpi"><span>Aides directes (€)</span><strong id="kpi-total-aides">${fmtEuro(score.totalAidesDirectes)}</strong></div>`}
+        <div class="score-kpi highlight"><span>Subvention estimée</span><strong id="kpi-total-est">${fmtEuro(score.montantTotal)}</strong></div>
       </div>
     </div>
 
@@ -96,49 +110,56 @@ export function renderGrilleTab(container) {
     <div class="volet-card">
       <div class="volet-header">
         <h3>1. Aide à la gestion du club — Licences</h3>
-        <span class="badge badge-soumis" id="v1-pts-badge">${fmtNum(score.volets.v1)} pts</span>
+        <span class="badge badge-soumis" id="v1-pts-badge">${fmtNum(score.volets.v1)} pts • ${fmtEuro(score.montantsVolets.v1)}</span>
       </div>
       <div class="volet-body">
         <div class="sp-table-wrap">
           <table class="sp-table">
-            <thead><tr><th>Catégorie de licence</th><th style="width:140px;">Nombre total</th><th style="width:110px;">Barème</th></tr></thead>
+            <thead><tr><th>Catégorie de licence</th><th style="width:130px;">Nombre total</th><th style="width:100px;">Barème</th><th style="width:170px;" class="text-right">Points &amp; Montant</th></tr></thead>
             <tbody>
               <tr>
                 <td>Séniors (26 ans et +)</td>
                 <td><input type="number" min="0" class="sp-input num v1-inp" data-k="seniors_26_59" value="${esc(g.volet1.seniors_26_59 ?? '')}" ${dis}></td>
                 <td class="text-right muted">${b.pts_seniors_26_59} pt</td>
+                <td class="text-right font-bold" id="v1-line-seniors_26_59">${fmtNum(score.v1Details.seniors_26_59.pts)} pts (${fmtEuro(score.v1Details.seniors_26_59.montant)})</td>
               </tr>
               ${b.activer_seniors_60_plus ? `
                 <tr>
                   <td>Séniors 60 ans et + (Sport santé / loisirs)</td>
                   <td><input type="number" min="0" class="sp-input num v1-inp" data-k="seniors_60_plus" value="${esc(g.volet1.seniors_60_plus ?? '')}" ${dis}></td>
                   <td class="text-right muted">${b.pts_seniors_60_plus} pts</td>
+                  <td class="text-right font-bold" id="v1-line-seniors_60_plus">${fmtNum(score.v1Details.seniors_60_plus.pts)} pts (${fmtEuro(score.v1Details.seniors_60_plus.montant)})</td>
                 </tr>
               ` : ''}
               <tr>
                 <td>Adultes (18 à 25 ans)</td>
                 <td><input type="number" min="0" class="sp-input num v1-inp" data-k="adultes_18_25" value="${esc(g.volet1.adultes_18_25 ?? '')}" ${dis}></td>
                 <td class="text-right muted">${b.pts_adultes_18_25} pts</td>
+                <td class="text-right font-bold" id="v1-line-adultes_18_25">${fmtNum(score.v1Details.adultes_18_25.pts)} pts (${fmtEuro(score.v1Details.adultes_18_25.montant)})</td>
               </tr>
               <tr>
                 <td>Jeunes (7 à 17 ans)</td>
                 <td><input type="number" min="0" class="sp-input num v1-inp" data-k="jeunes_7_17" value="${esc(g.volet1.jeunes_7_17 ?? '')}" ${dis}></td>
                 <td class="text-right muted">${b.pts_jeunes_7_17} pts</td>
+                <td class="text-right font-bold" id="v1-line-jeunes_7_17">${fmtNum(score.v1Details.jeunes_7_17.pts)} pts (${fmtEuro(score.v1Details.jeunes_7_17.montant)})</td>
               </tr>
               <tr>
                 <td>Enfants (6 ans et moins)</td>
                 <td><input type="number" min="0" class="sp-input num v1-inp" data-k="enfants_6_moins" value="${esc(g.volet1.enfants_6_moins ?? '')}" ${dis}></td>
                 <td class="text-right muted">${b.pts_enfants_6_moins} pts</td>
+                <td class="text-right font-bold" id="v1-line-enfants_6_moins">${fmtNum(score.v1Details.enfants_6_moins.pts)} pts (${fmtEuro(score.v1Details.enfants_6_moins.montant)})</td>
               </tr>
               <tr>
                 <td>Sport adapté (handicap mental ou psychique) tous âges</td>
                 <td><input type="number" min="0" class="sp-input num v1-inp" data-k="sport_adapte" value="${esc(g.volet1.sport_adapte ?? '')}" ${dis}></td>
                 <td class="text-right muted">${b.pts_sport_adapte} pts</td>
+                <td class="text-right font-bold" id="v1-line-sport_adapte">${fmtNum(score.v1Details.sport_adapte.pts)} pts (${fmtEuro(score.v1Details.sport_adapte.montant)})</td>
               </tr>
               <tr>
                 <td>Licences « Hors-compétition » (dirigeants, arbitres, bénévoles)</td>
                 <td><input type="number" min="0" class="sp-input num v1-inp" data-k="hors_competition" value="${esc(g.volet1.hors_competition ?? '')}" ${dis}></td>
                 <td class="text-right muted">${b.pts_hors_competition} pts</td>
+                <td class="text-right font-bold" id="v1-line-hors_competition">${fmtNum(score.v1Details.hors_competition.pts)} pts (${fmtEuro(score.v1Details.hors_competition.montant)})</td>
               </tr>
             </tbody>
           </table>
@@ -150,10 +171,13 @@ export function renderGrilleTab(container) {
     <div class="volet-card">
       <div class="volet-header">
         <h3>2. Aide à la formation, professionnalisation & structuration</h3>
-        <span class="badge badge-soumis" id="v2-pts-badge">${fmtNum(score.volets.v2)} pts | ${fmtEuro(score.aides.aide2a + score.aides.aide2e)}</span>
+        <span class="badge badge-soumis" id="v2-pts-badge">${fmtNum(score.volets.v2)} pts • ${fmtEuro(score.montantsVolets.v2)}</span>
       </div>
       <div class="volet-body">
-        <p class="muted"><strong>2a. Initiateurs et arbitres</strong> (prise en charge à 25 % hors frais annexes, hors recyclages)</p>
+        <div class="flex-between">
+          <p class="muted"><strong>2a. Initiateurs et arbitres</strong> (25 % TTC hors frais annexes${score.aidesConvertiesEnPoints ? `, convertis en points à ${fmtEuro(score.valeurPoint)}/pt` : ''})</p>
+          <span class="badge badge-brouillon" id="v2a-sub-badge">${score.aidesConvertiesEnPoints ? `${fmtNum(score.pointsAidesDirectes.pts2a)} pts (${fmtEuro(score.aides.aide2a)})` : fmtEuro(score.aides.aide2a)}</span>
+        </div>
         ${renderDynamicTable('volet2.initiateurs_2a', g.volet2.initiateurs_2a, [
           { key: 'organisateur', label: 'Organisateur' },
           { key: 'intitule', label: 'Intitulé formation' },
@@ -181,7 +205,10 @@ export function renderGrilleTab(container) {
           { key: 'heures_hebdo', label: 'Heures / sem.', type: 'number' },
         ], '+ Ajouter un alternant BE')}
 
-        <p class="muted mt-1"><strong>2e. Entraîneurs Brevet d'État salariés</strong> (heures mensuelles × 12 × ${b.euro_2e_heure_mois} €, plafonné à ${b.plafond_2e_heures_mois} h/mois/entraîneur)</p>
+        <div class="flex-between mt-1">
+          <p class="muted"><strong>2e. Entraîneurs Brevet d'État salariés</strong> (heures/mois × 12 × ${b.euro_2e_heure_mois} €, max ${b.plafond_2e_heures_mois} h/mois${score.aidesConvertiesEnPoints ? `, convertis en points` : ''})</p>
+          <span class="badge badge-brouillon" id="v2e-sub-badge">${score.aidesConvertiesEnPoints ? `${fmtNum(score.pointsAidesDirectes.pts2e)} pts (${fmtEuro(score.aides.aide2e)})` : fmtEuro(score.aides.aide2e)}</span>
+        </div>
         ${renderDynamicTable('volet2.be_salaries_2e', g.volet2.be_salaries_2e, [
           { key: 'nom_prenom', label: 'Nom / Prénom' },
           { key: 'diplome', label: 'Nature du BE' },
@@ -200,7 +227,7 @@ export function renderGrilleTab(container) {
     <div class="volet-card">
       <div class="volet-header">
         <h3>3. Initiatives / Actions locales</h3>
-        <span class="badge badge-soumis" id="v3-pts-badge">${fmtNum(score.volets.v3)} pts | ${fmtEuro(score.aides.aide3b)}</span>
+        <span class="badge badge-soumis" id="v3-pts-badge">${fmtNum(score.volets.v3)} pts • ${fmtEuro(score.montantsVolets.v3)}</span>
       </div>
       <div class="volet-body">
         <p class="muted"><strong>3a. Nouvelle activité / pratique</strong> (limité à ${b.plafond_3a_activites} : ${b.pts_3a_standard} pts ou ${b.pts_3a_adapte} pts si sport adapté)</p>
@@ -210,7 +237,10 @@ export function renderGrilleTab(container) {
           { key: 'sport_adapte', label: 'Sport adapté ?', type: 'checkbox' },
         ], '+ Ajouter une nouvelle activité')}
 
-        <p class="muted mt-1"><strong>3b. Moyens matériels spécifiques au handicap</strong> (20 % TTC, plafonné à ${fmtEuro(b.plafond_3b_euro)})</p>
+        <div class="flex-between mt-1">
+          <p class="muted"><strong>3b. Moyens matériels spécifiques au handicap</strong> (20 % TTC, max ${fmtEuro(b.plafond_3b_euro)}${score.aidesConvertiesEnPoints ? `, convertis en points` : ''})</p>
+          <span class="badge badge-brouillon" id="v3b-sub-badge">${score.aidesConvertiesEnPoints ? `${fmtNum(score.pointsAidesDirectes.pts3b)} pts (${fmtEuro(score.aides.aide3b)})` : fmtEuro(score.aides.aide3b)}</span>
+        </div>
         ${renderDynamicTable('volet3.materiel_handicap_3b', g.volet3.materiel_handicap_3b, [
           { key: 'nature', label: 'Nature de la dépense' },
           { key: 'public_cible', label: 'Public cible' },
@@ -223,7 +253,7 @@ export function renderGrilleTab(container) {
     <div class="volet-card">
       <div class="volet-header">
         <h3>4. Valoriser le travail de formation des clubs</h3>
-        <span class="badge badge-soumis" id="v4-pts-badge">${fmtNum(score.volets.v4)} pts</span>
+        <span class="badge badge-soumis" id="v4-pts-badge">${fmtNum(score.volets.v4)} pts • ${fmtEuro(score.montantsVolets.v4)}</span>
       </div>
       <div class="volet-body">
         <div class="grid-2 mb-1">
@@ -254,7 +284,7 @@ export function renderGrilleTab(container) {
     <div class="volet-card">
       <div class="volet-header">
         <h3>5. Participation citoyenne du club sur le territoire</h3>
-        <span class="badge badge-soumis" id="v5-pts-badge">${fmtNum(score.volets.v5)} pts</span>
+        <span class="badge badge-soumis" id="v5-pts-badge">${fmtNum(score.volets.v5)} pts • ${fmtEuro(score.montantsVolets.v5)}</span>
       </div>
       <div class="volet-body grid-2">
         <label class="flex-gap"><input type="checkbox" class="v5-chk" data-k="forum" ${g.volet5.forum ? 'checked' : ''} ${dis}> Présence aux forums du territoire (${b.pts_5_forum} pts)</label>
@@ -276,7 +306,7 @@ export function renderGrilleTab(container) {
     <div class="volet-card">
       <div class="volet-header">
         <h3>6. Manifestations sportives & Stages sur la CCMVR</h3>
-        <span class="badge badge-soumis" id="v6-pts-badge">${fmtNum(score.volets.v6)} pts</span>
+        <span class="badge badge-soumis" id="v6-pts-badge">${fmtNum(score.volets.v6)} pts • ${fmtEuro(score.montantsVolets.v6)}</span>
       </div>
       <div class="volet-body grid-2">
         <div class="form-group">
@@ -297,7 +327,7 @@ export function renderGrilleTab(container) {
     <div class="volet-card">
       <div class="volet-header">
         <h3>7. Mixité sociale (Loi du 4 août 2014 — taux 40 % à 60 %)</h3>
-        <span class="badge badge-soumis" id="v7-pts-badge">${fmtNum(score.volets.v7)} pts</span>
+        <span class="badge badge-soumis" id="v7-pts-badge">${fmtNum(score.volets.v7)} pts • ${fmtEuro(score.montantsVolets.v7)}</span>
       </div>
       <div class="volet-body grid-4">
         <div class="form-group"><label>Bureau — Femmes</label><input type="number" min="0" class="form-control num v7-inp" data-k="bureau_femmes" value="${esc(g.volet7.bureau_femmes ?? '')}" ${dis}></div>

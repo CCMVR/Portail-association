@@ -5,8 +5,8 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.5.1 — Desktop & Ergonomie Terrain (Actualiser, impression iframe, classement Sport par association, ouverture locale prioritaire & garde-fou purge cloud)  
-**Date de révision :** 21 décembre 2026  
+**Version du document :** 6.6.0 — Retours Test Pôle Sport & Demandes d'Avance 25 % CDG (Sport 5,10 €/pt, conversion aides en points, pièces post-incomplétude, Commission/Conseil Pôle, scan PDF multipage, avances N-1 25 %)  
+**Date de révision :** 22 décembre 2026  
 
 ---
 

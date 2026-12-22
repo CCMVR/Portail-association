@@ -249,7 +249,7 @@ window.CCMVR.CONFIG = {
     FORMULES_POLES: {
         SPORT: {
             mode_calcul: 'POINTS',
-            valeur_point: 5.25,
+            valeur_point: 5.10,
             forfait_socle: 0,
             weights: {
                 lic_adultes: 7,
@@ -260,8 +260,8 @@ window.CCMVR.CONFIG = {
                 part_forum_assos: 20,
                 part_animation_ccmvr: 20
             },
-            expression: 'points_total * 5.25',
-            description: 'Total des points de la grille officielle × 5,25 € + Prises en charge directes (matériel handicap, stages, BE salariés)'
+            expression: 'points_total * 5.10',
+            description: 'Total des points de la grille officielle × 5,10 € (incluant les aides converties en points)'
         },
         ENFANCE: {
             mode_calcul: 'EUROS',
@@ -316,7 +316,7 @@ window.CCMVR.CONFIG = {
                     nom: 'Fonctionnement global club',
                     description: 'Dispositif standard de soutien au fonctionnement général des clubs et associations sportives.',
                     mode_calcul: 'POINTS',
-                    valeur_point: 5.25,
+                    valeur_point: 5.10,
                     forfait_socle: 0,
                     volets: [
                 {

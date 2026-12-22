@@ -1457,6 +1457,7 @@ window.CCMVR.Modules.Core = {
                 { id: 'sport_campagne_2027', group: 'Instruction & Campagnes', label: 'Campagne Sport 2027', icon: 'trophy', alertCount: 0 },
                 { id: 'cdg_associations', group: 'Conventions & Annuaire', label: 'Registre Tableur Associations', icon: 'table-2', alertCount: 0 },
                 { id: 'cdg_registre', group: 'Conventions & Annuaire', label: 'Registre des Conventions', icon: 'file-check-2', alertCount: counts.cdg_registre },
+                { id: 'cdg_avances', group: 'Conventions & Annuaire', label: "Demandes d'avance (25 %)", icon: 'banknote', alertCount: counts.cdg_avances || 0 },
                 { id: 'cdg_socle', group: 'Conventions & Annuaire', label: 'Socles Juridiques par Type', icon: 'shield-check', alertCount: 0 },
                 { id: 'pole_annexe', group: 'Conventions & Annuaire', label: 'Modèles Annexes & Hors Cadre', icon: 'file-edit', alertCount: 0 },
                 { id: 'cdg_nature', group: 'Nature & Services Techniques', label: 'Aides en Nature & Barèmes', icon: 'calculator', alertCount: 0 },
@@ -1868,6 +1869,9 @@ window.CCMVR.Modules.Core = {
                 break;
             case 'cdg_registre':
                 this.renderCdgRegistre(container);
+                break;
+            case 'cdg_avances':
+                this.renderCdgAvances(container);
                 break;
             case 'cdg_nature':
                 this.renderNatTarifsAndOverview(container, true);

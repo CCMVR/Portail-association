@@ -743,4 +743,121 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
         this.state.annexes_poles_modeles[key] = templateObj;
         localStorage.setItem('ccmvr_annexes_poles', JSON.stringify(this.state.annexes_poles_modeles));
     },
+
+    // --- GESTION DES DEMANDES D'AVANCE (25 % SUBVENTION N-1) ---
+    getAvanceCampagneConfig(annee = null) {
+        const y = Number(annee || this.activeMillesime || new Date().getFullYear());
+        const found = (this.state.avances_campagnes_config || []).find(c => Number(c.annee) === y);
+        return found || {
+            annee: y,
+            actif: false,
+            date_ouverture: `${y}-01-01`,
+            date_cloture: `${y}-01-31`,
+            taux_avance: 25,
+            mois_paiement_prevu: 'Mars',
+            message_associations: 'Vous pouvez solliciter une avance de trésorerie de 25 % sur la base de votre subvention N-1 conventionnée, versée en mars.'
+        };
+    },
+
+    isAvanceCampagneOpen(annee = null) {
+        const cfg = this.getAvanceCampagneConfig(annee);
+        if (!cfg || !cfg.actif) return false;
+        const today = new Date().toISOString().slice(0, 10);
+        return (!cfg.date_ouverture || today >= cfg.date_ouverture) && (!cfg.date_cloture || today <= cfg.date_cloture);
+    },
+
+    async saveAvanceCampagneConfig(payload) {
+        const y = Number(payload?.annee || this.activeMillesime || new Date().getFullYear());
+        const row = {
+            annee: y,
+            actif: Boolean(payload?.actif),
+            date_ouverture: payload?.date_ouverture || `${y}-01-01`,
+            date_cloture: payload?.date_cloture || `${y}-01-31`,
+            taux_avance: Number(payload?.taux_avance) > 0 ? Number(payload.taux_avance) : 25,
+            mois_paiement_prevu: (payload?.mois_paiement_prevu || 'Mars').trim(),
+            message_associations: (payload?.message_associations || '').trim(),
+            updated_at: new Date().toISOString()
+        };
+        if (this.supabase) {
+            const { data, error } = await this.supabase
+                .from('avances_campagnes_config')
+                .upsert(row, { onConflict: 'annee' })
+                .select()
+                .single();
+            if (error) throw new Error(error.message || 'Échec de sauvegarde de la configuration des avances.');
+            if (data) Object.assign(row, data);
+        }
+        if (!Array.isArray(this.state.avances_campagnes_config)) this.state.avances_campagnes_config = [];
+        const idx = this.state.avances_campagnes_config.findIndex(c => Number(c.annee) === y);
+        if (idx >= 0) this.state.avances_campagnes_config[idx] = row;
+        else this.state.avances_campagnes_config.unshift(row);
+        return row;
+    },
+
+    getConventionBaseAmountN1(conv) {
+        if (!conv) return 0;
+        const d = conv.dossier || (conv.dossier_id ? (this.state.dossiers_subventions || []).find(x => x.id === conv.dossier_id) : null);
+        const meta = conv.customMeta || this.getConventionCustomMeta(conv) || {};
+        const raw = d?.montant_vote ?? d?.montant_propose_pole ?? d?.montant_demande ?? conv.montant_nouveau ?? meta.montant ?? 0;
+        const n = Number(raw);
+        return Number.isFinite(n) && n > 0 ? n : 0;
+    },
+
+    isConventionEligibleForAvance(conv) {
+        if (!conv) return false;
+        const isSigned22 = conv.statut_signature === 'VALIDE' || (conv.isSignePresidente && conv.isSigneAsso);
+        if (!isSigned22) return false;
+        if (conv.is_avenant || String(conv.type_convention || '').toUpperCase() === 'AVENANT') return false;
+        const normType = String(conv.normType || conv.type_convention || '').toUpperCase();
+        if (/(MINIBUS|LOCAUX|PERSONNEL|MATERIEL|NATURE)/.test(normType)) return false;
+        return this.getConventionBaseAmountN1(conv) > 0;
+    },
+
+    getDemandeAvanceForConvention(convId, annee = null) {
+        const y = Number(annee || this.activeMillesime || new Date().getFullYear());
+        return (this.state.demandes_avances || []).find(a => a.convention_id === convId && Number(a.annee) === y) || null;
+    },
+
+    async requestConventionAvance(convId, annee = null) {
+        const y = Number(annee || this.activeMillesime || new Date().getFullYear());
+        if (!this.supabase) throw new Error('Connexion Supabase requise pour déposer une demande d\'avance.');
+        const { data, error } = await this.supabase.rpc('ccmvr_asso_demander_avance', {
+            p_convention_id: convId,
+            p_annee: y
+        });
+        if (error) throw new Error(error.message || 'Impossible d\'enregistrer la demande d\'avance.');
+        if (data) {
+            if (!Array.isArray(this.state.demandes_avances)) this.state.demandes_avances = [];
+            const idx = this.state.demandes_avances.findIndex(a => a.id === data.id);
+            if (idx >= 0) this.state.demandes_avances[idx] = data;
+            else this.state.demandes_avances.unshift(data);
+        }
+        return data;
+    },
+
+    async updateDemandeAvanceStatut(id, statut, notesCdg = undefined, datePaiement = undefined) {
+        if (!id || !statut) return null;
+        const patch = { statut, updated_at: new Date().toISOString() };
+        if (notesCdg !== undefined) patch.notes_cdg = notesCdg;
+        if (statut === 'PAYEE') {
+            patch.date_paiement = datePaiement || new Date().toISOString().slice(0, 10);
+        } else if (datePaiement !== undefined) {
+            patch.date_paiement = datePaiement;
+        }
+        if (this.supabase) {
+            const { data, error } = await this.supabase
+                .from('demandes_avances')
+                .update(patch)
+                .eq('id', id)
+                .select()
+                .single();
+            if (error) throw new Error(error.message || 'Échec de mise à jour de la demande d\'avance.');
+            if (data) {
+                const idx = (this.state.demandes_avances || []).findIndex(a => a.id === id);
+                if (idx >= 0) this.state.demandes_avances[idx] = data;
+                return data;
+            }
+        }
+        return null;
+    },
 });

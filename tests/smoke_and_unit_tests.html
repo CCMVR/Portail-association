@@ -457,8 +457,9 @@
                     volet6: { stages_nb: 1, comp_reg: true },
                     volet7: { bureau_femmes: 5, bureau_hommes: 7, enc_femmes: 1, enc_hommes: 9 } // 41.6% OK (10), 10% KO (0)
                 };
-                const base = mod.computeSportScore(grille, { valeur_point: 5.25 });
-                const nm = mod.computeSportScore(grille, { valeur_point: 5.25, bareme_json: { activer_seniors_60_plus: true, pts_seniors_60_plus: 4, plafond_interventions_ecole: 2 } });
+                const base = mod.computeSportScore(grille, { valeur_point: 5.10, bareme_json: { convertir_aides_en_points: false } });
+                const converted = mod.computeSportScore(grille, { valeur_point: 5.10 });
+                const nm = mod.computeSportScore(grille, { valeur_point: 5.10, bareme_json: { activer_seniors_60_plus: true, pts_seniors_60_plus: 4, plafond_interventions_ecole: 2, convertir_aides_en_points: false } });
                 const modCfg = await import('../modules/sport/js/config.js');
                 const docIds = modCfg.SPORT_DOC_TYPES.map((x) => x.id);
                 const noCompteAssoOverlap = ['pv_ag', 'rapport_activite', 'bilan_cr', 'budget_prev'].every((id) => !docIds.includes(id));
@@ -469,7 +470,7 @@
                 const checklistSync = fin.getLeCompteAssoChecklist({ id: 's-doc-test', siret: '48353460800011' });
                 const statutsSynced = checklistSync.find((x) => x.id === 'STATUTS')?.status === 'GREEN';
 
-                assert('calcul-sport.js', noCompteAssoOverlap && statutsSynced && base.volets.v1 === 58 && base.volets.v2 === 270 && base.aides.aide2a === 50 && base.aides.aide2e === 1920 && base.aides.aide3b === 1000 && base.volets.v4 === 45 && base.volets.v5 === 80 && base.volets.v6 === 65 && base.volets.v7 === 10 && nm.volets.v1 === 78 && nm.volets.v5 === 60, `Sport score/docs inattendus: ${JSON.stringify({ base, nm, docIds, statutsSynced })}`);
+                assert('calcul-sport.js', noCompteAssoOverlap && statutsSynced && base.volets.v1 === 58 && base.volets.v2 === 270 && base.aides.aide2a === 50 && base.aides.aide2e === 1920 && base.aides.aide3b === 1000 && base.volets.v4 === 45 && base.volets.v5 === 80 && base.volets.v6 === 65 && base.volets.v7 === 10 && nm.volets.v1 === 78 && nm.volets.v5 === 60 && converted.aidesConvertiesEnPoints === true && converted.totalAidesDirectes === 0 && converted.montantTotal === base.montantTotal && converted.totalPoints > base.totalPoints, `Sport score/docs inattendus: ${JSON.stringify({ base, converted, nm, docIds, statutsSynced })}`);
             });
 
             await runTest('23. Zéro erreur runtime JS capturée pendant toute la suite', () => {

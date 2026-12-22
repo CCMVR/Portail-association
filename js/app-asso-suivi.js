@@ -428,6 +428,17 @@ window.CCMVR.Modules.AssoSuivi = {
                             <strong>📢 Message du service instructeur :</strong> ${(window.CCMVR.escapeHtml || (x => x))(d.commentaire_association)}
                         </div>
                     ` : ''}
+                    ${(() => {
+                        const compJustifs = (store.getJustificatifsForDossier(d.id) || []).filter(j => j.volet_id === 'complement_instruction' || j.storage_path === d.metadata?.document_complementaire_path);
+                        const compDoc = compJustifs[0];
+                        if (compDoc) {
+                            return `<div class="mt-1.5"><button type="button" onclick="CCMVR.App.openJustificatifById('${compDoc.id}', '${d.id}')" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded text-[11px] font-bold inline-flex items-center gap-1">📎 Ouvrir la pièce complémentaire (${(window.CCMVR.escapeHtml || (x => x))(compDoc.nom_fichier)})</button></div>`;
+                        }
+                        if (d.metadata?.document_complementaire_path) {
+                            return `<div class="mt-1.5"><button type="button" onclick="CCMVR.App.openDossierComplementDoc('${d.id}')" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded text-[11px] font-bold inline-flex items-center gap-1">📎 Ouvrir la pièce complémentaire (${(window.CCMVR.escapeHtml || (x => x))(d.metadata.document_complementaire_nom || 'Pièce jointe')})</button></div>`;
+                        }
+                        return '';
+                    })()}
                 </td>
                 <td class="py-3.5 px-4 text-xs">${d.pole.libelle || 'Pôle'}</td>
                 <td class="py-3.5 px-4 text-right font-mono-code text-xs font-bold">${fin.formatCurrency(d.montant_demande)}</td>
@@ -578,6 +589,23 @@ window.CCMVR.Modules.AssoSuivi = {
                                                                 🚐 Réserver Minibus
                                                             </button>
                                                         ` : ''}
+                                                        ${(() => {
+                                                            const anneeAv = Number(store.activeMillesime || new Date().getFullYear());
+                                                            const existingAv = store.getDemandeAvanceForConvention ? store.getDemandeAvanceForConvention(c.id, anneeAv) : null;
+                                                            if (existingAv) {
+                                                                const stLabel = existingAv.statut === 'PAYEE' ? '🟢 Avance payée' : existingAv.statut === 'VALIDEE' ? '✓ Avance validée' : existingAv.statut === 'REFUSEE' ? '✕ Avance refusée' : '⏳ Avance demandée';
+                                                                return `<span class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-indigo-50 text-indigo-800 border border-indigo-200" title="Demande d'avance ${anneeAv} : ${fin.formatCurrency(existingAv.montant_avance)}">${stLabel} (${fin.formatCurrency(existingAv.montant_avance)})</span>`;
+                                                            }
+                                                            if (store.isAvanceCampagneOpen && store.isAvanceCampagneOpen(anneeAv) && store.isConventionEligibleForAvance && store.isConventionEligibleForAvance(c) && store.hasAssoPermission('edit_dossiers')) {
+                                                                const cfgAv = store.getAvanceCampagneConfig(anneeAv);
+                                                                return `
+                                                                    <button type="button" onclick="CCMVR.App.openAssoDemandeAvanceModal('${c.id}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-extrabold shadow-2xs flex items-center gap-1" title="${(window.CCMVR.escapeHtml || (x => x))(cfgAv.message_associations || 'Demander une avance de trésorerie')}">
+                                                                        💶 Demander l'avance (${cfgAv.taux_avance || 25} %)
+                                                                    </button>
+                                                                `;
+                                                            }
+                                                            return '';
+                                                        })()}
                                                     </div>
                                                 </td>
                                             </tr>
@@ -813,7 +841,8 @@ window.CCMVR.Modules.AssoSuivi = {
                 ...existingMeta,
                 description_projet: description,
                 motivation_demande: description,
-                dernier_complement_asso: `[${new Date().toLocaleDateString('fr-FR')}] ${complements}${pieceInfo}`
+                dernier_complement_asso: `[${new Date().toLocaleDateString('fr-FR')}] ${complements}${pieceInfo}`,
+                ...(storagePath ? { document_complementaire_path: storagePath, document_complementaire_nom: fileName || 'complement.pdf' } : {})
             };
 
             const patch = {
@@ -871,6 +900,84 @@ window.CCMVR.Modules.AssoSuivi = {
                 btn.innerHTML = origBtnHtml;
                 if (window.lucide) window.lucide.createIcons();
             }
+        }
+    },
+
+    openAssoDemandeAvanceModal(convId) {
+        const store = window.CCMVR.Store;
+        const fin = window.CCMVR.FinanceEngine;
+        const esc = window.CCMVR.escapeHtml || ((v) => String(v ?? ''));
+        const conv = store.getEnrichedConventions().find(c => c.id === convId);
+        if (!conv) return;
+
+        const annee = Number(store.activeMillesime || new Date().getFullYear());
+        const cfg = store.getAvanceCampagneConfig(annee);
+        const baseN1 = store.getConventionBaseAmountN1(conv);
+        const taux = Number(cfg.taux_avance) || 25;
+        const montantAvance = Math.round((baseN1 * taux) / 100 * 100) / 100;
+
+        const modal = document.getElementById('universal-modal');
+        const content = document.getElementById('universal-modal-content');
+        if (!modal || !content) return;
+
+        content.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-6';
+        content.innerHTML = `
+            <div class="p-6 space-y-4">
+                <div class="flex items-start justify-between border-b border-slate-200 pb-3">
+                    <div>
+                        <span class="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-extrabold uppercase">Avance de Trésorerie ${annee}</span>
+                        <h2 class="text-base font-extrabold text-slate-900 mt-1">Demande d'avance (${taux} % de la subvention N-1)</h2>
+                        <p class="text-xs text-slate-500">Convention #${esc(conv.code_hex)} • ${esc(conv.intitule || 'Convention financière CCMVR')}</p>
+                    </div>
+                    <button type="button" onclick="CCMVR.App.closeModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">✕</button>
+                </div>
+
+                ${cfg.message_associations ? `
+                    <div class="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-950 font-medium">
+                        ${esc(cfg.message_associations)}
+                    </div>
+                ` : ''}
+
+                <div class="grid grid-cols-2 gap-3 text-xs">
+                    <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <span class="text-[10px] uppercase font-bold text-slate-500 block">Subvention N-1 (Référence)</span>
+                        <strong class="text-base font-mono-code font-black text-slate-900">${fin.formatCurrency(baseN1)}</strong>
+                    </div>
+                    <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-300">
+                        <span class="text-[10px] uppercase font-bold text-emerald-800 block">Avance calculée (${taux} %)</span>
+                        <strong class="text-base font-mono-code font-black text-emerald-700">${fin.formatCurrency(montantAvance)}</strong>
+                    </div>
+                </div>
+
+                <p class="text-[11px] text-slate-600 leading-relaxed">
+                    En confirmant cette demande, vous sollicitez auprès de la CCMVR le versement anticipé de <strong>${fin.formatCurrency(montantAvance)}</strong> (paiement prévu en <strong>${esc(cfg.mois_paiement_prevu || 'Mars')} ${annee}</strong>), à valoir sur votre subvention annuelle.
+                </p>
+
+                <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button type="button" onclick="CCMVR.App.closeModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">Annuler</button>
+                    <button type="button" id="btn-confirm-asso-avance" onclick="CCMVR.App.confirmAssoDemandeAvance('${conv.id}')" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-extrabold shadow-sm">
+                        ✓ Confirmer la demande d'avance
+                    </button>
+                </div>
+            </div>
+        `;
+        modal.classList.remove('hidden');
+        modal.setAttribute('aria-hidden', 'false');
+    },
+
+    async confirmAssoDemandeAvance(convId) {
+        const store = window.CCMVR.Store;
+        const btn = document.getElementById('btn-confirm-asso-avance');
+        if (btn) { btn.disabled = true; btn.textContent = 'Envoi en cours...'; }
+        try {
+            const annee = Number(store.activeMillesime || new Date().getFullYear());
+            await store.requestConventionAvance(convId, annee);
+            this.closeModal();
+            this.renderMainView();
+            this.toast('✓ Votre demande d\'avance (25 %) a bien été enregistrée et transmise au Contrôle de Gestion !', 'success');
+        } catch (err) {
+            this.toast('Erreur : ' + (err.message || err), 'error');
+            if (btn) { btn.disabled = false; btn.textContent = '✓ Confirmer la demande d\'avance'; }
         }
     },
 

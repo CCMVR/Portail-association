@@ -230,3 +230,13 @@ export async function setStatutStaff(sportDossierId, newStatut, motif = null) {
     p_motif: motif,
   });
 }
+
+export async function listPortailDossierJustificatifs(portailDossierId) {
+  if (!portailDossierId) return [];
+  try {
+    const rows = await restGet(`justificatifs_dossiers?dossier_id=eq.${encodeURIComponent(portailDossierId)}&select=*&order=created_at.desc`);
+    return Array.isArray(rows) ? rows : [];
+  } catch (_) {
+    return [];
+  }
+}

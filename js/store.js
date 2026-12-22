@@ -79,7 +79,9 @@ window.CCMVR.Store = {
         tronc_commun_articles: [],
         formules_poles: {},
         annexes_poles_modeles: {},
-        conventions_custom_meta: {}
+        conventions_custom_meta: {},
+        avances_campagnes_config: [],
+        demandes_avances: []
     },
 
     _resetSensitiveState() {
@@ -93,6 +95,8 @@ window.CCMVR.Store = {
         this.state.interventions_techniques = [];
         this.state.profiles = [];
         this.state.conventions_custom_meta = {};
+        this.state.avances_campagnes_config = [];
+        this.state.demandes_avances = [];
     },
 
     // Purge intégrale du cache local (utile lors des réinitialisations de test ou déconnexions)
@@ -871,7 +875,21 @@ window.CCMVR.Store = {
         }
 
         // Initialisation d'un jeu de critères Enfance et Culture si absent
-                // Synchronisation des Profils Utilisateurs depuis Supabase
+        // Synchronisation des campagnes et demandes d'avance (25 % N-1)
+        try {
+            const [resAvCfg, resAvDem] = await Promise.all([
+                this.supabase.from('avances_campagnes_config').select('*').order('annee', { ascending: false }),
+                this.supabase.from('demandes_avances').select('*').order('date_demande', { ascending: false })
+            ]);
+            if (resAvCfg && !resAvCfg.error && Array.isArray(resAvCfg.data)) {
+                this.state.avances_campagnes_config = resAvCfg.data;
+            }
+            if (resAvDem && !resAvDem.error && Array.isArray(resAvDem.data)) {
+                this.state.demandes_avances = resAvDem.data;
+            }
+        } catch (_) {}
+
+        // Synchronisation des Profils Utilisateurs depuis Supabase
         try {
             const resProfiles = await this.supabase.from('profiles').select('*');
             if (resProfiles && resProfiles.data) {
@@ -1089,9 +1107,11 @@ window.CCMVR.Store = {
         const assoConvPending = conventions.filter(c => c.structure_id === this.activeStructureId && c.statut_signature !== 'VALIDE' && c.statut_signature !== 'SIGNE_ASSO').length;
         const assoAccessPending = (this.state.profiles || []).filter(p => p.role === 'association' && p.structure_id === this.activeStructureId && p.access_status === 'en_attente').length;
         const techPrevisionnels = (this.state.interventions_techniques || []).filter(it => Number(it.annee) === Number(annee) && it.statut === 'PREVISIONNEL').length;
+        const avancesPending = (this.state.demandes_avances || []).filter(a => Number(a.annee) === Number(annee) && a.statut === 'DEMANDEE').length;
 
         return {
             cdg_dashboard: cdgVisasPending,
+            cdg_avances: avancesPending,
             cdg_registre: convAlerts,
             pole_instruction: poleDossiersPending,
             pole_commission: poleCommissionPending,

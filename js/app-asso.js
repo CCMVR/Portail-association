@@ -1129,7 +1129,7 @@ window.CCMVR.Modules.Asso = {
         });
         try {
             await store.saveSignatairesHabilites(structureId, list);
-            this.closeModal();
+            this.closeModal(true);
             this.renderMainView();
             this.toast(`Signataire ${prenom} ${nom} enregistré !`, 'success');
         } catch (err) {

@@ -1177,10 +1177,10 @@ Deno.serve(async (req) => {
         const [pRes, paRes] = await Promise.all([
           adminClient
             .from("profiles")
-            .select("id, email, nom_complet, account_tier, access_status, asso_permissions, requested_at, validated_at, created_at")
+            .select("id, email, nom_complet, account_tier, access_status, asso_permissions, requested_at, validated_at, updated_at")
             .eq("structure_id", targetStructureId)
             .eq("role", "association")
-            .order("created_at", { ascending: true }),
+            .order("updated_at", { ascending: true }),
           adminClient
             .from("association_preauthorizations")
             .select("id, email, nom_complet, fonction, target_tier, asso_permissions, status, created_at")
@@ -1357,7 +1357,7 @@ Deno.serve(async (req) => {
               .eq("role", "association")
               .eq("access_status", "actif")
               .neq("id", targetId)
-              .order("created_at", { ascending: true })
+              .order("updated_at", { ascending: true })
               .limit(1);
             successor = (sucList || [])[0] || null;
           }

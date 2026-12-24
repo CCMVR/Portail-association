@@ -379,6 +379,10 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
             montant_valorise_nature: Number(dossierPayload.montant_valorise_nature) || 0
         };
 
+        const requestedStatut = dossierPayload.statut_workflow || 'DEPOSE';
+        const isAssoRole = this.currentUser?.role === 'association';
+        const deferAssoDeposeTransition = Boolean(this.supabase && isAssoRole && requestedStatut === 'DEPOSE');
+
         // Colonnes réelles pour la table Supabase dossiers_subventions (metadata JSONB dédiée)
         const supabaseDossierRow = {
             code_hex: codeHex,
@@ -388,7 +392,7 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
             intitule_projet: dossierPayload.intitule_projet,
             montant_demande: Number(dossierPayload.montant_demande) || 0,
             montant_propose_pole: dossierPayload.montant_propose_pole ?? (dossierPayload.nature_demande === 'NATURE' ? 0 : null),
-            statut_workflow: dossierPayload.statut_workflow || 'DEPOSE',
+            statut_workflow: deferAssoDeposeTransition ? 'BROUILLON' : requestedStatut,
             date_depot: new Date().toISOString(),
             nature_demande: dossierPayload.nature_demande || 'MONETAIRE',
             nature_categories: dossierPayload.nature_categories || [],
@@ -412,7 +416,6 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
                     }
                 }
                 const targetDossierId = dossierPayload.id || this._genUuid();
-                const isAssoRole = this.currentUser?.role === 'association';
                 if (dossierPayload.id) {
                     if (isAssoRole) {
                         const { error: rpcErr } = await this.supabase.rpc('ccmvr_asso_update_dossier', {
@@ -593,6 +596,31 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
             this.state.valeurs_criteres = (this.state.valeurs_criteres || []).filter(v => v.dossier_id !== savedDossier.id);
             this.state.valeurs_criteres.push(...memoryRows);
             localStorage.setItem('ccmvr_custom_valeurs_criteres', JSON.stringify(this.state.valeurs_criteres));
+        }
+
+        // Transition différée BROUILLON -> DEPOSE une fois les tables enfants (justificatifs, budgets, critères) enregistrées
+        if (deferAssoDeposeTransition) {
+            const nowIso = new Date().toISOString();
+            const { error: depErr } = await this.supabase.rpc('ccmvr_asso_update_dossier', {
+                p_dossier_id: savedDossier.id,
+                p_patch: {
+                    statut_workflow: 'DEPOSE',
+                    date_depot: nowIso
+                }
+            });
+            if (depErr) {
+                throw new Error(depErr.message || 'Échec de transmission définitive du dossier.');
+            }
+            savedDossier.statut_workflow = 'DEPOSE';
+            savedDossier.date_depot = nowIso;
+            fullMemoryDossier.statut_workflow = 'DEPOSE';
+            fullMemoryDossier.date_depot = nowIso;
+            const memIdx = this.state.dossiers_subventions.findIndex(d => d.id === savedDossier.id);
+            if (memIdx >= 0) {
+                this.state.dossiers_subventions[memIdx].statut_workflow = 'DEPOSE';
+                this.state.dossiers_subventions[memIdx].date_depot = nowIso;
+                localStorage.setItem('ccmvr_custom_dossiers', JSON.stringify(this.state.dossiers_subventions));
+            }
         }
 
         return fullMemoryDossier;

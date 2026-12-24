@@ -460,12 +460,30 @@ window.CCMVR.Modules.TechniqueAdmin = {
 
     copyAgentCredentials(identifiant) {
         const txt = `Portail CCMVR (https://ccmvr.github.io/Portail-association/)\nOnglet : Agent Technique (Mobile)\nIdentifiant Agent : ${identifiant}\n(Code personnel communiqué par le responsable)`;
-        if (navigator.clipboard) {
+        const fallbackCopy = () => {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = txt;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (ok) {
+                    this.toast(`Identifiant ${identifiant} et lien du portail copiés !`, 'info');
+                    return;
+                }
+            } catch (_) {}
+            this.toast(`Identifiant Agent : ${identifiant} — URL : https://ccmvr.github.io/Portail-association/`, 'info');
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
             navigator.clipboard.writeText(txt).then(() => {
                 this.toast(`Identifiant ${identifiant} et lien du portail copiés !`, 'info');
-            }).catch(() => {});
+            }).catch(fallbackCopy);
         } else {
-            prompt('Copiez les informations ci-dessous :', txt);
+            fallbackCopy();
         }
     },
 

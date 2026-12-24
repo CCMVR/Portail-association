@@ -5,7 +5,7 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.6.1 — Audit & Consolidation (Sport 5,10 €/pt, conversion aides en points, pièces post-incomplétude, Commission/Conseil Pôle, scan PDF multipage, avances N-1 25 %, migration SQL 17 & découpage modulaire)  
+**Version du document :** 6.6.2 — Sécurisation & Consolidation (Sport 5,10 €/pt, conversion aides en points, pièces post-incomplétude, Commission/Conseil Pôle, scan PDF multipage, avances N-1 25 %, migrations SQL 17–18, découpage modulaire & nettoyage)  
 **Date de révision :** 24 décembre 2026  
 
 ---

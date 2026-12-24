@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 24 décembre 2026 (v6.6.1 — Audit & consolidation : index FK + RLS avances via `sql/17_v6_6_1_cleanup_and_indexes.sql`, découpage modulaire `app-auth.js` / `app-cdg-admin.js` / `app-technique-admin.js`, suppression reliquats & code mort, rebuild Desktop)*
+*Dernière mise à jour : 24 décembre 2026 (v6.6.2 — Sécurisation RPC internes Enfance `sql/18_v6_6_2_security_and_cleanup.sql`, index FK + RLS avances `sql/17_v6_6_1_cleanup_and_indexes.sql`, découpage modulaire, nettoyage code mort & rebuild Desktop)*
 
 ---
 

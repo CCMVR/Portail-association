@@ -1,12 +1,12 @@
 """
-Audit statique & anti-régression du Portail CCMVR v6.6.1.
+Audit statique & anti-régression du Portail CCMVR v6.6.2.
 Vérifie :
 - Références HTML / SW / ES6 (Enfance & Sport) et synchronisation exhaustive index.html <-> sw.js
 - Splits modulaires (app-core/auth, app-cdg/cdg-admin, app-technique/technique-admin, app-asso*, app-pole*, store*) et async/await critiques
 - Lexer JS complet : délimiteurs + détection redéclarations const/let dans un même bloc
 - Collisions de méthodes et propriétés dans Object.assign(CCMVR.App, ...)
 - Références d'appels CCMVR.App.*(), Store.*(), FinanceEngine.*(), DocGenerator.*(), NotificationService.*()
-- SQL (00 à 17), sécurité Git, et cohérence documentaire (.md)
+- SQL (00 à 18), sécurité Git, et cohérence documentaire (.md)
 - Exécution moteur V8 réel optionnelle via --browser
 """
 
@@ -245,6 +245,7 @@ def check_sql_sanity():
         "sql/15_v6_5_0_field_fixes.sql",
         "sql/16_v6_6_0_sport_workflow_avances.sql",
         "sql/17_v6_6_1_cleanup_and_indexes.sql",
+        "sql/18_v6_6_2_security_and_cleanup.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name

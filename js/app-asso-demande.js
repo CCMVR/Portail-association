@@ -1056,18 +1056,6 @@ window.CCMVR.Modules.AssoDemande = {
         this.applyFormVisualFeedback();
     },
 
-    toggleActionIsGlobal(isGlobal) {
-        const box = document.getElementById('box-action-specific');
-        if (box) {
-            if (isGlobal) {
-                box.classList.add('hidden');
-            } else {
-                box.classList.remove('hidden');
-            }
-        }
-        this.recalcLiveFormRatios();
-    },
-
     async confirmDocUnchanged(docId, structKey) {
         const store = window.CCMVR.Store;
         const activeYear = store.activeMillesime || 2027;

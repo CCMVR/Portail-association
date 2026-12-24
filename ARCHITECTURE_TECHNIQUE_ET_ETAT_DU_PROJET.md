@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 24 décembre 2026 (v6.6.1 — Audit & consolidation : migration `sql/17_v6_6_1_cleanup_and_indexes.sql`, découpage modulaire `app-auth.js` / `app-cdg-admin.js` / `app-technique-admin.js`, nettoyage code mort/reliquats, rebuild Desktop)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 24 décembre 2026 (v6.6.2 — Sécurisation RPC internes Enfance `sql/18_v6_6_2_security_and_cleanup.sql` & nettoyage code mort JS)*
 
 ---
 
@@ -26,7 +26,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.6.1)
 ├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.6.1)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 17)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 18)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -44,7 +44,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 14_prelaunch_hardening_v6_4_4.sql            # Migration v6.4.4 : verrou Sport 2027 post-soumission, droits vues, purge grille Sport & profil Enfance
 │   ├── 15_v6_5_0_field_fixes.sql                  # Migration v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso & migration historique
 │   ├── 16_v6_6_0_sport_workflow_avances.sql       # Migration v6.6.0 : déblocage Commission/Conseil Pôle, Sport 5,10 € + conversion aides, scans 25 Mo & tables avances 25 %
-│   └── 17_v6_6_1_cleanup_and_indexes.sql          # Migration v6.6.1 : index FK demandes_avances(dossier_id) & consolidation RLS avances (0 doublon SELECT)
+│   ├── 17_v6_6_1_cleanup_and_indexes.sql          # Migration v6.6.1 : index FK demandes_avances(dossier_id) & consolidation RLS avances (0 doublon SELECT)
+│   └── 18_v6_6_2_security_and_cleanup.sql         # Migration v6.6.2 : révocation EXECUTE PUBLIC/anon/authenticated sur RPC internes Enfance 2027
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -321,3 +322,6 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 27. **Audit, Consolidation SQL & Découpage Modulaire (`v6.6.1` — 24 décembre 2026) :**
     - **Base de données (`sql/17_v6_6_1_cleanup_and_indexes.sql`) :** indexation FK `demandes_avances(dossier_id)` et séparation des policies RLS `INSERT`/`UPDATE`/`DELETE` sur `avances_campagnes_config` et `demandes_avances` (0 doublon permissif `SELECT`).
     - **Nettoyage & Découpage Modulaire :** masquage de l'ancien configurateur `pole_criteres` pour le Pôle `SPORT`, suppression du code mort `runWebDirectorySync()`, suppression de `#app-subnav` et des reliquats `localStorage` base64/DJEPVA, tri des scripts obsolètes, découpage de `app-core.js` → `app-auth.js`, `app-cdg.js` → `app-cdg-admin.js`, `app-technique.js` → `app-technique-admin.js`, ajout des tests V8 #23–25 et recompilation Desktop.
+28. **Sécurisation RPC Internes & Nettoyage Final (`v6.6.2` — 24 décembre 2026) :**
+    - **Base de données (`sql/18_v6_6_2_security_and_cleanup.sql`) :** révocation de `EXECUTE` (`PUBLIC`, `anon`, `authenticated`) sur les helpers internes `demandesub2027_save_dossier_internal` et `demandesub2027_sync_to_portail_dossier` recréés en `v6.5.0`.
+    - **Nettoyage JS :** suppression des méthodes mortes `printDocumentAttestation` (`modals-annuaire.js`) et `toggleActionIsGlobal` (`app-asso-demande.js`), et remplacement du dernier `prompt()` natif dans `copyAgentCredentials` (`app-technique-admin.js`).

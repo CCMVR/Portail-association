@@ -249,6 +249,11 @@ export async function signOutAdmin() {
 }
 
 export async function getAdminSession() {
+  if (isEmbeddedMode && portalAccessToken) {
+    const profile = await getPortalUserProfile();
+    if (!isAuthorizedBackofficeProfile(profile)) return null;
+    return { session: { access_token: portalAccessToken, user: profile }, profile };
+  }
   const { data } = await supabase.auth.getSession();
   if (!data?.session?.user) return null;
   const profile = await getPortalUserProfile();

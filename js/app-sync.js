@@ -8,8 +8,6 @@ window.CCMVR.Modules = window.CCMVR.Modules || {};
 
 window.CCMVR.Modules.SyncDossier = {
     _syncUiBusy: false,
-    _lastWebSyncSummary: null,
-    _webLayoutMode: 'ANNEE_POLE',
 
     _hasDesktopBridge() {
         return Boolean(window.pywebview && window.pywebview.api);
@@ -26,7 +24,7 @@ window.CCMVR.Modules.SyncDossier = {
         const isDesktop = this._hasDesktopBridge();
         let cfg = {
             target_dir: '',
-            layout_mode: this._webLayoutMode || 'ANNEE_POLE',
+            layout_mode: 'ANNEE_POLE',
             auto_sync_enabled: true,
             purge_storage_after_sync: false,
             interval_minutes: 5,
@@ -43,8 +41,7 @@ window.CCMVR.Modules.SyncDossier = {
             } catch (_) {}
         }
 
-        const summary = isDesktop ? cfg.last_sync_summary : this._lastWebSyncSummary;
-        const canWebFs = typeof window.showDirectoryPicker === 'function';
+        const summary = isDesktop ? cfg.last_sync_summary : null;
 
         container.innerHTML = `
             <div class="space-y-6">
@@ -185,7 +182,6 @@ window.CCMVR.Modules.SyncDossier = {
     },
 
     async changeSyncLayoutMode(mode) {
-        this._webLayoutMode = mode;
         if (this._hasDesktopBridge()) {
             await window.pywebview.api.save_sync_config({ layout_mode: mode });
             this.toast(`Classement configuré sur : ${mode === 'ANNEE_POLE' ? 'Année / Pôle' : 'Pôle / Année'}`, 'info');
@@ -231,110 +227,6 @@ window.CCMVR.Modules.SyncDossier = {
         if (!this._hasDesktopBridge()) return;
         const res = await window.pywebview.api.open_target_folder();
         if (res && !res.ok) this.toast(res.message || 'Impossible d\'ouvrir le dossier.', 'error');
-    },
-
-    // Mode secours Navigateur (File System Access API — Chrome / Edge)
-    async runWebDirectorySync() {
-        if (typeof window.showDirectoryPicker !== 'function') {
-            this.toast('Votre navigateur ne supporte pas l\'écriture directe sur dossier.', 'error');
-            return;
-        }
-        this._syncUiBusy = true;
-        try {
-            const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
-            const store = window.CCMVR.Store;
-            const docGen = window.CCMVR.DocGenerator;
-            const layoutMode = this._webLayoutMode || 'ANNEE_POLE';
-
-            const sanitize = (s, maxLen = 45) => String(s || 'Element')
-                .replace(/[\\/:*?"<>|\r\n\t]+/g, '_')
-                .replace(/\s+/g, ' ')
-                .trim()
-                .slice(0, maxLen) || 'Element';
-
-            const writeTextFile = async (relParts, contentStr) => {
-                let cur = dirHandle;
-                for (let i = 0; i < relParts.length - 1; i++) {
-                    cur = await cur.getDirectoryHandle(relParts[i], { create: true });
-                }
-                const fileHandle = await cur.getFileHandle(relParts[relParts.length - 1], { create: true });
-                const writable = await fileHandle.createWritable();
-                await writable.write(contentStr);
-                await writable.close();
-            };
-
-            let written = 0;
-            const esc = window.CCMVR.escapeHtml || ((x) => String(x ?? ''));
-            const userRole = store.currentUser?.role || '';
-            const userPole = store.currentUser?.pole_code || '';
-            const poleScope = (userRole !== 'admin' && userPole) ? userPole : null;
-            const dossiers = store.getEnrichedDossiers(poleScope, null, false);
-            for (const d of dossiers) {
-                const anneeStr = String(d.annee || 2027);
-                const poleCode = sanitize(d.pole?.code || 'AUTRE', 30);
-                const nomAsso = sanitize(d.structure?.nom_officiel || 'Association', 45);
-                const codeHex = sanitize(d.code_hex || d.id, 24);
-                const folderParts = layoutMode === 'POLE_ANNEE'
-                    ? [poleCode, anneeStr, `${nomAsso}_${codeHex}`]
-                    : [anneeStr, poleCode, `${nomAsso}_${codeHex}`];
-
-                const ficheHtml = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"/><title>Dossier #${esc(codeHex)}</title></head><body style="font-family:Segoe UI,Arial,sans-serif;margin:28px;"><h1>Dossier #${esc(codeHex)} — ${esc(d.structure?.nom_officiel || '')}</h1><p><strong>Pôle :</strong> ${esc(poleCode)} | <strong>Année :</strong> ${esc(anneeStr)} | <strong>Statut :</strong> ${esc(d.statut_workflow)}</p><p><strong>Projet :</strong> ${esc(d.intitule_projet || '')}</p><p><strong>Demandé :</strong> ${esc(d.montant_demande || 0)} € | <strong>Voté :</strong> ${esc(d.montant_vote || 0)} €</p></body></html>`;
-                await writeTextFile([...folderParts, `01_Fiche_Dossier_${codeHex}.html`], ficheHtml);
-                written += 1;
-
-                const conv = (store.state.conventions || []).find(c => c.dossier_id === d.id);
-                if (conv && docGen?.buildFullConventionHTML) {
-                    const convHtml = docGen.wrapOfficialDocumentHTML(
-                        docGen.buildFullConventionHTML({
-                            convention: conv,
-                            dossier: d,
-                            structure: d.structure,
-                            pole: d.pole,
-                            prestationsNature: store.getEnrichedPrestations(d.structure_id, d.annee)
-                        }),
-                        `Convention_${codeHex}`,
-                        true
-                    );
-                    await writeTextFile([...folderParts, `02_Convention_${codeHex}.html`], convHtml);
-                    written += 1;
-                }
-            }
-
-            // Export CSV Services Techniques par année présente
-            const techList = (store.state.interventions_techniques || []).filter(it => !poleScope || it.pole_code === poleScope);
-            const yearsSet = new Set(techList.map(it => String(it.annee || 2027)));
-            for (const yr of yearsSet) {
-                const sub = techList.filter(it => String(it.annee || 2027) === yr);
-                const headers = ['Statut', 'Date', 'Structure', 'Commune', 'Arrivee', 'Depart', 'Duree_h', 'Nb_Agents', 'Detail', 'Achat_Materiel_EUR', 'Cout_Total_EUR'];
-                const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
-                const csv = '\uFEFF' + [headers.map(escCsv).join(';'), ...sub.map(it => [
-                    it.statut, it.date_intervention, it.structure_nom, it.commune,
-                    it.heure_arrivee, it.heure_depart, it.duree_heures, it.nb_agents,
-                    it.detail_intervention, it.achat_materiel_montant, it.cout_total
-                ].map(escCsv).join(';'))].join('\r\n');
-                const parts = layoutMode === 'POLE_ANNEE'
-                    ? ['TECHNIQUE', yr, `Suivi_Interventions_Techniques_${yr}.csv`]
-                    : [yr, 'Services_Techniques', `Suivi_Interventions_Techniques_${yr}.csv`];
-                await writeTextFile(parts, csv);
-                written += 1;
-            }
-
-            this._lastWebSyncSummary = {
-                synced_at: new Date().toLocaleString('fr-FR'),
-                total_managed: written,
-                written,
-                skipped: 0,
-                removed: 0
-            };
-            this.toast(`✅ ${written} fichier(s) synchronisés dans le dossier choisi !`, 'success');
-        } catch (err) {
-            if (err?.name !== 'AbortError') {
-                this.toast('Erreur synchro dossier : ' + err.message, 'error');
-            }
-        } finally {
-            this._syncUiBusy = false;
-            this.renderMainView();
-        }
     }
 };
 

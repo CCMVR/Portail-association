@@ -111,14 +111,8 @@ window.CCMVR.FinanceEngine = {
         const siren = rawSiret.slice(0, 9);
         const rna = (structureObj?.rna || '').trim().toUpperCase();
 
-        // Recherche dans le cache synchronisé par le jeton API Entreprise v4 DJEPVA, données locales ou objet structure
+        // Recherche dans le cache mémoire synchronisé par le jeton API Entreprise v4 DJEPVA ou objet structure
         let cached = cache[siren] || cache[rawSiret] || cache[rna] || Object.values(cache).find(x => x.rna === rna || x.siren === siren);
-        if (!cached && siren) {
-            try {
-                const localStr = localStorage.getItem(`ccmvr_djepva_${siren}`);
-                if (localStr) cached = JSON.parse(localStr);
-            } catch (_) {}
-        }
         if (!cached && structureObj?.api_entreprise_data) {
             cached = structureObj.api_entreprise_data;
         }
@@ -868,13 +862,7 @@ window.CCMVR.FinanceEngine = {
         }
 
         if (!d) {
-            let fallback = cache[clean] || cache[ident] || Object.values(cache).find(x => x.rna === ident || x.siren === ident || (x.siret_siege && x.siret_siege.slice(0, 9) === ident));
-            if (!fallback && !isEphemeral) {
-                try {
-                    const localStr = localStorage.getItem(`ccmvr_djepva_${ident}`) || localStorage.getItem(`ccmvr_djepva_${clean}`);
-                    if (localStr) fallback = JSON.parse(localStr);
-                } catch (_) {}
-            }
+            const fallback = cache[clean] || cache[ident] || Object.values(cache).find(x => x.rna === ident || x.siren === ident || (x.siret_siege && x.siret_siege.slice(0, 9) === ident));
             if (fallback) {
                 return isEphemeral
                     ? { ...fallback, _liveSource: 'STATIC_CACHE_DJEPVA', _djepvaStatus: lastProxyStatus, _djepvaError: lastProxyError }
@@ -927,9 +915,7 @@ window.CCMVR.FinanceEngine = {
                             _djepvaError: lastProxyError
                         };
                         if (!isEphemeral) {
-                            try {
-                                localStorage.setItem(`ccmvr_djepva_${ident}`, JSON.stringify(dynamicFallback));
-                            } catch (_) {}
+                            cache[ident] = dynamicFallback;
                         }
                         return dynamicFallback;
                     }
@@ -1056,9 +1042,6 @@ window.CCMVR.FinanceEngine = {
 
         if (!isEphemeral) {
             cache[entry.siren] = entry;
-            try {
-                localStorage.setItem(`ccmvr_djepva_${entry.siren}`, JSON.stringify(entry));
-            } catch (_) {}
         }
 
         return entry;

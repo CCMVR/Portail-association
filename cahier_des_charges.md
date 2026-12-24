@@ -5,8 +5,8 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.6.0 — Retours Test Pôle Sport & Demandes d'Avance 25 % CDG (Sport 5,10 €/pt, conversion aides en points, pièces post-incomplétude, Commission/Conseil Pôle, scan PDF multipage, avances N-1 25 %)  
-**Date de révision :** 22 décembre 2026  
+**Version du document :** 6.6.1 — Audit & Consolidation (Sport 5,10 €/pt, conversion aides en points, pièces post-incomplétude, Commission/Conseil Pôle, scan PDF multipage, avances N-1 25 %, migration SQL 17 & découpage modulaire)  
+**Date de révision :** 24 décembre 2026  
 
 ---
 

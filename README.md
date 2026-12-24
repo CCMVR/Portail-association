@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 22 décembre 2026 (v6.6.0 — Retours Test Pôle Sport & Demandes d'Avance CDG : Sport 2027 points + montants & conversion des aides directes en points à 5,10 €/pt, ouverture des pièces post-incomplétude, validation Commission/Conseil débloquée pour les Pôles Métiers avec secours CDG, modale HTML d'extraction scan PDF multipage, et onglet CDG « Demandes d'avance 25 % N-1 » avec bouton association sur période paramétrable ; migration `sql/16_v6_6_0_sport_workflow_avances.sql`)*
+*Dernière mise à jour : 24 décembre 2026 (v6.6.1 — Audit & consolidation : index FK + RLS avances via `sql/17_v6_6_1_cleanup_and_indexes.sql`, découpage modulaire `app-auth.js` / `app-cdg-admin.js` / `app-technique-admin.js`, suppression reliquats & code mort, rebuild Desktop)*
 
 ---
 
@@ -63,8 +63,8 @@ Automatiser, sécuriser juridiquement et décloisonner l'ensemble du cycle de vi
 9. **Mémo Opérationnel sous forme d'Organigramme Visuel & Schéma de Décision Minimaliste :**
    * Schéma décisionnel pas-à-pas interactif : aiguillage du seuil légal de 23 000 € (Circuit Allégé Pôle Métier vs Circuit Renforcé Visa CdG préalable), passage en commission, vote du conseil, signatures et exécution. Bascule libre vers la FAQ détaillée.
 
-10. **Script d'Archivage Serveur Local Opérationnel (`scripts/Archivage_Subventions_Serveur.ps1`) :**
-    * Script PowerShell complet téléchargeant les conventions PDF signées, générant les fiches récapitulatives et permettant la purge administrative sécurisée de l'espace distant.
+10. **Synchronisation Desktop Locale Anti-Conflits (`desktop/sync_engine.py`) :**
+    * Moteur Python Windows synchronisant automatiquement les dossiers, conventions PDF signées, justificatifs et fiches récapitulatives sur disque local/réseau, avec verrou partagé et purge cloud optionnelle SHA-256.
 
 11. **Durcissement Sécurité & Production Publique (v5.0) :**
     * **Authentification 100 % Supabase Auth** (zéro mot de passe en dur côté client, zéro tiroir de démonstration) ; réinitialisation via `resetPasswordForEmail` officiel Supabase ; gestion des Agents Techniques sans e-mail via l'Edge Function `manage-tech-agent` (`<identifiant>@tech.ccmvr.local`, zéro code en clair en BDD).
@@ -104,11 +104,11 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
 ├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.4.3)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.4.3)
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.6.1)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.6.1)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 14)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 17)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
 │   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
@@ -123,7 +123,10 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── 11_sport_2027_hotfix.sql             # v6.4.1 : hotfix perm edit_dossiers, 5 SIREN pilotes & Storage RLS Sport
 │   ├── 12_sport_rls_consolidation_v6_4_2.sql # v6.4.2 : consolidation RLS Sport & lecture pièces Élus
 │   ├── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # v6.4.3 : uploads Enfance Storage RLS, synchro 10 pièces & retour INCOMPLET
-│   └── 14_prelaunch_hardening_v6_4_4.sql # v6.4.4 : verrou Sport 2027 post-soumission, droits vues & purge grille Sport
+│   ├── 14_prelaunch_hardening_v6_4_4.sql # v6.4.4 : verrou Sport 2027 post-soumission, droits vues & purge grille Sport
+│   ├── 15_v6_5_0_field_fixes.sql        # v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso
+│   ├── 16_v6_6_0_sport_workflow_avances.sql # v6.6.0 : Sport 5,10 € + conversion aides, Commission/Conseil Pôle, avances 25 %
+│   └── 17_v6_6_1_cleanup_and_indexes.sql # v6.6.1 : index FK demandes_avances(dossier_id) & consolidation RLS avances
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -134,9 +137,8 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── enfance/                    # Module Enfance-Jeunesse & Solidarités 2027 embarqué (ES6, Simulateur 2027, Commission SVG)
 │   └── sport/                      # Module Sport 2027 embarqué (ES6, Grille 7 volets, Simulateur Commission & Export .xlsx)
 ├── tests/
-│   └── smoke_and_unit_tests.html            # Suite anti-régression V8 (23 tests JS + modules ES6 Enfance/Sport + anti-XSS)
+│   └── smoke_and_unit_tests.html            # Suite anti-régression V8 (25 tests JS + modules ES6 Enfance/Sport + anti-XSS)
 ├── scripts/
-│   ├── Archivage_Subventions_Serveur.ps1    # Script PowerShell d'archivage local des conventions (vérification HTTP + SHA-256)
 │   ├── verify_unification.py                # Audit statique CI + option --browser (V8 Edge/Chrome headless)
 │   ├── run_browser_checks.py                # Lanceur Python local exécutant tests/smoke_and_unit_tests.html dans V8 headless
 │   ├── .env.example                         # Modèle configuration locale pour l'import unifié
@@ -165,13 +167,16 @@ Portail-association/ (Racine du dépôt & de l'application web)
     ├── store-config-files.js       # Extension Store (Critères & Grilles Pôles, Pièces justificatives & Storage privé)
     ├── store-tech.js               # Extension Store (Prestations en Nature, Minibus, Tarifs, État des lieux, Services Tech)
     ├── notification-service.js     # Notifications e-mail transactionnelles Brevo (via Edge Function send-email)
-    ├── app-core.js                 # Layout, auth Portail + Agent Tech, bouton PWA, navigation mobile, RGPD
-    ├── app-cdg.js                  # Cockpit Contrôle de Gestion 360°, registre filtrable, annuaire & rôles admin
+    ├── app-core.js                 # Layout, bouton PWA, navigation mobile, RGPD & routage des vues
+    ├── app-auth.js                 # Authentification Supabase, inscription SIRET, OTP & accès restreint
+    ├── app-cdg.js                  # Cockpit Contrôle de Gestion 360°, registre filtrable, socles & annuaire
+    ├── app-cdg-admin.js            # Administration CDG : rôles multi-comptes, script backup réseau & avances 25 %
     ├── app-pole.js                 # Instruction par pôle (Sport, Culture, Tourisme, Enfance, Éco), commission, FAQ
     ├── app-pole-config.js          # Configurateur de critères, barèmes & dispositifs/volets des Pôles Métiers
     ├── app-regie.js                # Calendrier minibus, locaux, pointage & états des lieux
-    ├── app-technique.js            # Saisie mobile terrain, agenda partagé, journal CSV & admin agents/tarif
-    ├── app-sync.js                 # Interface Dossier Automatique (Desktop pywebview ou Web File System Access)
+    ├── app-technique.js            # Saisie mobile terrain & agenda partagé technique
+    ├── app-technique-admin.js      # Journal technique, export CSV & administration équipe/sites/tarifs
+    ├── app-sync.js                 # Interface Dossier Automatique (Desktop pywebview)
     ├── app-asso.js                 # Extranet association : identité juridique, multi-signataires & validation visuelle
     ├── app-asso-demande.js         # Extranet association : formulaire de demande, budgets (<23k/PCG/nature) & brouillons
     ├── app-asso-suivi.js           # Suivi association : minibus, état des lieux, conventions actives & compléments
@@ -208,9 +213,9 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ---
 
-## 🚀 Mise en Production v6.4.4 (Checklist Complète)
+## 🚀 Mise en Production v6.6.1 (Checklist Complète)
 
-1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/14_prelaunch_hardening_v6_4_4.sql`, scripts idempotents).
+1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/17_v6_6_1_cleanup_and_indexes.sql`, scripts idempotents).
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :
    ```powershell
    supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_PORTAL_ORIGINS=https://ccmvr.github.io,http://127.0.0.1
@@ -220,13 +225,13 @@ Portail-association/ (Racine du dépôt & de l'application web)
    ```powershell
    python scripts/verify_unification.py --browser
    ```
-   *(Exécute l'audit statique complet + les 23 tests unitaires/smoke JS & ES6 dans V8 headless Edge/Chrome avant chaque `git push`).*
+   *(Exécute l'audit statique complet + les 25 tests unitaires/smoke JS & ES6 dans V8 headless Edge/Chrome avant chaque `git push`).*
 4. **Import 2026 & Pré-création des comptes :** copier `scripts/.env.example` en `scripts/.env`, renseigner `SUPABASE_SERVICE_ROLE_KEY` et `PORTAL_BASE_URL`, puis lancer :
    ```powershell
    python scripts/import_unifie_enfance_2027.py --apply --provision-accounts
    ```
    *(Génère `scripts/publipostage_portail_2027.csv` localement, ignoré par Git).*
-5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-4-4` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
+5. **Publication Web & Desktop :** fusionner sur `main` et pousser pour mettre à jour GitHub Pages (le Service Worker `ccmvr-portal-v6-6-1` rafraîchira automatiquement les clients installés). Recompiler si besoin `desktop\build_exe.ps1` pour distribuer l'exécutable Windows à jour.
 
 ---
 

@@ -106,11 +106,14 @@
     <script src="../js/store-tech.js"></script>
     <script src="../js/notification-service.js"></script>
     <script src="../js/app-core.js"></script>
+    <script src="../js/app-auth.js"></script>
     <script src="../js/app-cdg.js"></script>
+    <script src="../js/app-cdg-admin.js"></script>
     <script src="../js/app-pole.js"></script>
     <script src="../js/app-pole-config.js"></script>
     <script src="../js/app-regie.js"></script>
     <script src="../js/app-technique.js"></script>
+    <script src="../js/app-technique-admin.js"></script>
     <script src="../js/app-sync.js"></script>
     <script src="../js/app-asso.js"></script>
     <script src="../js/app-asso-demande.js"></script>
@@ -473,7 +476,44 @@
                 assert('calcul-sport.js', noCompteAssoOverlap && statutsSynced && base.volets.v1 === 58 && base.volets.v2 === 270 && base.aides.aide2a === 50 && base.aides.aide2e === 1920 && base.aides.aide3b === 1000 && base.volets.v4 === 45 && base.volets.v5 === 80 && base.volets.v6 === 65 && base.volets.v7 === 10 && nm.volets.v1 === 78 && nm.volets.v5 === 60 && converted.aidesConvertiesEnPoints === true && converted.totalAidesDirectes === 0 && converted.montantTotal === base.montantTotal && converted.totalPoints > base.totalPoints, `Sport score/docs inattendus: ${JSON.stringify({ base, converted, nm, docIds, statutsSynced })}`);
             });
 
-            await runTest('23. Zéro erreur runtime JS capturée pendant toute la suite', () => {
+            await runTest('23. Sport 2027 v6.6.0 : valeur du point 5,10 € & conversion aides directes en points', async () => {
+                const mod = await import('../modules/sport/js/calcul-sport.js');
+                const cfg = await import('../modules/sport/js/config.js');
+                const grille = {
+                    volet1: { enfants_6_moins: 10 }, // 10 * 2 = 20 pts
+                    volet2: { initiateurs_2a: [{ montant_ttc: 204 }] } // 25% = 51 € -> 51 / 5.10 = 10 pts
+                };
+                const res = mod.computeSportScore(grille, {});
+                const expectedPts = 30;
+                const expectedEuro = 153; // 30 * 5.10
+                assert('Sport 5.10e & conversion', cfg.DEFAULT_VALEUR_POINT === 5.10 && res.aidesConvertiesEnPoints === true && res.totalPoints === expectedPts && res.montantTotal === expectedEuro && res.totalAidesDirectes === 0, `Résultat inattendu: ${JSON.stringify(res)}`);
+            });
+
+            await runTest('24. Avances 25 % N-1 : éligibilité, fenêtre campagne & calcul montant', () => {
+                const today = new Date().toISOString().slice(0, 10);
+                store.state.avances_campagnes_config = [{
+                    annee: 2027,
+                    actif: true,
+                    date_ouverture: '2020-01-01',
+                    date_cloture: '2099-12-31',
+                    taux_avance: 25
+                }];
+                store.state.dossiers_subventions = [{ id: 'd-av-1', montant_vote: 40000 }];
+                const convFin = { id: 'c-av-1', dossier_id: 'd-av-1', type_convention: 'COM_OBJECTIFS', statut_signature: 'VALIDE', isSignePresidente: true, isSigneAsso: true };
+                const convMinibus = { id: 'c-av-2', dossier_id: 'd-av-1', type_convention: 'MINIBUS', statut_signature: 'VALIDE', isSignePresidente: true, isSigneAsso: true };
+                const convDraft = { id: 'c-av-3', dossier_id: 'd-av-1', type_convention: 'COM_OBJECTIFS', statut_signature: 'SIGNE_CCMVR', isSignePresidente: true, isSigneAsso: false };
+
+                const isOpen = store.isAvanceCampagneOpen(2027);
+                const eligFin = store.isConventionEligibleForAvance(convFin);
+                const eligMinibus = store.isConventionEligibleForAvance(convMinibus);
+                const eligDraft = store.isConventionEligibleForAvance(convDraft);
+                const baseAmt = store.getConventionBaseAmountN1(convFin);
+                const avanceAmt = Math.round(baseAmt * 0.25 * 100) / 100;
+
+                assert('Avances 25% N-1', Boolean(today) && isOpen && eligFin && !eligMinibus && !eligDraft && baseAmt === 40000 && avanceAmt === 10000, `Avance KO: open=${isOpen}, fin=${eligFin}, minibus=${eligMinibus}, draft=${eligDraft}, base=${baseAmt}`);
+            });
+
+            await runTest('25. Zéro erreur runtime JS capturée pendant toute la suite', () => {
                 if (window.__testRuntimeErrors.length > 0) {
                     throw new Error(JSON.stringify(window.__testRuntimeErrors));
                 }

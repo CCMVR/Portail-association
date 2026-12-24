@@ -1,12 +1,12 @@
 """
-Audit statique & anti-régression du Portail CCMVR v6.5.0.
+Audit statique & anti-régression du Portail CCMVR v6.6.1.
 Vérifie :
 - Références HTML / SW / ES6 (Enfance & Sport) et synchronisation exhaustive index.html <-> sw.js
-- Splits modulaires (app-asso*, app-pole*, store*) et async/await critiques
+- Splits modulaires (app-core/auth, app-cdg/cdg-admin, app-technique/technique-admin, app-asso*, app-pole*, store*) et async/await critiques
 - Lexer JS complet : délimiteurs + détection redéclarations const/let dans un même bloc
 - Collisions de méthodes et propriétés dans Object.assign(CCMVR.App, ...)
 - Références d'appels CCMVR.App.*(), Store.*(), FinanceEngine.*(), DocGenerator.*(), NotificationService.*()
-- SQL (00 à 14), sécurité Git, et cohérence documentaire (.md)
+- SQL (00 à 17), sécurité Git, et cohérence documentaire (.md)
 - Exécution moteur V8 réel optionnelle via --browser
 """
 
@@ -155,6 +155,41 @@ def check_module_splits():
             ],
         ),
         (
+            "js/app-core.js",
+            "js/app-auth.js",
+            [
+                "renderAuthScreen",
+                "handleLoginSubmit",
+                "handleSignupSubmit",
+                "handleConfirmSignupOtp",
+                "renderRestrictedAccessScreen",
+                "handleLogout",
+            ],
+        ),
+        (
+            "js/app-cdg.js",
+            "js/app-cdg-admin.js",
+            [
+                "downloadNetworkBackupScript",
+                "renderCdgRolesAdmin",
+                "handleSaveUserProfile",
+                "renderCdgAvances",
+                "handleSaveAvanceCampagneConfig",
+                "exportDemandesAvancesCsv",
+            ],
+        ),
+        (
+            "js/app-technique.js",
+            "js/app-technique-admin.js",
+            [
+                "renderTechDashboardJournal",
+                "exportTechInterventionsCsv",
+                "renderTechAdministration",
+                "handleSaveAgentTechnique",
+                "handleSaveEquipementModal",
+            ],
+        ),
+        (
             "js/store.js",
             "js/store-config-files.js",
             [
@@ -209,6 +244,7 @@ def check_sql_sanity():
         "sql/14_prelaunch_hardening_v6_4_4.sql",
         "sql/15_v6_5_0_field_fixes.sql",
         "sql/16_v6_6_0_sport_workflow_avances.sql",
+        "sql/17_v6_6_1_cleanup_and_indexes.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name
@@ -678,8 +714,8 @@ def check_object_assign_and_api_calls():
 
 def check_docs_coherence():
     doc_checks = [
-        ("README.md", ["6.6.0", "16_v6_6_0_sport_workflow_avances.sql", "app-sport-bridge.js"]),
-        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.6.0", "16_v6_6_0_sport_workflow_avances.sql", "app-sport-bridge.js"]),
+        ("README.md", ["6.6.1", "17_v6_6_1_cleanup_and_indexes.sql", "app-sport-bridge.js", "app-auth.js", "app-cdg-admin.js", "app-technique-admin.js"]),
+        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.6.1", "17_v6_6_1_cleanup_and_indexes.sql", "app-sport-bridge.js", "app-auth.js", "app-cdg-admin.js", "app-technique-admin.js"]),
     ]
     for rel, markers in doc_checks:
         p = ROOT / rel

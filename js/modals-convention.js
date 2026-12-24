@@ -708,7 +708,7 @@ window.CCMVR.Modules.ModalsConvention = {
                 conv.scan_signe_nom = conv.nom_fichier_pdf || 'Convention_Signee_Presidente.pdf';
             }
             const scanPath = conv.scan_storage_path || store.getConventionCustomMeta(conv)?.scan_storage_path;
-            if (scanPath && !conv.scan_signe_data && !localStorage.getItem(`ccmvr_scan_data_${conv.id}`)) {
+            if (scanPath && !conv.scan_signe_data) {
                 const signedScanUrl = await store.getSignedStorageUrl(scanPath, 3600);
                 if (signedScanUrl) conv.scan_signe_data = signedScanUrl;
             }
@@ -1135,18 +1135,13 @@ window.CCMVR.Modules.ModalsConvention = {
                 const upRes = await store.uploadConventionScanPdf(convId, conv?.structure_id, uploadFile);
                 if (conv && upRes?.storagePath) conv.scan_storage_path = upRes.storagePath;
             } else {
-                // Fallback localStorage uniquement hors-ligne
+                // Aperçu mémoire uniquement hors-ligne (sans saturer le quota localStorage)
                 base64Data = await new Promise((resolve, reject) => {
                     const reader = new FileReader();
                     reader.onload = () => resolve(reader.result);
                     reader.onerror = reject;
                     reader.readAsDataURL(uploadFile);
                 });
-                try {
-                    localStorage.setItem(`ccmvr_scan_data_${convId}`, base64Data);
-                } catch (storageErr) {
-                    console.warn('Erreur quota localStorage scan:', storageErr);
-                }
             }
 
             try {
@@ -1266,7 +1261,7 @@ window.CCMVR.Modules.ModalsConvention = {
                 console.warn('Erreur signedUrl scan:', e);
             }
         }
-        const dataUrl = localStorage.getItem(`ccmvr_scan_data_${convId}`);
+        const dataUrl = conv?.scan_signe_data || null;
         const name = localStorage.getItem(`ccmvr_scan_conv_${convId}`) || conv?.scan_signe_nom || 'Convention_Signee_Presidente.pdf';
         if (dataUrl) {
             const cleanName = name.split(' (déposé le')[0].split(' (feuille signature')[0].trim() || 'Convention_Signee_Presidente.pdf';

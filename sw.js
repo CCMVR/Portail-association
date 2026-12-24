@@ -1,10 +1,10 @@
 // ==============================================================================
-// SERVICE WORKER PWA — PORTAIL CCMVR v6.5.0
+// SERVICE WORKER PWA — PORTAIL CCMVR v6.6.1
 // Assure l'installation sur Android/iOS et l'ouverture même hors connexion réseau
 // ==============================================================================
 
-const CACHE_NAME = 'ccmvr-portal-v6-6-0';
-const CDN_CACHE_NAME = 'ccmvr-cdn-v6-6-0';
+const CACHE_NAME = 'ccmvr-portal-v6-6-1';
+const CDN_CACHE_NAME = 'ccmvr-cdn-v6-6-1';
 const TRUSTED_CDN_HOSTS = new Set([
     'cdn.tailwindcss.com',
     'unpkg.com',
@@ -29,11 +29,14 @@ const APP_SHELL_ASSETS = [
     './js/store-tech.js',
     './js/notification-service.js',
     './js/app-core.js',
+    './js/app-auth.js',
     './js/app-cdg.js',
+    './js/app-cdg-admin.js',
     './js/app-pole.js',
     './js/app-pole-config.js',
     './js/app-regie.js',
     './js/app-technique.js',
+    './js/app-technique-admin.js',
     './js/app-sync.js',
     './js/app-asso.js',
     './js/app-asso-demande.js',

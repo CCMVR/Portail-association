@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 22 décembre 2026 (v6.6.0 — Retours Test Pôle Sport & Demandes d'Avance 25 % CDG ; migration `sql/16_v6_6_0_sport_workflow_avances.sql`)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 24 décembre 2026 (v6.6.1 — Audit & consolidation : migration `sql/17_v6_6_1_cleanup_and_indexes.sql`, découpage modulaire `app-auth.js` / `app-cdg-admin.js` / `app-technique-admin.js`, nettoyage code mort/reliquats, rebuild Desktop)*
 
 ---
 
@@ -9,7 +9,7 @@
 > **Boussole & Règle d'Or pour Modèle IA :**  
 > 1. Ce document constitue la source de vérité technique du projet. Consultez en priorité la **Section 2 (Index d'Intervention Rapide & Contraintes BDD)** avant toute modification du code afin de cibler directement le bon fichier modulaire.  
 > 2. **Règle absolue d'intégrité :** ne **JAMAIS** modifier ni supprimer de fichier dans `ANNEXES/` ou `Archives/` (archives historiques et pièces annexes en lecture seule stricte).  
-> 3. **Anti-régression obligatoire :** après chaque patch, exécuter `python scripts/verify_unification.py --browser` (audit statique + 23 tests V8 headless) et `python -m py_compile scripts/*.py desktop/*.py`.  
+> 3. **Anti-régression obligatoire :** après chaque patch, exécuter `python scripts/verify_unification.py --browser` (audit statique + 25 tests V8 headless) et `python -m py_compile scripts/*.py desktop/*.py`.  
 > 4. **Déploiements automatisés Supabase MCP + GitHub :** appliquer directement les migrations SQL (`apply_migration`), redéployer directement les Edge Functions (`deploy_edge_function`) et vérifier la sécurité (`get_issues`) sur le projet `fnudhgwtgqznstnmzdfp`, puis commiter et pousser sur GitHub (`.githooks/pre-push`).
 
 ---
@@ -22,11 +22,11 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.4.3)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.4.3)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.4.3)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.6.1)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.6.1)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.6.1)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 14)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 17)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -43,7 +43,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 13_fixes_uploads_checklist_and_incomplete_v6_4_3.sql # Migration v6.4.3 : uploads Enfance Storage RLS, visibilité 10 pièces pôles & Supervision INCOMPLET
 │   ├── 14_prelaunch_hardening_v6_4_4.sql            # Migration v6.4.4 : verrou Sport 2027 post-soumission, droits vues, purge grille Sport & profil Enfance
 │   ├── 15_v6_5_0_field_fixes.sql                  # Migration v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso & migration historique
-│   └── 16_v6_6_0_sport_workflow_avances.sql       # Migration v6.6.0 : déblocage Commission/Conseil Pôle, Sport 5,10 € + conversion aides, scans 25 Mo & tables avances 25 %
+│   ├── 16_v6_6_0_sport_workflow_avances.sql       # Migration v6.6.0 : déblocage Commission/Conseil Pôle, Sport 5,10 € + conversion aides, scans 25 Mo & tables avances 25 %
+│   └── 17_v6_6_1_cleanup_and_indexes.sql          # Migration v6.6.1 : index FK demandes_avances(dossier_id) & consolidation RLS avances (0 doublon SELECT)
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -59,9 +60,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │       ├── index.html, css/sport.css            # Point d'entrée & charte Sport 2027
 │       └── js/                                  # calcul-sport.js (7 volets + Nouveau mandat), 5 onglets, sport-dashboard.js (Simulateur & Export .xlsx)
 ├── tests/
-│   └── smoke_and_unit_tests.html                # Suite de 23 tests unitaires & smoke exécutée dans V8 réel (JS global + ES6 Enfance/Sport)
+│   └── smoke_and_unit_tests.html                # Suite de 25 tests unitaires & smoke exécutée dans V8 réel (JS global + ES6 Enfance/Sport)
 ├── scripts/
-│   ├── Archivage_Subventions_Serveur.ps1        # Script PowerShell d'archivage local (pagination REST, vérification HTTP + SHA-256)
 │   ├── verify_unification.py                    # Audit statique CI complet + option --browser (Edge/Chrome headless)
 │   ├── run_browser_checks.py                    # Lanceur Python headless de tests/smoke_and_unit_tests.html
 │   ├── .env.example                             # Modèle variables locales pour import unifié
@@ -90,13 +90,16 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
     ├── store-config-files.js                    # Extension Store (Critères & Grilles Pôles, Pièces justificatives & Storage privé)
     ├── store-tech.js                            # Extension Store (Prestations en Nature, Minibus, Tarifs, État des lieux, Services Tech)
     ├── notification-service.js                  # Moteur d'e-mails transactionnels (via Edge Function send-email)
-    ├── app-core.js                              # Auth Portail + Agent Tech, bouton PWA, navigation mobile & desktop
-    ├── app-cdg.js                               # Cockpit Contrôle de Gestion 360°, registre filtrable, annuaire & habilitations
+    ├── app-core.js                              # Layout, bouton PWA, navigation mobile/desktop, RGPD & routage vues
+    ├── app-auth.js                              # Auth Portail + Agent Tech, inscription SIRET, OTP & accès restreint
+    ├── app-cdg.js                               # Cockpit Contrôle de Gestion 360°, registre filtrable, socles & annuaire
+    ├── app-cdg-admin.js                         # Administration CDG : habilitations/rôles, backup réseau & avances 25 % N-1
     ├── app-pole.js                              # Instruction par Pôle (Sport, Culture, Tourisme, Enfance, Éco), commission, FAQ
     ├── app-pole-config.js                       # Configurateur de critères, barèmes & dispositifs/volets des Pôles Métiers
     ├── app-regie.js                             # Calendrier minibus, locaux, états des lieux
-    ├── app-technique.js                         # Saisie mobile terrain, agenda partagé bidirectionnel, journal CSV & admin tech
-    ├── app-sync.js                              # UI Dossier Automatique (Desktop pywebview & Web File System Access)
+    ├── app-technique.js                         # Saisie mobile terrain & agenda partagé bidirectionnel
+    ├── app-technique-admin.js                   # Journal CSV, administration agents tech, équipements & tarif horaire
+    ├── app-sync.js                              # UI Dossier Automatique (Desktop pywebview)
     ├── app-asso.js                              # Extranet association : identité juridique, multi-signataires & validation visuelle
     ├── app-asso-demande.js                      # Extranet association : formulaire de demande, budgets (<23k/PCG/nature) & brouillons
     ├── app-asso-suivi.js                        # Suivi association : minibus, état des lieux, conventions actives & compléments
@@ -118,8 +121,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 
 | Domaine / Besoin | Fichier cible (`js/`) | Fonctions principales à inspecter |
 | :--- | :--- | :--- |
-| **Inscription Association (SIRET unique & Lecture seule)** | `app-core.js` | `handleStartNewAssociationSignup`, `triggerSignupApiGouvLookup`, `handleSignupSubmit` |
-| **Réinitialisation Mot de Passe (Lien Supabase Auth)** | `app-core.js` & `store.js` | `openForgotPasswordModal`, `openSetNewPasswordModal`, `store.requestPasswordReset`, `store.updateLoggedUserPassword` |
+| **Inscription Association (SIRET unique & Lecture seule)** | `app-auth.js` | `handleStartNewAssociationSignup`, `triggerSignupApiGouvLookup`, `handleSignupSubmit` |
+| **Réinitialisation Mot de Passe (Lien Supabase Auth)** | `app-auth.js` & `store.js` | `openForgotPasswordModal`, `openSetNewPasswordModal`, `store.requestPasswordReset`, `store.updateLoggedUserPassword` |
 | **Multi-Signataires & Comptes Principal / Secondaire** | `app-asso.js`, `app-asso-parametres.js` & `store.js` | `openAddSignataireModal`, `renderAssoParametres`, `approveAccess`, `revokeAccount`, `saveSelfPassword` |
 | **Budget Simplifié (< 23 k€) à Charge Unique** | `app-asso-demande.js` | `renderAssoDemandeForm` (`simp-total-charges`), `recalcLiveFormRatios` |
 | **Budget PCG Asso ($\ge$ 23 k€) & Solde en Direct** | `app-asso-demande.js` | `computePcgEquilibre`, `box-pcg-equilibre-budget`, `recalcLiveFormRatios` |
@@ -135,7 +138,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Aperçu Convention, Scan Présidente & Découpe `pdf-lib`** | `modals-convention.js` | `openConventionPreviewModal`, `handleUploadSignedConventionScan`, `handleTransmettreConventionAsso` |
 | **Génération HTML/PDF Convention, Avenant & Pied de page** | `doc-generator.js` | `buildFullConventionHTML`, `buildAvenantHTML`, `wrapOfficialDocumentHTML` |
 | **Rectification exceptionnelle d'une association par le CdG** | `modals-annuaire.js` & `app-cdg.js` | `openEditStructureModal`, `handleSaveStructureEdit`, `renderAssociationsRegistrySpreadsheet` |
-| **Cockpit CDG Habilitations Express (Minibus, Tarifs, Visas)** | `app-cdg.js` & `store.js` | `renderCdgRolesAdmin`, `handleSaveUserProfile`, `store.updateProfileRole` |
+| **Cockpit CDG Habilitations Express (Minibus, Tarifs, Visas)** | `app-cdg-admin.js` & `store.js` | `renderCdgRolesAdmin`, `handleSaveUserProfile`, `store.updateProfileRole` |
+| **Demandes d'Avance 25 % N-1 (CDG & Associations)** | `app-cdg-admin.js`, `app-asso-suivi.js` & `store-conventions.js` | `renderCdgAvances`, `handleSaveAvanceCampagneConfig`, `requestConventionAvance` |
 | **Suppressions définitives en cascade (BDD + LocalStorage)** | `store-dossiers.js` & `store-conventions.js` | `deleteDossierAndRelatedData`, `deleteConvention`, `deleteStructureAndRelatedData` |
 | **Paramètres généraux, Rôles, 12 Articles, Modèles Avenant** | `config.js` | `window.CCMVR.CONFIG` |
 | **Grilles d'Évaluation & Bouton Nouveau Dispositif** | `app-pole-config.js` & `store-config-files.js` | `renderPoleCriteresConfig`, `openEditCritereModal`, `handleSaveCritere`, `openEditCategoryModal` |
@@ -147,10 +151,10 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Organigramme Décisionnel Visuel Minimaliste (SVG/Schéma)** | `app-pole.js` | `renderPoleFaqMemo`, `toggleMemoView` |
 | **État des Lieux Contradictoire Dématérialisé (Minibus / Locaux)** | `app-regie.js`, `app-asso-suivi.js` & `store-tech.js` | `openEtatDesLieuxModal`, `handleSaveEtatDesLieux`, `printEtatDesLieux`, `store.saveEtatDesLieuxPrestation` |
 | **Durcissement Sécurité & Audit v6.2.0+** | `sql/02_production_hardening.sql`, `sql/05_hardening_v6_0_2.sql`, `sql/07_audit_hardening_v6_2_0.sql`, `sql/08_cleanup_and_hardening.sql`, `send-email/index.ts`, `proxy-api-entreprise/index.ts`, `manage-tech-agent/index.ts` | `v_dossiers_association`, `v_dossiers_elu`, `ccmvr_asso_update_dossier`, `ccmvr_guard_conventions_write`, `ccmvr_otps`, `saveAgentTechnique` |
-| **Suite Anti-Régression Statique & V8** | `scripts/verify_unification.py`, `scripts/run_browser_checks.py`, `tests/smoke_and_unit_tests.html` | `python scripts/verify_unification.py --browser` (lexer JS, `Object.assign`, sync `sw.js`, 22 tests V8 headless) |
-| **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store-tech.js`, `app-core.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `loginTechAgent` |
+| **Suite Anti-Régression Statique & V8** | `scripts/verify_unification.py`, `scripts/run_browser_checks.py`, `tests/smoke_and_unit_tests.html` | `python scripts/verify_unification.py --browser` (lexer JS, `Object.assign`, sync `sw.js`, 25 tests V8 headless) |
+| **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store-tech.js`, `app-auth.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `handleTechAgentLoginSubmit` |
 | **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store-tech.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
-| **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique.js`, `store-tech.js` | `renderTechAdministration`, `saveAgentTechnique`, `saveEquipementSite`, `updateTarifHoraireTechnique` |
+| **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique-admin.js`, `store-tech.js` | `renderTechAdministration`, `handleSaveAgentTechnique`, `handleSaveEquipementModal`, `handleSaveTechTarif` |
 | **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows** | `app-sync.js`, `desktop/sync_engine.py`, `desktop/ccmvr_desktop.py` | `renderCdgSyncDossier`, `runWebDirectorySync`, `sync_folder`, `DistributedFolderLock` |
 | **Module Enfance-Jeunesse 2027 (Multi-services, Bilan, Barèmes 2027)** | `app-enfance-bridge.js` & `modules/enfance/` | `renderAssoEnfance2027`, `renderEnfanceCampagneBackoffice`, `openEnfanceAnalyseForSiren`, `simulateDossier2027` |
 | **Suivi Association (Minibus, Conventions, Compléments Incomplet)** | `app-asso-suivi.js` | `renderAssoMinibusAndNature`, `renderAssoConventions`, `openCompleteIncompleteDossier`, `submitIncompleteComplements` |
@@ -314,3 +318,6 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 26. **Correctifs Desktop, Impression & Classement Justificatifs (`v6.5.1` — 21 décembre 2026) :**
     - **Portail & Impression (`app-core.js`, `doc-generator.js`, `app-regie.js`) :** bouton « Actualiser » (↻) dans la barre d'en-tête pour recharger Supabase sans déconnexion, impression de conventions/attestations/fiches minibus via `<iframe>` cachée (`printHtmlViaIframe`, éliminant la popup `about:` et la page blanche sous WebView2), masquage de l'onglet `Dossier Automatique (Sync)` hors Desktop, et retrait de l'onglet `Équipements & Sites CCMVR` des vues Pôles Métiers (seul l'Agenda Services Techniques est conservé).
     - **Synchro Desktop & Justificatifs (`desktop/sync_engine.py`, `desktop/ccmvr_desktop.py`, `desktop/ccmvr_icon.ico`, ponts & modules) :** icône CCMVR compilée dans `CCMVR_Portail_Desktop.exe`, routage des pièces `sport_documents_2027` et `justificatifs_dossiers` dans `<Année>/<PÔLE>/<Association>_<HEX>/Justificatifs/<TYPE>_<UID>_<fichier>`, auto-reclassement des anciens fichiers `Justificatifs_Storage/`, index `storage_path_map` dans `.ccmvr-sync-manifest.json`, ouverture locale prioritaire via `open_local_storage_file` (avec repli Supabase), et garde-fou ne purgeant du cloud que les dossiers clôturés (`VOTE_CONSEIL`, `REJETE`, `REFUSE`, `ARCHIVE`) et conventions signées (`VALIDE`).
+27. **Audit, Consolidation SQL & Découpage Modulaire (`v6.6.1` — 24 décembre 2026) :**
+    - **Base de données (`sql/17_v6_6_1_cleanup_and_indexes.sql`) :** indexation FK `demandes_avances(dossier_id)` et séparation des policies RLS `INSERT`/`UPDATE`/`DELETE` sur `avances_campagnes_config` et `demandes_avances` (0 doublon permissif `SELECT`).
+    - **Nettoyage & Découpage Modulaire :** masquage de l'ancien configurateur `pole_criteres` pour le Pôle `SPORT`, suppression du code mort `runWebDirectorySync()`, suppression de `#app-subnav` et des reliquats `localStorage` base64/DJEPVA, tri des scripts obsolètes, découpage de `app-core.js` → `app-auth.js`, `app-cdg.js` → `app-cdg-admin.js`, `app-technique.js` → `app-technique-admin.js`, ajout des tests V8 #23–25 et recompilation Desktop.

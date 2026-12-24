@@ -167,7 +167,7 @@ window.CCMVR.DocGenerator = {
 
         // Gestion de la signature (Manuscrite scannée Présidente, Électronique Asso SES, ou Cadre d'attente)
         const scanInfo = convention && (convention.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${convention.id}`));
-        const scanData = convention && (convention.scan_signe_data || localStorage.getItem(`ccmvr_scan_data_${convention.id}`));
+        const scanData = convention && (convention.scan_signe_data || null);
         const isScanImage = scanData && (scanData.startsWith('data:image/') || (scanInfo && (scanInfo.toLowerCase().endsWith('.png') || scanInfo.toLowerCase().endsWith('.jpg') || scanInfo.toLowerCase().endsWith('.jpeg'))));
         const sealAssoHash = `SES-CCMVR-${annee}-${codeHex}-ASSO-${(structure?.siret || '43').slice(-4)}`;
         const sealCcmvrHash = `SES-CCMVR-${annee}-${codeHex}-PRES-${delibRefCode(cfg.DELIBERATION_CADRE)}`;
@@ -739,7 +739,7 @@ window.CCMVR.DocGenerator = {
         const isViseCdg = convention.statut_visa_cdg === 'VISE_CDG';
 
         const scanInfo = convention && (convention.scan_signe_nom || localStorage.getItem(`ccmvr_scan_conv_${convention.id}`));
-        const scanData = convention && (convention.scan_signe_data || localStorage.getItem(`ccmvr_scan_data_${convention.id}`));
+        const scanData = convention && (convention.scan_signe_data || null);
         const isScanImage = scanData && (scanData.startsWith('data:image/') || (scanInfo && (scanInfo.toLowerCase().endsWith('.png') || scanInfo.toLowerCase().endsWith('.jpg') || scanInfo.toLowerCase().endsWith('.jpeg'))));
 
         const isAssoSigned = Boolean(convention && (convention.date_signature_asso || convention.audit_signature_asso || convention.statut_signature === 'SIGNE_ASSO' || (convention.statut_signature === 'VALIDE' && convention.date_signature_asso)));

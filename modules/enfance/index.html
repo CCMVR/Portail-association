@@ -41,86 +41,23 @@
       <div>Chargement de votre dossier Enfance-Jeunesse 2027…</div>
     </div>
 
-    <!-- VUE 1 : ACCUEIL & AUTHENTIFICATION (MODE AUTONOME) -->
+    <!-- VUE 1 : ACCÈS VIA PORTAIL PRINCIPAL CCMVR -->
     <section id="view-landing">
       <div class="hero-banner">
         <div>
-          <h2>Campagne de Subventions de Fonctionnement 2027</h2>
+          <h2>Campagne de Subventions de Fonctionnement 2027 — Enfance, Jeunesse &amp; Solidarités</h2>
           <p>
-            Déposez une demande unique pour l'ensemble des services de votre association.
-            Les associations déjà connues de la CCMVR retrouvent automatiquement leur historique 2024–2025 pré-rempli.
+            Ce module s'ouvre directement depuis votre espace connecté sur le Portail Associatif CCMVR.
           </p>
         </div>
       </div>
 
-      <div class="landing-grid">
-        <div class="card">
-          <h2>1. Accéder à mon dossier pré-rempli</h2>
-          <p class="muted">
-            Si vous avez reçu votre lien personnalisé par mail, cliquez directement dessus.
-            Sinon, connectez-vous avec votre <strong>SIREN</strong> et votre <strong>code d'accès</strong> :
-          </p>
-          <form id="form-login-code">
-            <div class="form-group">
-              <label for="login-siren">SIREN (9 chiffres) ou SIRET (14 chiffres) *</label>
-              <input type="text" id="login-siren" class="form-control" maxlength="18" placeholder="Ex : 345006008" required>
-            </div>
-            <div class="form-group">
-              <label for="login-code">Code d'accès association *</label>
-              <input type="text" id="login-code" class="form-control" maxlength="16" placeholder="Ex : K7P9M2XQ" style="text-transform:uppercase;" required>
-            </div>
-            <button type="submit" class="btn btn-green" id="btn-login-code" style="width:100%;">Ouvrir mon dossier 2027</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <h2>2. Première demande / Je n'ai pas de code</h2>
-          <p class="muted">
-            Pour les nouvelles associations ou celles qui n'ont pas encore déposé de classeur en 2026.
-            <em>(Si votre SIREN existe déjà, utilisez le bloc de gauche.)</em>
-          </p>
-          <form id="form-register-new">
-            <div class="form-group">
-              <label for="reg-siren">SIREN (9 chiffres) ou SIRET (14 chiffres) *</label>
-              <div class="flex-gap">
-                <input type="text" id="reg-siren" class="form-control" maxlength="18" placeholder="Ex : 123456789" required>
-                <button type="button" class="btn btn-outline btn-sm" id="btn-lookup-siren" title="Rechercher sur l'annuaire officiel des entreprises">Vérifier / Pré-remplir</button>
-              </div>
-            </div>
-            <div class="grid-2">
-              <div class="form-group">
-                <label for="reg-nom">Nom de l'association *</label>
-                <input type="text" id="reg-nom" class="form-control" required>
-              </div>
-              <div class="form-group">
-                <label for="reg-commune">Commune</label>
-                <input type="text" id="reg-commune" class="form-control">
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="reg-email">Email de contact officiel *</label>
-              <input type="email" id="reg-email" class="form-control" required>
-            </div>
-
-            <div class="form-group">
-              <label>Type de dossier à déposer *</label>
-              <div class="parcours-cards">
-                <label class="parcours-box selected" id="box-parcours-enligne">
-                  <input type="radio" name="reg-parcours" value="en_ligne" checked>
-                  <strong>Formulaire en ligne CCMVR</strong>
-                  <div class="muted mt-1">Pour crèches, ALSH, accueils CAF ou associations souhaitant remplir le modèle complet.</div>
-                </label>
-                <label class="parcours-box" id="box-parcours-cerfa">
-                  <input type="radio" name="reg-parcours" value="cerfa">
-                  <strong>Dépôt CERFA 12156*06</strong>
-                  <div class="muted mt-1">Option simplifiée pour associations non conventionnées CAF (dépôt CERFA PDF + RIB).</div>
-                </label>
-              </div>
-            </div>
-
-            <button type="submit" class="btn btn-primary" id="btn-register-new" style="width:100%;">Créer notre dossier 2027</button>
-          </form>
-        </div>
+      <div class="card">
+        <h2>Connexion requise via le Portail CCMVR</h2>
+        <p class="muted">
+          L'accès par code ou jeton autonome est désactivé. Connectez-vous avec votre compte association (ou votre compte agent CCMVR) sur le portail principal pour ouvrir votre dossier 2027.
+        </p>
+        <a href="../../index.html" class="btn btn-primary">Accéder au Portail CCMVR →</a>
       </div>
     </section>
 

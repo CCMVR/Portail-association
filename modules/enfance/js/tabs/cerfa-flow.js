@@ -1,7 +1,7 @@
 import { fmtEuro, parseNum } from '../calcul-compta.js';
 import { SUPPORT_EMAIL } from '../config.js';
 import { canSubmitFinal, flushSave, isReadOnly, notify, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
-import { uploadDocument, uploadDocumentAuth } from '../supabase-client.js';
+import { uploadDocumentAuth } from '../supabase-client.js';
 import { esc, formatDocTypeLabel, renderPrintReceipt, showToast } from '../ui-helpers.js';
 import { validateDossier } from '../validation.js';
 
@@ -188,9 +188,7 @@ export function renderCerfaFlow(container) {
       if (!file) return showToast('Sélectionnez un fichier.', 'err');
       try {
         showToast('Envoi en cours...');
-        const doc = state.authMode === 'portal'
-          ? await uploadDocumentAuth(state.portalStructureId || asso.structure_id, dos.id, dtype, file, uploadOptions)
-          : await uploadDocument(state.token, dos.id, dtype, file, uploadOptions);
+        const doc = await uploadDocumentAuth(state.portalStructureId || asso.structure_id, dos.id, dtype, file, uploadOptions);
         state.data.documents = [doc, ...(state.data.documents || [])];
         showToast('Document enregistré.', 'ok');
         renderCerfaFlow(container);

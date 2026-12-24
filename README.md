@@ -2,7 +2,7 @@
 
 Ce répertoire contient l'application web complète de gestion transversale des subventions, conventions d'objectifs et de moyens, avenants et concours en nature de la **Communauté de Communes Marches du Velay Rochebaron (CCMVR)** (Haute-Loire - 43).
 
-*Dernière mise à jour : 24 décembre 2026 (v6.6.2 — Sécurisation RPC internes Enfance `sql/18_v6_6_2_security_and_cleanup.sql`, index FK + RLS avances `sql/17_v6_6_1_cleanup_and_indexes.sql`, découpage modulaire, nettoyage code mort & rebuild Desktop)*
+*Dernière mise à jour : 24 décembre 2026 (v6.6.3 — Nettoyage reliquats JS/Enfance, révocation RPC `sql/19_v6_6_3_cleanup_and_hardening.sql` & sync documentation)*
 
 ---
 
@@ -104,11 +104,11 @@ Portail-association/ (Racine du dépôt & de l'application web)
 ├── manifest.webmanifest            # Manifeste PWA pour installation smartphone Android / iOS
 ├── sw.js                           # Service Worker PWA (app shell + hors-ligne)
 ├── logo-collectivite.png           # Logo officiel de la CCMVR
-├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.6.1)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.6.1)
+├── cahier_des_charges.md           # Spécifications fonctionnelles, juridiques et techniques (v6.6.3)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md # Architecture détaillée & Prompt Map pour Agent IA (v6.6.3)
 ├── README.md                       # Ce fichier de présentation
 ├── .gitignore                      # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV & DOSSIER_PASSATION*.docx
-├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 17)
+├── sql/                            # Migrations SQL ordonnées chronologiquement (à exécuter 00 → 19)
 │   ├── 00_schema_supabase.sql      # Schéma PostgreSQL 15+ initial (tables, CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql  # Migration Services Techniques (agents, équipements, interventions)
 │   ├── 02_production_hardening.sql # Migration durcissement prod (RLS, vue v_dossiers_association, purge tests, bucket privé)
@@ -126,7 +126,9 @@ Portail-association/ (Racine du dépôt & de l'application web)
 │   ├── 14_prelaunch_hardening_v6_4_4.sql # v6.4.4 : verrou Sport 2027 post-soumission, droits vues & purge grille Sport
 │   ├── 15_v6_5_0_field_fixes.sql        # v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso
 │   ├── 16_v6_6_0_sport_workflow_avances.sql # v6.6.0 : Sport 5,10 € + conversion aides, Commission/Conseil Pôle, avances 25 %
-│   └── 17_v6_6_1_cleanup_and_indexes.sql # v6.6.1 : index FK demandes_avances(dossier_id) & consolidation RLS avances
+│   ├── 17_v6_6_1_cleanup_and_indexes.sql # v6.6.1 : index FK demandes_avances(dossier_id) & consolidation RLS avances
+│   ├── 18_v6_6_2_security_and_cleanup.sql # v6.6.2 : révocation EXECUTE sur RPC internes Enfance 2027
+│   └── 19_v6_6_3_cleanup_and_hardening.sql # v6.6.3 : révocation demandesub2027_register_new_asso & purge index token
 ├── assets/icons/                   # Icônes PWA 192x192 & 512x512
 ├── css/
 │   └── styles.css                  # Styles métier, mobile terrain & impression A4
@@ -213,9 +215,9 @@ Portail-association/ (Racine du dépôt & de l'application web)
 
 ---
 
-## 🚀 Mise en Production v6.6.1 (Checklist Complète)
+## 🚀 Mise en Production v6.6.3 (Checklist Complète)
 
-1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/17_v6_6_1_cleanup_and_indexes.sql`, scripts idempotents).
+1. **Base de données Supabase (`fnudhgwtgqznstnmzdfp`) :** déployée directement via **Supabase MCP** (`apply_migration` / `get_issues`) ou via le SQL Editor Supabase (`sql/00` $\rightarrow$ `sql/19_v6_6_3_cleanup_and_hardening.sql`, scripts idempotents).
 2. **Déploiement des 3 Edge Functions & Secrets Supabase :** déployées via **Supabase MCP** (`deploy_edge_function`) ou via CLI :
    ```powershell
    supabase secrets set BREVO_API_KEY=... API_ENTREPRISE_TOKEN=... ALLOWED_PORTAL_ORIGINS=https://ccmvr.github.io,http://127.0.0.1

@@ -2,7 +2,7 @@ import { simulateDossier2027 } from '../admin/simulateur-2027.js';
 import { fmtEuro, fmtNum, parseNum } from '../calcul-compta.js';
 import { DECLARATION_ITEMS, SUPPORT_EMAIL } from '../config.js';
 import { canSubmitFinal, isReadOnly, notify, recomputeSubventionTotal, scheduleAutoSave, state, submitFinalDossier } from '../state.js';
-import { uploadDocument, uploadDocumentAuth } from '../supabase-client.js';
+import { uploadDocumentAuth } from '../supabase-client.js';
 import { esc, formatDocTypeLabel, renderPrintReceipt, showToast } from '../ui-helpers.js';
 import { validateDossier } from '../validation.js';
 
@@ -373,9 +373,7 @@ export function renderDeclarationTab(container) {
         if (btn) { btn.disabled = true; btn.textContent = 'Envoi…'; }
         if (fb) fb.innerHTML = `<div class="banner banner-info">Envoi du fichier « ${esc(file.name)} » en cours…</div>`;
         showToast('Envoi du fichier en cours...');
-        const doc = state.authMode === 'portal'
-          ? await uploadDocumentAuth(state.portalStructureId || asso.structure_id, dos.id, docType, file, uploadOptions)
-          : await uploadDocument(state.token, dos.id, docType, file, uploadOptions);
+        const doc = await uploadDocumentAuth(state.portalStructureId || asso.structure_id, dos.id, docType, file, uploadOptions);
         state.data.documents = [doc, ...(state.data.documents || [])];
         showToast('Fichier enregistré avec succès.', 'ok');
         renderDeclarationTab(container);

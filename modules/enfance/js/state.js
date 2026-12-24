@@ -1,16 +1,12 @@
 import {
-  getDossier,
   getMyDossierAuth,
-  saveDossier,
   saveMyDossierAuth,
-  submitDossier,
   submitMyDossierAuth,
 } from './supabase-client.js';
 
 export const state = {
-  authMode: 'token', // 'token' | 'portal'
+  authMode: 'portal',
   portalStructureId: null,
-  token: null,
   data: null, // { association, dossier, services, charges, recettes, bilan, documents, historique_modifs }
   activeTab: 'notice',
   activeChargesSubtab: 'global',
@@ -101,26 +97,9 @@ export function canSubmitFinal() {
   return !isReadOnly() && state.portalCanSubmit !== false;
 }
 
-export async function loadByToken(token) {
-  state.authMode = 'token';
-  state.portalStructureId = null;
-  state.token = token;
-  state.data = await getDossier(token);
-  state.editHistoUnlocked = false;
-  state.pendingHistoTraces = [];
-  state.dirty = false;
-  notifyParentDirtyState(false);
-  state.conflictDetected = false;
-  state.conflictMessage = '';
-  state.lastKnownUpdatedAt = state.data?.dossier?.updated_at || null;
-  state.saveStatus = 'idle';
-  notify('loaded');
-}
-
 export async function loadByPortalAuth(structureId = null) {
   state.authMode = 'portal';
   state.portalStructureId = structureId || null;
-  state.token = null;
   state.data = await getMyDossierAuth(state.portalStructureId);
   if (state.data?.association?.structure_id) {
     state.portalStructureId = state.data.association.structure_id;
@@ -138,9 +117,8 @@ export async function loadByPortalAuth(structureId = null) {
 
 export function clearSession() {
   if (saveTimer) clearTimeout(saveTimer);
-  state.authMode = 'token';
+  state.authMode = 'portal';
   state.portalStructureId = null;
-  state.token = null;
   state.data = null;
   state.dirty = false;
   notifyParentDirtyState(false);
@@ -230,7 +208,6 @@ export function buildSavePayload() {
 
 export function scheduleAutoSave() {
   if (isReadOnly() || !state.data || state.conflictDetected) return;
-  if (state.authMode === 'token' && !state.token) return;
   saveGeneration += 1;
   state.dirty = true;
   notifyParentDirtyState(true);
@@ -244,7 +221,6 @@ export function scheduleAutoSave() {
 
 export async function flushSave() {
   if (isReadOnly() || !state.data) return;
-  if (state.authMode === 'token' && !state.token) return;
   if (activeSavePromise) {
     await activeSavePromise.catch(() => {});
     if (!state.dirty) return;
@@ -262,9 +238,7 @@ export async function flushSave() {
   const runSave = async () => {
     try {
       const payload = buildSavePayload();
-      const fresh = state.authMode === 'portal'
-        ? await saveMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId)
-        : await saveDossier(state.token, payload, state.lastKnownUpdatedAt);
+      const fresh = await saveMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId);
 
       state.lastKnownUpdatedAt = fresh?.dossier?.updated_at || state.lastKnownUpdatedAt;
       state.conflictDetected = false;
@@ -310,7 +284,6 @@ export async function flushSave() {
 
 export async function submitFinalDossier() {
   if (!state.data) throw new Error('Aucun dossier chargé.');
-  if (state.authMode === 'token' && !state.token) throw new Error('Jeton manquant.');
   if (activeSavePromise) {
     await activeSavePromise.catch(() => {});
   }
@@ -321,9 +294,7 @@ export async function submitFinalDossier() {
   const payload = buildSavePayload();
   let fresh;
   try {
-    fresh = state.authMode === 'portal'
-      ? await submitMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId)
-      : await submitDossier(state.token, payload, state.lastKnownUpdatedAt);
+    fresh = await submitMyDossierAuth(payload, state.lastKnownUpdatedAt, state.portalStructureId);
   } catch (err) {
     state.saveStatus = 'error';
     const msg = String(err?.message || err || '');

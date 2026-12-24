@@ -103,19 +103,12 @@ window.CCMVR.FinanceEngine = {
         };
     },
 
-    // 5. Interrogation combinée API Entreprise v4 DJEPVA (Jeton Pro 3fbf31bf...) + API Recherche Entreprises
+    // 5. Interrogation combinée API Entreprise v4 DJEPVA & API Recherche Entreprises
     getEnrichedApiEntrepriseData(structureObj) {
-        const cfg = window.CCMVR.CONFIG || {};
-        const cache = cfg.API_ENTREPRISE_DJEPVA_CACHE || {};
         const rawSiret = (structureObj?.siret || '').replace(/\s+/g, '');
         const siren = rawSiret.slice(0, 9);
         const rna = (structureObj?.rna || '').trim().toUpperCase();
-
-        // Recherche dans le cache mémoire synchronisé par le jeton API Entreprise v4 DJEPVA ou objet structure
-        let cached = cache[siren] || cache[rawSiret] || cache[rna] || Object.values(cache).find(x => x.rna === rna || x.siren === siren);
-        if (!cached && structureObj?.api_entreprise_data) {
-            cached = structureObj.api_entreprise_data;
-        }
+        let cached = structureObj?.api_entreprise_data || null;
 
         if (cached) {
             return {
@@ -823,7 +816,6 @@ window.CCMVR.FinanceEngine = {
         if (!clean) throw new Error('SIREN, SIRET ou RNA invalide pour interrogation API Entreprise.');
 
         const cfg = window.CCMVR.CONFIG || {};
-        const cache = cfg.API_ENTREPRISE_DJEPVA_CACHE || {};
         const isRna = /^W\d{9}$/i.test(clean);
         const ident = isRna ? clean : clean.slice(0, 9);
         const isEphemeral = Boolean(options && options.ephemeral);
@@ -1047,164 +1039,6 @@ window.CCMVR.FinanceEngine = {
         return entry;
     },
 
-    // Recherche publique résiliente multi-critères (SIRET, SIREN, RNA ou Nom) pour le vérificateur provisoire
-    async searchAssociationsForChecker(query) {
-        const cleanQuery = (query || '').trim();
-        if (!cleanQuery || cleanQuery.length < 2) {
-            throw new Error('Veuillez saisir un SIRET (14 chiffres), SIREN (9 chiffres), RNA (W...) ou nom d\'association (2 caractères minimum).');
-        }
-
-        const compact = cleanQuery.replace(/\s+/g, '').toUpperCase();
-        const isSiret = /^\d{14}$/.test(compact);
-        const isSiren = /^\d{9}$/.test(compact);
-        const isRna = /^W\d{9}$/.test(compact);
-
-        if (isSiret || isSiren || isRna) {
-            return {
-                mode: 'DIRECT',
-                identifier: compact,
-                enteredSiret: isSiret ? compact : '',
-                candidates: []
-            };
-        }
-
-        const mapResultToCandidate = (r) => {
-            const siege = r.siege || {};
-            const matchEtabs = Array.isArray(r.matching_etablissements) ? r.matching_etablissements : [];
-            const isAsso = Boolean(r.complements?.est_association) || /^92/.test(String(r.nature_juridique || ''));
-            return {
-                siren: r.siren || '',
-                siret_siege: siege.siret || matchEtabs[0]?.siret || '',
-                rna: r.complements?.identifiant_association || '',
-                nom: r.nom_complet || r.nom_raison_sociale || '',
-                sigle: r.sigle || '',
-                est_association: isAsso,
-                active: r.etat_administratif === 'A',
-                nature_juridique: r.nature_juridique || '',
-                code_ape: r.activite_principale || '',
-                adresse_siege: siege.adresse || [siege.numero_voie, siege.type_voie, siege.libelle_voie].filter(Boolean).join(' '),
-                code_postal: siege.code_postal || '',
-                ville: siege.libelle_commune || '',
-                nb_etablissements: r.nombre_etablissements || matchEtabs.length || 1
-            };
-        };
-
-        let results = [];
-        try {
-            let resp = await fetch(`https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(cleanQuery)}&est_association=true&per_page=12`);
-            if (resp.ok) {
-                const json = await resp.json();
-                results = json.results || [];
-            }
-            if (results.length === 0) {
-                resp = await fetch(`https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(cleanQuery)}&per_page=10`);
-                if (resp.ok) {
-                    const json = await resp.json();
-                    results = json.results || [];
-                }
-            }
-        } catch (err) {
-            console.warn('[Checker] Erreur API Recherche Entreprises:', err);
-        }
-
-        let candidates = results.map(mapResultToCandidate).filter(c => c.siren);
-        // Prioriser les associations sans exclure d'autres OSBL si aucun statut est_association
-        candidates.sort((a, b) => Number(b.est_association) - Number(a.est_association));
-
-        if (candidates.length === 0) {
-            const cache = window.CCMVR?.CONFIG?.API_ENTREPRISE_DJEPVA_CACHE || {};
-            const lowerQ = cleanQuery.toLowerCase();
-            candidates = Object.values(cache)
-                .filter(c =>
-                    (c.nom || '').toLowerCase().includes(lowerQ) ||
-                    (c.sigle || '').toLowerCase().includes(lowerQ) ||
-                    (c.rna || '').toLowerCase().includes(lowerQ) ||
-                    (c.siren || '').includes(compact)
-                )
-                .map(c => ({
-                    siren: c.siren,
-                    siret_siege: c.siret_siege || '',
-                    rna: c.rna || '',
-                    nom: c.nom || '',
-                    sigle: c.sigle || '',
-                    est_association: true,
-                    active: c.active !== false,
-                    code_ape: c.code_ape || '',
-                    adresse_siege: c.adresse_siege || '',
-                    code_postal: c.etablissements?.[0]?.code_postal || '',
-                    ville: c.etablissements?.[0]?.commune || '',
-                    nb_etablissements: c.nb_etablissements || (c.etablissements || []).length || 1
-                }));
-        }
-
-        if (candidates.length === 0) {
-            throw new Error(`Aucune association trouvée pour « ${cleanQuery} ». Vérifiez l'orthographe ou saisissez directement le SIRET / SIREN / RNA.`);
-        }
-
-        if (candidates.length === 1) {
-            return {
-                mode: 'DIRECT',
-                identifier: candidates[0].siren,
-                enteredSiret: '',
-                candidates
-            };
-        }
-
-        return {
-            mode: 'LIST',
-            identifier: '',
-            enteredSiret: '',
-            candidates
-        };
-    },
-
-    // Chargement direct et éphémère de la fiche complète & des vrais documents pour le vérificateur provisoire
-    async fetchLiveAssociationForChecker(identifier, preferredSiret = '') {
-        const compact = (identifier || '').replace(/\s+/g, '').toUpperCase();
-        const enteredSiret = /^\d{14}$/.test(preferredSiret)
-            ? preferredSiret
-            : (/^\d{14}$/.test(compact) ? compact : '');
-
-        let apiInfo = await this.fetchLiveApiEntrepriseData(compact, { ephemeral: true });
-
-        // Si l'utilisateur a saisi un RNA non indexé côté DJEPVA mais trouvé dans Recherche Entreprises avec un SIREN,
-        // retenter en direct par SIREN auprès de l'API Entreprise.
-        if (apiInfo && apiInfo._liveSource === 'INSEE_PUBLIC_ONLY' && /^W\d{9}$/.test(compact) && /^\d{9}$/.test(apiInfo.siren || '')) {
-            try {
-                const retryBySiren = await this.fetchLiveApiEntrepriseData(apiInfo.siren, { ephemeral: true });
-                if (retryBySiren && retryBySiren._liveSource === 'LIVE_DJEPVA') {
-                    apiInfo = retryBySiren;
-                }
-            } catch (_) {}
-        }
-
-        const rawSiret = enteredSiret || apiInfo.siret_siege || apiInfo.etablissements?.[0]?.siret || (/^\d{14}$/.test(compact) ? compact : '');
-        const cleanSiret = rawSiret.replace(/\s+/g, '');
-        const cleanSiren = (apiInfo.siren || (/^\d{9,14}$/.test(cleanSiret) ? cleanSiret.slice(0, 9) : '') || (/^\d{9,14}$/.test(compact) ? compact.slice(0, 9) : '')).replace(/\s+/g, '');
-
-        const ephemeralStructure = {
-            id: `temp_check_${cleanSiren || cleanSiret}`,
-            nom_officiel: apiInfo.nom || 'Association',
-            nom_dusage: apiInfo.sigle || apiInfo.nom || '',
-            siret: cleanSiret,
-            siret_siege: apiInfo.siret_siege || cleanSiret,
-            siren: cleanSiren,
-            rna: apiInfo.rna || '',
-            adresse_siege: apiInfo.adresse_siege || '',
-            code_ape: apiInfo.code_ape || '',
-            ephemeral: true
-        };
-
-        return {
-            apiInfo,
-            ephemeralStructure,
-            enteredSiret,
-            cleanSiren,
-            cleanSiret,
-            liveSource: apiInfo._liveSource || 'LIVE_DJEPVA'
-        };
-    },
-
     async lookupSiretApiGouv(query) {
         const cleanQuery = (query || '').trim();
         const compactQuery = cleanQuery.replace(/\s+/g, '');
@@ -1212,12 +1046,10 @@ window.CCMVR.FinanceEngine = {
             throw new Error('Veuillez saisir un numéro SIREN (9 chiffres), un numéro RNA (W...), un SIRET ou le nom de l\'association.');
         }
 
-        const cfg = window.CCMVR.CONFIG || {};
-        const cache = cfg.API_ENTREPRISE_DJEPVA_CACHE || {};
-        let djepvaEntry = cache[compactQuery] || cache[compactQuery.slice(0, 9)] || Object.values(cache).find(x => x.rna === compactQuery.toUpperCase());
+        let djepvaEntry = null;
 
         // 1. Requête via Edge Function si utilisateur authentifié
-        if (!djepvaEntry && window.CCMVR?.Store?.accessToken && (/^\d{9,14}$/.test(compactQuery) || /^W\d{9}$/i.test(compactQuery))) {
+        if (window.CCMVR?.Store?.accessToken && (/^\d{9,14}$/.test(compactQuery) || /^W\d{9}$/i.test(compactQuery))) {
             try {
                 djepvaEntry = await this.fetchLiveApiEntrepriseData(compactQuery);
             } catch (_) {

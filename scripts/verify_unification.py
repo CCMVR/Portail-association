@@ -246,6 +246,7 @@ def check_sql_sanity():
         "sql/16_v6_6_0_sport_workflow_avances.sql",
         "sql/17_v6_6_1_cleanup_and_indexes.sql",
         "sql/18_v6_6_2_security_and_cleanup.sql",
+        "sql/19_v6_6_3_cleanup_and_hardening.sql",
     )
     for sql_name in expected_sql:
         sql_path = ROOT / sql_name
@@ -715,8 +716,8 @@ def check_object_assign_and_api_calls():
 
 def check_docs_coherence():
     doc_checks = [
-        ("README.md", ["6.6.1", "17_v6_6_1_cleanup_and_indexes.sql", "app-sport-bridge.js", "app-auth.js", "app-cdg-admin.js", "app-technique-admin.js"]),
-        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.6.1", "17_v6_6_1_cleanup_and_indexes.sql", "app-sport-bridge.js", "app-auth.js", "app-cdg-admin.js", "app-technique-admin.js"]),
+        ("README.md", ["6.6.3", "19_v6_6_3_cleanup_and_hardening.sql", "app-sport-bridge.js", "app-auth.js", "app-cdg-admin.js", "app-technique-admin.js"]),
+        ("ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md", ["6.6.3", "19_v6_6_3_cleanup_and_hardening.sql", "app-sport-bridge.js", "app-auth.js", "app-cdg-admin.js", "app-technique-admin.js"]),
     ]
     for rel, markers in doc_checks:
         p = ROOT / rel

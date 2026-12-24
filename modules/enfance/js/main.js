@@ -5,16 +5,12 @@ import {
   flushSave,
   isReadOnly,
   loadByPortalAuth,
-  loadByToken,
   state,
   subscribe,
 } from './state.js';
 import {
-  authByCode,
   clearPortalSessionContext,
   getPortalUserProfile,
-  lookupSirenApiGouv,
-  registerNewAsso,
   setPortalSessionContext,
 } from './supabase-client.js';
 import { renderBilanTab } from './tabs/bilan.js';
@@ -126,11 +122,7 @@ function showConcurrencyConflictModal() {
   document.getElementById('btn-conflict-close').onclick = closeModal;
   document.getElementById('btn-conflict-reload').onclick = async () => {
     closeModal();
-    if (state.authMode === 'portal') {
-      await loadByPortalAuth(state.portalStructureId);
-    } else if (state.token) {
-      await loadByToken(state.token);
-    }
+    await loadByPortalAuth(state.portalStructureId);
     showToast('Dernière version du dossier rechargée.', 'ok');
   };
 }
@@ -204,21 +196,6 @@ subscribe((_st, reason) => {
     }
   }
 });
-
-async function openToken(token, pushUrl = true) {
-  try {
-    await loadByToken(token);
-    if (pushUrl) {
-      const u = new URL(window.location.href);
-      u.searchParams.set('t', token);
-      u.hash = '';
-      window.history.replaceState({}, '', u.toString());
-    }
-  } catch (err) {
-    showToast(err.message, 'err');
-    showView('landing');
-  }
-}
 
 function goHome() {
   clearSession();
@@ -332,91 +309,6 @@ document.getElementById('btn-manual-save').onclick = async () => {
   }
 };
 
-document.getElementById('form-login-code').onsubmit = async (e) => {
-  e.preventDefault();
-  const siren = document.getElementById('login-siren').value;
-  const code = document.getElementById('login-code').value;
-  const btn = document.getElementById('btn-login-code');
-  try {
-    btn.disabled = true;
-    const res = await authByCode(siren, code);
-    await openToken(res.access_token, true);
-    showToast(`Bienvenue ${res.nom}`, 'ok');
-  } catch (err) {
-    showToast(err.message, 'err');
-  } finally {
-    btn.disabled = false;
-  }
-};
-
-document.getElementById('btn-lookup-siren').onclick = async () => {
-  const val = document.getElementById('reg-siren').value;
-  const res = await lookupSirenApiGouv(val);
-  if (!res) {
-    showToast("Aucune association trouvée dans l'annuaire pour ce SIREN/SIRET.", 'err');
-    return;
-  }
-  document.getElementById('reg-nom').value = res.nom;
-  document.getElementById('reg-commune').value = res.commune;
-  showToast('Données récupérées depuis l’annuaire officiel !', 'ok');
-};
-
-document.querySelectorAll('input[name="reg-parcours"]').forEach((rad) => {
-  rad.addEventListener('change', () => {
-    document.getElementById('box-parcours-enligne').classList.toggle('selected', rad.value === 'en_ligne' && rad.checked);
-    document.getElementById('box-parcours-cerfa').classList.toggle('selected', rad.value === 'cerfa' && rad.checked);
-  });
-});
-
-document.getElementById('form-register-new').onsubmit = async (e) => {
-  e.preventDefault();
-  const rawId = document.getElementById('reg-siren').value.replace(/\D/g, '');
-  const siren = rawId.slice(0, 9);
-  const siret = rawId.length === 14 ? rawId : '';
-  const nom = document.getElementById('reg-nom').value;
-  const commune = document.getElementById('reg-commune').value;
-  const email = document.getElementById('reg-email').value;
-  const parcours = document.querySelector('input[name="reg-parcours"]:checked')?.value || 'en_ligne';
-  const btn = document.getElementById('btn-register-new');
-
-  try {
-    btn.disabled = true;
-    const res = await registerNewAsso({ siren, siret, nom, email, commune, parcours });
-    const directUrl = `${window.location.origin}${window.location.pathname}?t=${res.access_token}`;
-    openModal({
-      title: 'Dossier 2027 créé avec succès !',
-      htmlContent: `
-        <div class="banner banner-ok">
-          <strong>Notez précieusement vos identifiants d'accès</strong> pour pouvoir reprendre votre dossier plus tard :
-        </div>
-        <p><strong>SIREN :</strong> <code>${esc(res.siren)}</code></p>
-        <p><strong>Code d'accès personnel :</strong> <code style="font-size:16px;padding:2px 8px;background:#FFF2CC;border:1px solid #F4B084;">${esc(res.code_acces)}</code></p>
-        <p><strong>Lien direct :</strong><br><input type="text" class="form-control form-control-neutral" value="${esc(directUrl)}" readonly onclick="this.select()"></p>
-        <div class="flex-between mt-2">
-          <button type="button" class="btn btn-outline" id="btn-copy-new-link">Copier le lien</button>
-          <button type="button" class="btn btn-green" id="btn-enter-new-dossier">Accéder à mon dossier →</button>
-        </div>
-      `,
-    });
-    document.getElementById('btn-copy-new-link').onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(directUrl);
-        showToast('Lien copié !', 'ok');
-      } catch {
-        showToast('Impossible de copier automatiquement. Sélectionnez le lien ci-dessus.', 'err');
-      }
-    };
-    document.getElementById('btn-enter-new-dossier').onclick = async () => {
-      closeModal();
-      await openToken(res.access_token, true);
-    };
-  } catch (err) {
-    showToast(err.message, 'err');
-  } finally {
-    btn.disabled = false;
-  }
-};
-
 // Écoute du contexte parent en mode embarqué iframe (Portail Unifié)
 let lastEmbeddedCtx = null;
 if (isEmbedded) {
@@ -458,7 +350,6 @@ if (isEmbedded) {
 // Initialisation au chargement
 (async function init() {
   configureEmbeddedChrome();
-  const token = urlParams.get('t');
 
   if (isEmbedded) {
     if (window.parent && window.parent !== window) {
@@ -476,9 +367,7 @@ if (isEmbedded) {
     return;
   }
 
-  if (token) {
-    await openToken(token, false);
-  } else if (window.location.hash === '#admin') {
+  if (window.location.hash === '#admin') {
     openAdminView();
   } else {
     const ok = await bootEmbeddedPortalMode(null);

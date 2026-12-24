@@ -5,7 +5,7 @@
 **Porteur du projet :** Contrôle de gestion (Financier & Juridique) — Maxime JACQUIOT  
 **Échéance de présentation :** Version opérationnelle hébergée en ligne (GitHub Pages + Supabase) pour le 3 novembre 2026  
 **Prise d'effet institutionnelle :** 1er janvier 2027  
-**Version du document :** 6.6.2 — Sécurisation & Consolidation (Sport 5,10 €/pt, conversion aides en points, pièces post-incomplétude, Commission/Conseil Pôle, scan PDF multipage, avances N-1 25 %, migrations SQL 17–18, découpage modulaire & nettoyage)  
+**Version du document :** 6.6.3 — Nettoyage & Consolidation (Sport 5,10 €/pt, conversion aides en points, pièces post-incomplétude, Commission/Conseil Pôle, scan PDF multipage, avances N-1 25 %, migrations SQL 17–19, purge reliquats JS/Enfance)  
 **Date de révision :** 24 décembre 2026  
 
 ---
@@ -156,8 +156,8 @@ flowchart TD
 
 ## 7. INFRASTRUCTURE & ARCHIVAGE LOCAL OPÉRATIONNEL
 
-### 7.1 Script PowerShell d'Archivage Serveur Local (`Archivage_Subventions_Serveur.ps1`)
-* Script opérationnel permettant au Contrôle de Gestion d'archiver sur le serveur local de la collectivité :
+### 7.1 Moteur de Synchronisation & d'Archivage Local Desktop (`desktop/sync_engine.py`)
+* Moteur Python embarqué dans `CCMVR_Portail_Desktop.exe` permettant au Contrôle de Gestion et aux Pôles d'archiver sur le serveur local ou réseau de la collectivité :
   1. Les conventions PDF signées téléchargées automatiquement depuis Supabase Storage.
   2. Les fiches de calcul et justificatifs classés par exercice et par pôle.
   3. L'exécution contrôlée de la purge cloud une fois l'intégrité locale vérifiée.

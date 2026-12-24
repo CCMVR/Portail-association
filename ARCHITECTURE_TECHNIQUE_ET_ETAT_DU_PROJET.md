@@ -1,7 +1,7 @@
 # Architecture Technique, État des Lieux & Guide de Continuité IA
 **Application : Plateforme Intercommunale des Subventions, Conventions & Aides en Nature**  
 **Collectivité : Communauté de Communes Marches du Velay Rochebaron (CCMVR)**  
-*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 24 décembre 2026 (v6.6.2 — Sécurisation RPC internes Enfance `sql/18_v6_6_2_security_and_cleanup.sql` & nettoyage code mort JS)*
+*SIRET Collectivité : `20007342700011` — Dernière mise à jour : 24 décembre 2026 (v6.6.3 — Nettoyage reliquats JS/Enfance, révocation RPC `sql/19_v6_6_3_cleanup_and_hardening.sql` & sync documentation)*
 
 ---
 
@@ -22,9 +22,9 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── manifest.webmanifest                         # Manifeste PWA (icônes 192 & 512, display standalone)
 ├── sw.js                                        # Service Worker PWA (app shell & mode hors-ligne)
 ├── logo-collectivite.png                        # Logo officiel de la CCMVR
-├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.6.1)
-├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.6.1)
-├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.6.1)
+├── README.md                                    # Présentation générale, accès et guide de déploiement (v6.6.3)
+├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.6.3)
+├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.6.3)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
 ├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 18)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
@@ -45,7 +45,8 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 │   ├── 15_v6_5_0_field_fixes.sql                  # Migration v6.5.0 : details_2025, autres_70_73_saisi/74_saisi, fix overflow v_jours_treso & migration historique
 │   ├── 16_v6_6_0_sport_workflow_avances.sql       # Migration v6.6.0 : déblocage Commission/Conseil Pôle, Sport 5,10 € + conversion aides, scans 25 Mo & tables avances 25 %
 │   ├── 17_v6_6_1_cleanup_and_indexes.sql          # Migration v6.6.1 : index FK demandes_avances(dossier_id) & consolidation RLS avances (0 doublon SELECT)
-│   └── 18_v6_6_2_security_and_cleanup.sql         # Migration v6.6.2 : révocation EXECUTE PUBLIC/anon/authenticated sur RPC internes Enfance 2027
+│   ├── 18_v6_6_2_security_and_cleanup.sql         # Migration v6.6.2 : révocation EXECUTE PUBLIC/anon/authenticated sur RPC internes Enfance 2027
+│   └── 19_v6_6_3_cleanup_and_hardening.sql        # Migration v6.6.3 : révocation demandesub2027_register_new_asso & suppression index token obsolète
 ├── assets/icons/                                # Icônes PWA générées (192x192, 512x512)
 ├── css/
 │   └── styles.css                               # Styles métier, ergonomie mobile terrain, impression @page print A4
@@ -279,8 +280,8 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
     - Articles librement éditables et déclenchement automatique du visa CdG si franchissement du cumul annuel de 23 000 €.
 15. **Configurateur de Grille Sport Dynamique :**
     - Grille officielle en 7 volets avec mode hybride Points / % direct / Forfaits €, 100% paramétrable depuis l'interface agent.
-16. **Script d'Archivage Serveur Local PowerShell Opérationnel :**
-    - Script `Archivage_Subventions_Serveur.ps1` téléchargeant effectivement les PDF signés sur disque et gérant la purge distante sécurisée.
+16. **Moteur d'Archivage & Synchronisation Locale Desktop (`desktop/sync_engine.py`) :**
+    - Moteur Python anti-conflits (`.ccmvr-sync.lock`, manifeste SHA-256) téléchargeant les PDF signés et justificatifs sur disque et gérant la purge distante sécurisée des dossiers clôturés.
 17. **Durcissement Sécurité Production Publique (v5.0) :**
     - Suppression des caches de démo, mots de passe codés en dur et du module provisoire ; Auth Supabase intégrale (`resetPasswordForEmail`, double Admin `controle@ccmvr.fr` & `admin@ccmvr.fr`), Edge Function `manage-tech-agent`, RLS strict + vue `v_dossiers_association`, bucket Storage privé avec relais & purge SHA-256 Desktop, modale Mentions légales/RGPD (`contact@marchesduvelayrochebaron.fr`) et dossier de passation Word (`DOSSIER_PASSATION_ET_EXPLOITATION_PORTAIL_CCMVR.docx`).
 18. **Unification Enfance-Jeunesse 2027, Rôle Élus, Durcissement v6.0.2 & Découpage Modulaire v6.0.3 :**
@@ -325,3 +326,7 @@ L'affectation des droits s'effectue par adresse e-mail via Supabase Auth et la t
 28. **Sécurisation RPC Internes & Nettoyage Final (`v6.6.2` — 24 décembre 2026) :**
     - **Base de données (`sql/18_v6_6_2_security_and_cleanup.sql`) :** révocation de `EXECUTE` (`PUBLIC`, `anon`, `authenticated`) sur les helpers internes `demandesub2027_save_dossier_internal` et `demandesub2027_sync_to_portail_dossier` recréés en `v6.5.0`.
     - **Nettoyage JS :** suppression des méthodes mortes `printDocumentAttestation` (`modals-annuaire.js`) et `toggleActionIsGlobal` (`app-asso-demande.js`), et remplacement du dernier `prompt()` natif dans `copyAgentCredentials` (`app-technique-admin.js`).
+29. **Nettoyage Reliquats JS/Enfance & Durcissement SQL (`v6.6.3` — 24 décembre 2026) :**
+    - **Base de données (`sql/19_v6_6_3_cleanup_and_hardening.sql`) :** révocation de `EXECUTE` (`PUBLIC`, `anon`, `authenticated`) sur `demandesub2027_register_new_asso`, suppression de l'index obsolète `demandesub2027_idx_asso_token`, et documentation de la conservation intentionnelle des 6 vues `SECURITY DEFINER` (`v_structures_directory`, `v_structures_elu`, `v_dossiers_elu`, `v_demandesub2027_associations_elu`, `v_demandesub2027_dossiers_elu`, `v_dossiers_association`) comme barrières de masquage de colonnes sensibles (`iban`/`bic`, `notes_internes_*`, `access_token`/`code_acces`).
+    - **Nettoyage JS & Enfance 2027 :** suppression des méthodes mortes de l'ancien vérificateur provisoire (`searchAssociationsForChecker`, `fetchLiveAssociationForChecker`) et du cache statique `API_ENTREPRISE_DJEPVA_CACHE` dans `js/finance-engine.js`, et suppression complète du mode autonome par jeton/code dans `modules/enfance/` (`supabase-client.js`, `state.js`, `main.js`, `tabs/cerfa-flow.js`, `tabs/declaration.js`, `index.html`).
+    - **Hygiène & Docs :** ajout de `Module sport/` dans `.gitignore`, incrément `sw.js` (`v6-6-3`), et réalignement documentaire (`README.md`, `cahier_des_charges.md`, `ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md`, `AGENTS.md`).

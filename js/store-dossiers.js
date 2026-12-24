@@ -258,6 +258,10 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
         }
     },
     async saveStructure(structPayload) {
+        const existingStruct = this.state.structures.find(
+            s => (structPayload.id && s.id === structPayload.id)
+                || (structPayload.siret && s.siret === String(structPayload.siret).replace(/\s+/g, ''))
+        );
         const clean = {
             siret: (structPayload.siret || '').replace(/\s+/g, ''),
             rna: structPayload.rna || null,
@@ -274,7 +278,7 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
             iban: (structPayload.iban || '').replace(/\s+/g, ''),
             bic: structPayload.bic || '',
             signataire_cer_nom: structPayload.signataire_cer_nom || `${structPayload.representant_prenom || ''} ${structPayload.representant_nom || ''}`.trim(),
-            date_signature_cer: structPayload.date_signature_cer || null
+            date_signature_cer: structPayload.date_signature_cer ?? existingStruct?.date_signature_cer ?? null
         };
 
         const extraGov = {
@@ -290,18 +294,37 @@ window.CCMVR.Store = Object.assign(window.CCMVR.Store || {}, {
             try {
                 const isUuid = typeof structPayload.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(structPayload.id);
                 const upsertPayload = isUuid ? { id: structPayload.id, ...clean } : clean;
-                const { data, error } = isUuid && this.currentUser?.role === 'association'
-                    ? await this.supabase
+                let res;
+                if (isUuid && this.currentUser?.role === 'association') {
+                    // Ne jamais inclure date_signature_cer ni les champs INSEE certifiés (verrouillés par trigger SQL)
+                    const assoUpdatePayload = {
+                        nom_dusage: clean.nom_dusage,
+                        email_contact: clean.email_contact,
+                        telephone: clean.telephone,
+                        representant_nom: clean.representant_nom,
+                        representant_prenom: clean.representant_prenom,
+                        representant_fonction: clean.representant_fonction,
+                        iban: clean.iban,
+                        bic: clean.bic,
+                        signataire_cer_nom: clean.signataire_cer_nom
+                    };
+                    if (!existingStruct?.rna && clean.rna) {
+                        assoUpdatePayload.rna = clean.rna;
+                    }
+                    res = await this.supabase
                         .from('structures')
-                        .update(clean)
+                        .update(assoUpdatePayload)
                         .eq('id', structPayload.id)
                         .select()
-                        .single()
-                    : await this.supabase
+                        .single();
+                } else {
+                    res = await this.supabase
                         .from('structures')
                         .upsert(upsertPayload, { onConflict: 'siret' })
                         .select()
                         .single();
+                }
+                const { data, error } = res;
                 if (!error && data) {
                     const mergedData = { ...data, ...extraGov };
                     const idx = this.state.structures.findIndex(s => s.id === structPayload.id || s.id === data.id || s.siret === data.siret);

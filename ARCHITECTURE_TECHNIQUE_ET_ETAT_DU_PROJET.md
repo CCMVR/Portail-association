@@ -26,7 +26,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 ├── ARCHITECTURE_TECHNIQUE_ET_ETAT_DU_PROJET.md  # [CE DOCUMENT] Architecture, règles métier et carte de routage IA (v6.6.3)
 ├── cahier_des_charges.md                        # Cahier des charges fonctionnel, juridique et méthodologique (v6.6.3)
 ├── .gitignore                                   # Exclusion Archives/, ANNEXES/, builds (.exe), scripts/.env, CSV publipostage & DOSSIER_PASSATION*.docx
-├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 18)
+├── sql/                                         # Scripts SQL PostgreSQL ordonnés chronologiquement (00 → 19)
 │   ├── 00_schema_supabase.sql                   # DDL PostgreSQL 15+ initial (tables, clés étrangères CASCADE, RLS de base)
 │   ├── 01_services_techniques.sql               # Migration Services Techniques (agents_techniques, equipements_sites, interventions_techniques)
 │   ├── 02_production_hardening.sql              # Migration durcissement prod : RLS strict, v_dossiers_association, purge tests, bucket privé
@@ -157,7 +157,7 @@ Portail-association/ (Racine du projet & du déploiement GitHub Pages)
 | **Services Techniques Mobile (PWA, Hors-Ligne, Équipe, Matériel)** | `app-technique.js`, `store-tech.js`, `app-auth.js` | `renderTechSaisieMobile`, `handleSaveTechIntervention`, `flushOfflineTechQueue`, `handleTechAgentLoginSubmit` |
 | **Agenda Partagé Bidirectionnel (Prévisionnel Pôles ↔ Réel Agent)** | `app-technique.js`, `store-tech.js` | `renderTechAgendaPartage`, `openPlanPrevisionnelModal`, `startConvertPrevisionnel` |
 | **Administration Agents Tech, Équipements & Tarif Horaire** | `app-technique-admin.js`, `store-tech.js` | `renderTechAdministration`, `handleSaveAgentTechnique`, `handleSaveEquipementModal`, `handleSaveTechTarif` |
-| **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows** | `app-sync.js`, `desktop/sync_engine.py`, `desktop/ccmvr_desktop.py` | `renderCdgSyncDossier`, `runWebDirectorySync`, `sync_folder`, `DistributedFolderLock` |
+| **Dossier Automatique Anti-Conflits & Logiciel Desktop Windows** | `app-sync.js`, `desktop/sync_engine.py`, `desktop/ccmvr_desktop.py` | `renderCdgSyncDossier`, `sync_folder`, `DistributedFolderLock` |
 | **Module Enfance-Jeunesse 2027 (Multi-services, Bilan, Barèmes 2027)** | `app-enfance-bridge.js` & `modules/enfance/` | `renderAssoEnfance2027`, `renderEnfanceCampagneBackoffice`, `openEnfanceAnalyseForSiren`, `simulateDossier2027` |
 | **Suivi Association (Minibus, Conventions, Compléments Incomplet)** | `app-asso-suivi.js` | `renderAssoMinibusAndNature`, `renderAssoConventions`, `openCompleteIncompleteDossier`, `submitIncompleteComplements` |
 | **Vue Élus & Commission (Lecture Seule & Synthèse Graphique SVG)** | `app-elu.js` & `modules/enfance/js/admin/commission-view.js` | `renderEluSyntheseGlobale`, `renderCommissionSummaryView`, `ccmvr_is_elu` |

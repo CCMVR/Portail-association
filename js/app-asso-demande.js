@@ -1788,6 +1788,7 @@ window.CCMVR.Modules.AssoDemande = {
 
     async handleSubmitGrantApplication(e, isDraft = false) {
         if (e && e.preventDefault) e.preventDefault();
+        if (this._submittingGrant) return;
         const store = window.CCMVR.Store;
         if (!store.hasAssoPermission('edit_dossiers')) {
             this.toast('Votre compte secondaire est en lecture seule pour la saisie des demandes.', 'warning');
@@ -1889,6 +1890,7 @@ window.CCMVR.Modules.AssoDemande = {
         const signataires = store.getSignatairesHabilites(store.activeStructureId);
         const selectedSig = signataires.find(s => s.id === selectedSigId) || signataires[0];
 
+        this._submittingGrant = true;
         try {
             const saved = await store.submitGrantApplication({
                 dossierPayload: {
@@ -1938,6 +1940,8 @@ window.CCMVR.Modules.AssoDemande = {
             this.switchTab('asso_conventions');
         } catch (err) {
             this.toast('Erreur dépôt : ' + err.message, 'error');
+        } finally {
+            this._submittingGrant = false;
         }
     },
 
